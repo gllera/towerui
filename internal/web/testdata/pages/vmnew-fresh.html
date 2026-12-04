@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171d24" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+
+<title>New VM · Tower</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/VERSION/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/VERSION/icon-180.png">
+<link rel="stylesheet" href="/static/VERSION/style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/">Tower</a>
+  <nav class="tabs">
+    <a href="/" aria-current="page">Overview</a>
+    <a href="/storage">Storage</a>
+    <a href="/shares">Shares</a>
+    <a href="/logs">Logs</a>
+    <a href="/updates">Updates</a>
+  </nav>
+  <a class="refresh" href="/vm/new">Refresh</a>
+</header>
+<main>
+
+
+
+
+<section class="card">
+  <h2>New VM</h2>
+  
+  
+  <form method="post" action="/vm/new/preview" class="form">
+    <label class="full"><span>Name</span><input name="name" value="" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" required></label>
+    <label><span>Memory (GiB)</span><input name="memory" type="number" min="1" value="4" required></label>
+    <label><span>vCPUs</span><input name="vcpus" type="number" min="1" value="2" required></label>
+    <label><span>Disk (GiB, sparse zvol)</span><input name="disk" type="number" min="1" value="40" required></label>
+    <label><span>Boot ISO</span><select name="iso"><option value="">none</option></select></label>
+    <label class="check"><input type="checkbox" name="encrypt"> Encrypt the disk (passphrase asked on the next step)</label>
+    <div class="actions"><button class="primary">Preview definition</button></div>
+  </form>
+  <p class="muted">A plain UEFI machine on the LAN bridge with a VGA console: no passthrough hardware, no CPU pinning. Attach a passthrough device (a GPU, a USB controller) afterwards in the XML editor if the VM needs one. There is no ISO in /mnt/hdd/isos on Tower to boot from: copy one there and it is offered here.</p>
+  
+</section>
+
+</main>
+<footer>
+  <span>password</span><form method="post" action="/logout" class="inline"><button class="link">Sign out</button></form><a href="/job">Last job</a><span>towerui v9.9.9-test</span>
+</footer>
+</body>
+</html>

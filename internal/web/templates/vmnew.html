@@ -30,7 +30,7 @@
     <label class="check"><input type="checkbox" name="encrypt"{{if .Form.Encrypt}} checked{{end}}> Encrypt the disk (passphrase asked on the next step)</label>
     <div class="actions"><button class="primary">Preview definition</button></div>
   </form>
-  <p class="muted">A plain UEFI machine on the LAN bridge with a VGA console: no passthrough hardware, no CPU pinning. Attach a passthrough device (a GPU, a USB controller) afterwards in the XML editor if the VM needs one.</p>
+  <p class="muted">A plain UEFI machine on the LAN bridge with a VGA console: no passthrough hardware, no CPU pinning. Attach a passthrough device (a GPU, a USB controller) afterwards in the XML editor if the VM needs one.{{if not .ISOs}} There is no ISO in {{.ISODir}} on Tower to boot from: copy one there and it is offered here.{{end}}</p>
   {{end}}
 </section>
 {{end}}{{end}}

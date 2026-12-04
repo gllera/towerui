@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171d24" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+
+<title>Storage · Tower</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/VERSION/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/VERSION/icon-180.png">
+<link rel="stylesheet" href="/static/VERSION/style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/">Tower</a>
+  <nav class="tabs">
+    <a href="/">Overview</a>
+    <a href="/storage" aria-current="page">Storage</a>
+    <a href="/shares">Shares</a>
+    <a href="/logs">Logs</a>
+    <a href="/updates">Updates</a>
+  </nav>
+  <a class="refresh" href="/storage">Refresh</a>
+</header>
+<main>
+
+
+
+
+<h2>Pools</h2>
+<div class="poolrows">
+<section class="pool" id="pool-nvme"><span class="led on info" tabindex="0" role="img" aria-label="ONLINE"><span class="tip"><span>ONLINE</span><span>No known data errors</span></span></span><span class="name">nvme</span><span class="gauge"><i class="p0"></i></span><span class="pct">0%</span><span class="size">1.9 GiB of 931.5 GiB</span><button class="scan idle" popovertarget="scrub-nvme" title="Scrub nvme" aria-label="Scrub nvme: Never scrubbed"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M8.5 12h7"/></svg></button>
+<div class="modal narrow" id="scrub-nvme" popover>
+  <div class="head"><h3>Scrub nvme</h3><button class="link" popovertarget="scrub-nvme" popovertargetaction="hide">Close</button></div>
+  <p class="scanlines"><span>Never scrubbed</span></p>
+  <div class="actions"><form method="post" action="/pool/nvme/scrub/start"><button>Start scrub</button></form></div>
+</div></section></div>
+<h2>Datasets <button class="link aside" popovertarget="ds-new">New dataset</button></h2>
+<div class="modal narrow" id="ds-new" popover>
+  <div class="head"><h3>New dataset</h3><button class="link" popovertarget="ds-new" popovertargetaction="hide">Close</button></div>
+  <form method="post" action="/dataset/create" class="form">
+    <label><span>Under</span><select name="parent"><option>nvme</option></select></label>
+    <label><span>Name</span><input name="name" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" required autofocus></label>
+    <label><span>Passphrase (optional)</span><input type="password" name="passphrase" autocomplete="new-password" minlength="8"></label>
+    <label><span>Passphrase again</span><input type="password" name="passphrase2" autocomplete="new-password"></label>
+    <p class="muted">A passphrase makes it an encrypted dataset with its own key; nothing stores the passphrase. Empty makes a plain one that inherits its parent's settings.</p>
+    <div class="actions"><button class="primary">Create</button></div>
+  </form>
+</div>
+
+<details class="card"><summary>Other datasets (6)</summary>
+
+<section class="card dense">
+  <h3><span class="kind info" tabindex="0" role="img" aria-label="filesystem, mounted at /mnt/nvme"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg><span class="tip"><span>filesystem, mounted at /mnt/nvme</span></span></span>nvme</h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">1.9 GiB<span class="tip"><span>195.3 KiB referenced</span><span>899.7 GiB available</span></span></span>
+    <button class="link ic snaps" popovertarget="snaps-nvme" title="No snapshots" aria-label="No snapshots"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9.5 5h5L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>0</button>
+    
+  </div>
+  
+  
+  
+  <div class="modal" id="snaps-nvme" popover>
+    <div class="head"><h3>Snapshots of nvme</h3><button class="link" popovertarget="snaps-nvme" popovertargetaction="hide">Close</button></div>
+    <form method="post" action="/snapshot/create" class="row">
+      <input type="hidden" name="dataset" value="nvme">
+      <button title="Take a ui-* snapshot now">Snapshot</button>
+      <label class="check"><input type="checkbox" name="recursive"> recursive</label></form>
+    <p class="muted">None yet.</p>
+    
+    
+  </div>
+</section>
+<section class="card dense">
+  <h3><span class="kind info off" tabindex="0" role="img" aria-label="filesystem, not mounted"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg><span class="tip"><span>filesystem, not mounted</span></span></span>nvme/sys</h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">1.2 MiB<span class="tip"><span>127.9 KiB referenced</span><span>899.7 GiB available</span></span></span>
+    <button class="link ic snaps" popovertarget="snaps-nvme%2Fsys" title="No snapshots" aria-label="No snapshots"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9.5 5h5L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>0</button>
+    
+  </div>
+  
+  
+  
+  <div class="modal" id="snaps-nvme%2Fsys" popover>
+    <div class="head"><h3>Snapshots of nvme/sys</h3><button class="link" popovertarget="snaps-nvme%2Fsys" popovertargetaction="hide">Close</button></div>
+    <form method="post" action="/snapshot/create" class="row">
+      <input type="hidden" name="dataset" value="nvme/sys">
+      <button title="Take a ui-* snapshot now">Snapshot</button>
+      <label class="check"><input type="checkbox" name="recursive"> recursive</label></form>
+    <p class="muted">None yet.</p>
+    
+    
+  </div>
+</section>
+<section class="card dense">
+  <h3><span class="kind info" tabindex="0" role="img" aria-label="filesystem, mounted at /var/lib/libvirt"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg><span class="tip"><span>filesystem, mounted at /var/lib/libvirt</span></span></span>nvme/sys/libvirt</h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">271.7 KiB<span class="tip"><span>271.7 KiB referenced</span><span>899.7 GiB available</span></span></span>
+    <button class="link ic snaps" popovertarget="snaps-nvme%2Fsys%2Flibvirt" title="No snapshots" aria-label="No snapshots"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9.5 5h5L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>0</button>
+    
+  </div>
+  
+  
+  
+  <div class="modal" id="snaps-nvme%2Fsys%2Flibvirt" popover>
+    <div class="head"><h3>Snapshots of nvme/sys/libvirt</h3><button class="link" popovertarget="snaps-nvme%2Fsys%2Flibvirt" popovertargetaction="hide">Close</button></div>
+    <form method="post" action="/snapshot/create" class="row">
+      <input type="hidden" name="dataset" value="nvme/sys/libvirt">
+      <button title="Take a ui-* snapshot now">Snapshot</button>
+      <label class="check"><input type="checkbox" name="recursive"> recursive</label></form>
+    <p class="muted">None yet.</p>
+    
+    
+  </div>
+</section>
+<section class="card dense">
+  <h3><span class="kind info" tabindex="0" role="img" aria-label="filesystem, mounted at /var/log"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg><span class="tip"><span>filesystem, mounted at /var/log</span></span></span>nvme/sys/log</h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">271.7 KiB<span class="tip"><span>271.7 KiB referenced</span><span>899.7 GiB available</span></span></span>
+    <button class="link ic snaps" popovertarget="snaps-nvme%2Fsys%2Flog" title="No snapshots" aria-label="No snapshots"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9.5 5h5L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>0</button>
+    
+  </div>
+  
+  
+  
+  <div class="modal" id="snaps-nvme%2Fsys%2Flog" popover>
+    <div class="head"><h3>Snapshots of nvme/sys/log</h3><button class="link" popovertarget="snaps-nvme%2Fsys%2Flog" popovertargetaction="hide">Close</button></div>
+    <form method="post" action="/snapshot/create" class="row">
+      <input type="hidden" name="dataset" value="nvme/sys/log">
+      <button title="Take a ui-* snapshot now">Snapshot</button>
+      <label class="check"><input type="checkbox" name="recursive"> recursive</label></form>
+    <p class="muted">None yet.</p>
+    
+    
+  </div>
+</section>
+<section class="card dense">
+  <h3><span class="kind info" tabindex="0" role="img" aria-label="filesystem, mounted at /etc/libvirt/qemu"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg><span class="tip"><span>filesystem, mounted at /etc/libvirt/qemu</span></span></span>nvme/sys/qemu</h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">271.7 KiB<span class="tip"><span>271.7 KiB referenced</span><span>899.7 GiB available</span></span></span>
+    <button class="link ic snaps" popovertarget="snaps-nvme%2Fsys%2Fqemu" title="No snapshots" aria-label="No snapshots"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9.5 5h5L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>0</button>
+    
+  </div>
+  
+  
+  
+  <div class="modal" id="snaps-nvme%2Fsys%2Fqemu" popover>
+    <div class="head"><h3>Snapshots of nvme/sys/qemu</h3><button class="link" popovertarget="snaps-nvme%2Fsys%2Fqemu" popovertargetaction="hide">Close</button></div>
+    <form method="post" action="/snapshot/create" class="row">
+      <input type="hidden" name="dataset" value="nvme/sys/qemu">
+      <button title="Take a ui-* snapshot now">Snapshot</button>
+      <label class="check"><input type="checkbox" name="recursive"> recursive</label></form>
+    <p class="muted">None yet.</p>
+    
+    
+  </div>
+</section>
+<section class="card dense">
+  <h3><span class="kind info" tabindex="0" role="img" aria-label="filesystem, mounted at /var/lib/samba"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg><span class="tip"><span>filesystem, mounted at /var/lib/samba</span></span></span>nvme/sys/samba</h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">271.7 KiB<span class="tip"><span>271.7 KiB referenced</span><span>899.7 GiB available</span></span></span>
+    <button class="link ic snaps" popovertarget="snaps-nvme%2Fsys%2Fsamba" title="No snapshots" aria-label="No snapshots"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9.5 5h5L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>0</button>
+    
+  </div>
+  
+  
+  
+  <div class="modal" id="snaps-nvme%2Fsys%2Fsamba" popover>
+    <div class="head"><h3>Snapshots of nvme/sys/samba</h3><button class="link" popovertarget="snaps-nvme%2Fsys%2Fsamba" popovertargetaction="hide">Close</button></div>
+    <form method="post" action="/snapshot/create" class="row">
+      <input type="hidden" name="dataset" value="nvme/sys/samba">
+      <button title="Take a ui-* snapshot now">Snapshot</button>
+      <label class="check"><input type="checkbox" name="recursive"> recursive</label></form>
+    <p class="muted">None yet.</p>
+    
+    
+  </div>
+</section>
+</details>
+
+
+
+</main>
+<footer>
+  <span>password</span><form method="post" action="/logout" class="inline"><button class="link">Sign out</button></form><a href="/job">Last job</a><span>towerui v9.9.9-test</span>
+</footer>
+</body>
+</html>

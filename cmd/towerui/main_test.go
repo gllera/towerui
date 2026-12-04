@@ -289,6 +289,28 @@ job   none=false done=true rc=0 tower-update toweros-20261015.1
 	}
 }
 
+// On a fresh towerOS (nvme and its nvme/sys alone: no hdd, no VM, no share, no job) the check
+// passes and says so: a missing pool, VM tree or staging directory is not a failed read.
+func TestCheckOnAFreshTower(t *testing.T) {
+	env, _ := testEnv(t)
+	f := towertest.NewFreshFake()
+	f.Set(runner.Result{Stdout: []byte("--towerui--\n--towerui--\n")}, tower.ArgvJobStatus...)
+	var out bytes.Buffer
+	if err := check(defaultConfig(t, env, testHash(t)), f, &out); err != nil {
+		t.Fatalf("check: %v\n%s", err, out.String())
+	}
+	want := `host  toweros-20261007.2  free-for-VMs 21.5 GiB  uptime 48h17m45s
+pool  nvme   ONLINE   1.9 GiB/931.5 GiB  scan: none
+zfs   6 datasets, 0 snapshots
+vms   protected=[gateway] isos=/mnt/hdd/isos
+shares smb=served nfs=not running on Tower (nfsd is not up) files /var/lib/samba/towerui-shares.conf /var/lib/nfs/towerui.exports
+job   none=true done=false rc=0 
+`
+	if out.String() != want {
+		t.Fatalf("output:\n%s\nwant:\n%s", out.String(), want)
+	}
+}
+
 func TestCheckFailsOnAFailedSection(t *testing.T) {
 	env, _ := testEnv(t)
 	f := checkFake()

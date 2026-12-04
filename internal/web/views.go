@@ -127,6 +127,7 @@ func buildVMRows(st *tower.State, protected []string, autoLock bool) []vmRow {
 // overviewData is the overview's VM rows and Tower's power panel.
 type overviewData struct {
 	VMs   []vmRow
+	NoVMs bool // Tower's VMs were read and there are none (a fresh towerOS), not merely unread
 	Power powerView
 }
 

@@ -121,6 +121,7 @@ func parseNewVMForm(r *http.Request, st *tower.State, isos []string) (newVMForm,
 type vmNewData struct {
 	Form    newVMForm
 	ISOs    []string
+	ISODir  string // where the ISOs are listed from, named when there is none
 	XML     string
 	Preview bool
 	Error   string
@@ -131,7 +132,7 @@ type vmNewData struct {
 func (s *Server) vmNewPage(w http.ResponseWriter, r *http.Request) {
 	isos, err := s.listISOs(r.Context())
 	s.reached(!errors.Is(err, runner.ErrTransport))
-	s.render(w, r, "vmnew", http.StatusOK, page{Title: "New VM", Data: vmNewData{ISOs: isos, Form: newVMForm{MemoryGiB: 4, VCPUs: 2, DiskGiB: 40}}})
+	s.render(w, r, "vmnew", http.StatusOK, page{Title: "New VM", Data: vmNewData{ISOs: isos, ISODir: s.opt.ISODir, Form: newVMForm{MemoryGiB: 4, VCPUs: 2, DiskGiB: 40}}})
 }
 
 func (s *Server) vmNewPreview(w http.ResponseWriter, r *http.Request) {
@@ -140,7 +141,7 @@ func (s *Server) vmNewPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	isos := s.isos(r.Context())
-	d := vmNewData{ISOs: isos}
+	d := vmNewData{ISOs: isos, ISODir: s.opt.ISODir}
 	f, err := parseNewVMForm(r, st, isos)
 	d.Form = f
 	if err == nil {

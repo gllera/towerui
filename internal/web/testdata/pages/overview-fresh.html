@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171d24" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+
+<title>Overview · Tower</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/VERSION/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/VERSION/icon-180.png">
+<link rel="stylesheet" href="/static/VERSION/style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/">Tower</a>
+  <nav class="tabs">
+    <a href="/" aria-current="page">Overview</a>
+    <a href="/storage">Storage</a>
+    <a href="/shares">Shares</a>
+    <a href="/logs">Logs</a>
+    <a href="/updates">Updates</a>
+  </nav>
+  <a class="refresh" href="/">Refresh</a>
+</header>
+<main>
+
+
+
+
+
+<section class="card hero">
+  <p class="os">toweros-20261007.2</p>
+  <p class="readout"><span>up <b>2d 0h</b></span><span><b class="info" tabindex="0">21.5 GiB<span class="tip"><span>MemAvailable 14.7 GiB</span><span>ARC 7.8 GiB, min 1.0 GiB</span><span>RAM 62.5 GiB</span></span></b> free for VMs</span></p>
+  
+  <button class="ic hostbtn" popovertarget="tower-power" title="Restart or power off" aria-label="Tower: restart or power off"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0"/></svg></button>
+
+<div class="modal narrow vmpanel" id="tower-power" popover>
+  <div class="head"><h3><span class="led on"></span>Tower</h3><button class="link" popovertarget="tower-power" popovertargetaction="hide">Close</button></div>
+  <p class="readout"><span><b>toweros-20261007.2</b></span><span>up 2d 0h</span></p>
+  <p class="muted">Both run towerOS's own shutdown: each running VM gets an ACPI shutdown and up to 3 minutes, then is forced off.</p>
+  <div class="power">
+    <details class="danger"><summary>Restart</summary>
+      <form method="post" action="/tower/restart">
+        <p class="muted">Encrypted disks come back locked.</p>
+        <label><span>Type <b>tower</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required></label>
+        <button class="red">Restart Tower</button></form>
+    </details>
+    <details class="danger"><summary>Power off</summary>
+      <form method="post" action="/tower/poweroff">
+        <p class="muted">Tower stays off until its power button is pressed: nothing here can switch it on.</p>
+        <label><span>Type <b>tower</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required></label>
+        <button class="red">Power off Tower</button></form>
+    </details>
+  </div>
+</div>
+</section>
+
+
+
+<h2>VMs <a class="aside" href="/vm/new">New VM</a></h2>
+<ul class="list rows vms">
+</ul>
+<p class="muted">No VMs yet: New VM makes one.</p>
+<h2>Pools</h2>
+<div class="poolrows">
+<section class="pool" id="pool-nvme"><span class="led on info" tabindex="0" role="img" aria-label="ONLINE"><span class="tip"><span>ONLINE</span><span>No known data errors</span></span></span><span class="name">nvme</span><span class="gauge"><i class="p0"></i></span><span class="pct">0%</span><span class="size">1.9 GiB of 931.5 GiB</span><button class="scan idle" popovertarget="scrub-nvme" title="Scrub nvme" aria-label="Scrub nvme: Never scrubbed"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M8.5 12h7"/></svg></button>
+<div class="modal narrow" id="scrub-nvme" popover>
+  <div class="head"><h3>Scrub nvme</h3><button class="link" popovertarget="scrub-nvme" popovertargetaction="hide">Close</button></div>
+  <p class="scanlines"><span>Never scrubbed</span></p>
+  <div class="actions"><form method="post" action="/pool/nvme/scrub/start"><button>Start scrub</button></form></div>
+</div></section></div>
+
+
+
+</main>
+<footer>
+  <span>password</span><form method="post" action="/logout" class="inline"><button class="link">Sign out</button></form><a href="/job">Last job</a><span>towerui v9.9.9-test</span>
+</footer>
+</body>
+</html>

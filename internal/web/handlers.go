@@ -55,7 +55,9 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	st, _ := s.stateFor(r.Context(), tower.SecHost|tower.SecPools|tower.SecDatasets|tower.SecVMs)
 	p := page{Title: "Overview", State: st, Health: s.health()}
 	if st != nil {
-		p.Data = overviewData{VMs: buildVMRows(st, s.opt.Protected, s.opt.AutoLock), Power: buildPower(st)}
+		_, bad := st.Errors["vms"]
+		p.Data = overviewData{VMs: buildVMRows(st, s.opt.Protected, s.opt.AutoLock), Power: buildPower(st),
+			NoVMs: len(st.VMs) == 0 && st.HasRead("vms") && !bad}
 	}
 	s.render(w, r, "overview", http.StatusOK, p)
 }

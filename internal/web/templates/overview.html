@@ -26,6 +26,9 @@
   {{- with .Locked}}<button class="rowic info" popovertarget="{{$id}}" aria-label="Locked: unlock {{join . ", "}} to start it">{{icon "lock"}}<span class="tip"><span>Locked: unlock {{join . ", "}} to start it</span><span>Click to unlock it</span></span></button>{{end}}</span><span class="mem">{{kib .MemoryKiB}}</span><span class="cpu">{{.VCPUs}} vCPU</span><button class="ic more" popovertarget="{{$id}}" title="{{.Name}}" aria-label="{{.Name}}: start, stop and more">{{icon "more"}}</button>
 {{template "vmpanel" .}}</li>
 {{end}}</ul>
+{{- if $.Data.NoVMs}}
+<p class="muted">No VMs yet: New VM makes one.</p>
+{{- end}}
 <h2>Pools</h2>
 <div class="poolrows">{{range .Pools}}{{template "poolrow" .}}{{end}}</div>
 {{end}}

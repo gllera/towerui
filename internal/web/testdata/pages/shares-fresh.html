@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171d24" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+
+<title>Shares · Tower</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/VERSION/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/VERSION/icon-180.png">
+<link rel="stylesheet" href="/static/VERSION/style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/">Tower</a>
+  <nav class="tabs">
+    <a href="/">Overview</a>
+    <a href="/storage">Storage</a>
+    <a href="/shares" aria-current="page">Shares</a>
+    <a href="/logs">Logs</a>
+    <a href="/updates">Updates</a>
+  </nav>
+  <a class="refresh" href="/shares">Refresh</a>
+</header>
+<main>
+
+
+
+
+<h2>Shares <button class="link aside" popovertarget="share-new">New share</button></h2>
+
+<p class="readout servers"><span><span class="led on"></span><b>SMB</b> served</span><span><span class="led off"></span><b>NFS</b> not running on Tower (nfsd is not up)</span></p>
+<p class="muted">Shares on the same dataset are not walled off from each other: a share's access holds at its own entrance.</p>
+<div class="sharerows"></div>
+<p class="muted">Nothing is shared yet: New share shares a folder.</p>
+<p class="readout samba"><span><b>Samba users</b></span><span>no login accounts on Tower</span></p>
+
+<div class="modal narrow" id="share-new" popover>
+  <div class="head"><h3>New share</h3><button class="link" popovertarget="share-new" popovertargetaction="hide">Close</button></div>
+  <form method="post" action="/shares/new" class="form">
+    <label><span>Name</span><input name="name" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,79}" required autofocus></label>
+    <label><span>Folder</span><input name="path" list="share-folders" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="/mnt/hdd/…" required><small>under /mnt/hdd or /mnt/nvme; created if it does not exist</small></label>
+    <datalist id="share-folders"><option value="/mnt/nvme"></datalist>
+    
+    <label><span>Files belong to</span><select name="owner"><option value="" selected>nobody:users (default)</option></select></label>
+    <label class="check"><input type="checkbox" name="smb_on" value="1" checked> <b>SMB</b> (Windows, macOS, Linux)</label>
+    <div class="part smb">
+      
+      <label><span>Access</span><select name="access">
+        <option value="guest-ro" selected>Anyone reads; the users below write</option>
+        <option value="guest-rw">Anyone reads and writes</option>
+        <option value="users">Only the users below write and the readers read</option></select></label>
+      <label><span>Users</span><input name="users" value="" autocomplete="off" autocapitalize="off" placeholder="studio"></label>
+      <label><span>Readers (with "Only the users below": they read, never write)</span><input name="readers" value="" autocomplete="off" autocapitalize="off"></label>
+      <label><span>Comment (optional)</span><input name="comment" value="" maxlength="64" autocomplete="off" placeholder="letters, digits, spaces and . _ , ( ) -"></label>
+      <label class="check"><input type="checkbox" name="browseable" value="1" checked> Listed when browsing Tower (unticked, it is reached by its name only)</label>
+    </div>
+    <label class="check"><input type="checkbox" name="nfs_on" value="1"> <b>NFS</b> (Linux, macOS)</label>
+    <div class="part nfs">
+      <p class="muted">NFS is not running on Tower (nfsd is not up); a share with NFS on is refused until towerOS serves it.</p>
+      <label><span>Clients (addresses, networks or names; * is anybody)</span><input name="clients" value="*" autocomplete="off" autocapitalize="off"></label>
+      <label><span>Access</span><select name="nfs_access">
+        <option value="ro" selected>Read-only</option>
+        <option value="rw">Read-write</option></select></label>
+    </div>
+    <p class="muted">Every write lands as the owner (Samba's force user and group, NFS's all_squash). A writable share makes the folder world-writable (0777); making it read-only or unsharing it puts back the mode it had.</p>
+
+    <p class="muted">Shares on the same dataset are not walled off from each other: a share's access holds at its own entrance.</p>
+    <div class="actions"><button class="primary">Share</button></div>
+  </form>
+</div>
+
+
+
+</main>
+<footer>
+  <span>password</span><form method="post" action="/logout" class="inline"><button class="link">Sign out</button></form><a href="/job">Last job</a><span>towerui v9.9.9-test</span>
+</footer>
+</body>
+</html>

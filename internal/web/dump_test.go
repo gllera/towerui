@@ -33,8 +33,8 @@ func TestMain(m *testing.M) {
 var goldenDir = filepath.Join("testdata", "pages")
 
 // fixturePages renders the fixture's pages by name: every tab, the job, the VM pages, the overview
-// with an error and with Tower idle, a refused New share form shown again on the Shares tab, and
-// the page a POST from another site gets.
+// with an error and with Tower idle, a refused New share form shown again on the Shares tab, the
+// page a POST from another site gets, and the tabs and New VM form of a fresh towerOS (*-fresh).
 func fixturePages(t *testing.T) map[string][]byte {
 	t.Helper()
 	ts := newTestServer(t)
@@ -73,6 +73,14 @@ func fixturePages(t *testing.T) map[string][]byte {
 	}
 	setDominfo(ts, "puck.v2", "shut off") // only gateway runs: Tower's panel offers Restart and Power off
 	pages["overview-idle"] = ts.do("GET", "/", nil, true).Body.Bytes()
+	fresh := newFreshServer(t)
+	for path, name := range map[string]string{"/": "overview", "/storage": "storage", "/shares": "shares", "/updates": "updates", "/vm/new": "vmnew"} {
+		w := fresh.do("GET", path, nil, true)
+		if w.Code != 200 {
+			t.Fatalf("fresh %s: %d", path, w.Code)
+		}
+		pages[name+"-fresh"] = w.Body.Bytes()
+	}
 	return pages
 }
 

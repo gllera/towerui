@@ -188,7 +188,11 @@ func check(c *config.Config, r runner.Runner, w io.Writer) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "host  %s  free-for-VMs %s  uptime %s\n", st.Host.TowerOSID, tower.HumanBytes(st.Host.Headroom()), st.Host.Uptime)
 	for _, p := range st.Pools {
-		fmt.Fprintf(&b, "pool  %-6s %-8s %s/%s  scan: %s\n", p.Name, p.Health, tower.HumanBytes(p.Alloc), tower.HumanBytes(p.Size), p.Scan.Text)
+		scan := p.Scan.Text
+		if scan == "" {
+			scan = "none" // never scrubbed or resilvered
+		}
+		fmt.Fprintf(&b, "pool  %-6s %-8s %s/%s  scan: %s\n", p.Name, p.Health, tower.HumanBytes(p.Alloc), tower.HumanBytes(p.Size), scan)
 	}
 	for _, v := range st.VMs {
 		fmt.Fprintf(&b, "vm    %-12s %-9s %s  %d vCPU  hostdevs %v\n", v.Name, v.State, tower.HumanBytes(v.MemoryKiB*1024), v.VCPUs, v.Hostdevs)
