@@ -36,18 +36,18 @@ func placeScene() *tower.State {
 func TestFolderDataset(t *testing.T) {
 	st := placeScene()
 	for dir, want := range map[string]string{
-		"/mnt/hdd/tank":          "hdd/tank",
-		"/mnt/hdd/tank/Docs":     "hdd/tank",
-		"/mnt/hdd/tank/sub":      "hdd/tank/sub",
-		"/mnt/hdd/isos":          "hdd",
-		"/mnt/hdd":               "hdd",
-		"/mnt/nvme/vms/x":        "nvme/vms",
-		"/mnt/hdd/tankx":         "hdd",
-		"/":                      "",
-		"/mnt":                   "",
-		"/var/lib/libvirt":       "",
+		"/mnt/hdd/tank":           "hdd/tank",
+		"/mnt/hdd/tank/Docs":      "hdd/tank",
+		"/mnt/hdd/tank/sub":       "hdd/tank/sub",
+		"/mnt/hdd/isos":           "hdd",
+		"/mnt/hdd":                "hdd",
+		"/mnt/nvme/vms/x":         "nvme/vms",
+		"/mnt/hdd/tankx":          "hdd",
+		"/":                       "",
+		"/mnt":                    "",
+		"/var/lib/libvirt":        "",
 		"/dev/zvol/nvme/vms/puck": "",
-		"mnt/hdd/tank":           "",
+		"mnt/hdd/tank":            "",
 	} {
 		if got := st.FolderDataset(dir); got != want {
 			t.Errorf("FolderDataset(%q) = %q, want %q", dir, got, want)
@@ -116,15 +116,15 @@ func TestDatasetOwnersCountsHostPaths(t *testing.T) {
 			Filesystems: []tower.Filesystem{{Type: "ram", Target: "/ram"}, {Type: "volume", Target: "vol"}}},
 	}
 	for ds, want := range map[string][]string{
-		"hdd/tank":           {"share"},
-		"hdd/tank/sub":       {"share"},
-		"hdd":                {"share", "boot", "keyed"},
-		"hdd/studio":           {"boot"},
-		"hdd/vault":          {"keyed"},
-		"hdd/vaultcopy":      {"keyed"},
+		"hdd/tank":            {"share"},
+		"hdd/tank/sub":        {"share"},
+		"hdd":                 {"share", "boot", "keyed"},
+		"hdd/studio":          {"boot"},
+		"hdd/vault":           {"keyed"},
+		"hdd/vaultcopy":       {"keyed"},
 		"nvme/vms/puck/disk0": {"disk"},
-		"nvme/vms":           {"disk"},
-		"hdd/backups":        nil,
+		"nvme/vms":            {"disk"},
+		"hdd/backups":         nil,
 	} {
 		if got := st.DatasetOwners(ds); !slices.Equal(got, want) {
 			t.Errorf("DatasetOwners(%q) = %q, want %q", ds, got, want)

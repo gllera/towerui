@@ -43,16 +43,16 @@ func fixturePages(t *testing.T) map[string][]byte {
 	addDataset(ts) // a plain dataset, so Storage shows a Delete panel
 	pages := map[string][]byte{}
 	for path, name := range map[string]string{
-		"/vm/new":                 "vmnew",
-		"/vm/Desktop%2011/copy":   "vmcopy",
-		"/vm/Desktop%2011/xml":    "vmxml",
-		"/":                       "overview",
+		"/vm/new":                  "vmnew",
+		"/vm/Desktop%2011/copy":    "vmcopy",
+		"/vm/Desktop%2011/xml":     "vmxml",
+		"/":                        "overview",
 		"/?err=puck.v2+is+running": "overview-err",
-		"/storage":                "storage",
-		"/shares":                 "shares",
-		"/logs":                   "logs",
-		"/updates":                "updates",
-		"/job":                    "job",
+		"/storage":                 "storage",
+		"/shares":                  "shares",
+		"/logs":                    "logs",
+		"/updates":                 "updates",
+		"/job":                     "job",
 	} {
 		w := ts.do("GET", path, nil, true)
 		if w.Code != 200 {

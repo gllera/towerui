@@ -48,7 +48,7 @@ func TestGather(t *testing.T) {
 		"nvme/sys/libvirt":    "/var/lib/libvirt", // legacy: mounted where towerOS put it
 		"nvme/vms/Desktop 11": "/mnt/nvme/vms/Desktop 11",
 		"nvme/sys":            "", // not mounted
-		"nvme/vms/puck/disk0":  "", // a zvol
+		"nvme/vms/puck/disk0": "", // a zvol
 	} {
 		if got := st.Dataset(ds).MountedOn; got != want {
 			t.Errorf("%s MountedOn %q, want %q", ds, got, want)

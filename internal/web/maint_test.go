@@ -390,7 +390,7 @@ func TestUnlock(t *testing.T) {
 	before := len(ts.fake.Calls())
 	for _, form := range []url.Values{
 		{"dataset": {ds}}, // no passphrase
-		{"dataset": {"nvme/vms/puck"}, "passphrase": {"x"}},     // not encrypted
+		{"dataset": {"nvme/vms/puck"}, "passphrase": {"x"}},    // not encrypted
 		{"dataset": {"nvme/vms/gateway"}, "passphrase": {"x"}}, // not encrypted
 		{"dataset": {"tank/x"}, "passphrase": {"x"}},           // invalid name
 	} {

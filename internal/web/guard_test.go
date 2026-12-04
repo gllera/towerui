@@ -137,9 +137,9 @@ func TestGuardFlagsWhatRunsOutsideTheLocks(t *testing.T) {
 	if v := ts.guard.take(); len(v) != 0 {
 		t.Fatalf("reads and mutations under both locks flagged: %q", v)
 	}
-	run(locked(tower.ArgvStart("puck")...))                            // Tower's lock without the action lock
+	run(locked(tower.ArgvStart("puck")...))                           // Tower's lock without the action lock
 	run(tower.ArgvStartJob(tower.ArgvInstall("toweros-20261012.1")))  // a job launched without it
-	run(tower.ArgvStart("puck"))                                       // not under Tower's lock at all
+	run(tower.ArgvStart("puck"))                                      // not under Tower's lock at all
 	run([]string{"sh", "-c", "zfs destroy -r nvme", "towerui-probe"}) // a read's $0 on another script
 	if v := ts.guard.take(); len(v) != 4 {
 		t.Fatalf("flagged %d, want 4: %q", len(v), v)

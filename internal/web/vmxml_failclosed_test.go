@@ -113,7 +113,7 @@ func TestXMLSaveRefusesAnotherVMsNameAndUUIDFirst(t *testing.T) {
 	gateway, puck := tower.DomainUUID(towertest.DumpXML["gateway"]), tower.DomainUUID(towertest.DumpXML["puck"])
 	own := "<uuid>81efe34f-ffc2-47b3-acab-d6e3a5ab0430</uuid>" // the full definition's: towertest's puck has its own
 	for k, c := range map[string]struct{ name, uuid, want string }{
-		"on one line":       {"<name>gateway</name><name>puck</name>", "<uuid>" + gateway + "</uuid><uuid>" + puck + "</uuid>", "<domain> has two <name> elements"},
+		"on one line":        {"<name>gateway</name><name>puck</name>", "<uuid>" + gateway + "</uuid><uuid>" + puck + "</uuid>", "<domain> has two <name> elements"},
 		"puck in namespaces": {"<name>gateway</name>\n  <name xmlns='urn:x'>puck</name>", "<uuid>" + gateway + "</uuid>\n  <y:uuid xmlns:y='urn:x'>" + puck + "</y:uuid>", "<name> in <domain> is in a namespace"},
 	} {
 		x := strings.Replace(strings.Replace(string(b), "<name>puck</name>", c.name, 1), own, c.uuid, 1)

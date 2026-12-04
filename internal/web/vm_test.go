@@ -126,11 +126,11 @@ func TestVMActionsReturnToOverview(t *testing.T) {
 		path string
 		form url.Values
 	}{
-		{"/vm/puck.v2/shutdown", nil},                                      // done
+		{"/vm/puck.v2/shutdown", nil},                                     // done
 		{"/vm/Desktop%2011/start", nil},                                   // refused: the trio is busy
 		{"/vm/gateway/forceoff", url.Values{"confirm": {"gatewa"}}},       // refused: not confirmed
 		{"/vm/Desktop%2011/delete", url.Values{"confirm": {"Desktop 1"}}}, // refused: not confirmed
-		{"/vm/puck/autostart", url.Values{"on": {"1"}}},                    // refused: encrypted disk
+		{"/vm/puck/autostart", url.Values{"on": {"1"}}},                   // refused: encrypted disk
 	} {
 		w := ts.do("POST", c.path, c.form, true)
 		if loc := location(w); w.Code != http.StatusSeeOther || !strings.HasPrefix(loc, "/?") {

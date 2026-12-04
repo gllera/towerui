@@ -493,7 +493,7 @@ func TestCheckDomainXMLReadsAlike(t *testing.T) {
 		"      <libosinfo:os id='http://microsoft.com/win/11'/>\n    </libosinfo:libosinfo>\n  </metadata>\n  <memory ", 1)
 	for k, x := range map[string]string{
 		"libosinfo metadata": osinfo,
-		"puck.v2":             puckV2OnTowerOS(t),
+		"puck.v2":            puckV2OnTowerOS(t),
 	} {
 		if _, err := tower.CheckDomainXML(x); err != nil {
 			t.Errorf("%s: %v", k, err)
@@ -635,8 +635,8 @@ func TestCheckDomainXMLReadsElementsAlike(t *testing.T) {
 	allowed := map[string]string{
 		"names in the metadata": metadata,
 		"a second devices":      devices,
-		"puck":                   x,
-		"puck.v2":                puckV2OnTowerOS(t),
+		"puck":                  x,
+		"puck.v2":               puckV2OnTowerOS(t),
 		"blank":                 tower.BlankXML(tower.BlankSpec{Name: "x", MemoryGiB: 1, VCPUs: 1}),
 		"blank with an ISO":     tower.BlankXML(tower.BlankSpec{Name: "x", MemoryGiB: 1, VCPUs: 1, ISO: "/mnt/hdd/isos/u.iso"}),
 	}
@@ -862,12 +862,12 @@ func TestParseDomainXMLReadsTheNVRAM(t *testing.T) {
 	line := "<nvram template='/usr/share/OVMF/OVMF_VARS.fd' templateFormat='raw' format='raw'>/etc/libvirt/qemu/nvram/puck_VARS.fd</nvram>"
 	for nvram, want := range map[string]string{
 		line: "/etc/libvirt/qemu/nvram/puck_VARS.fd",
-		"<nvram>/etc/libvirt/qemu/nvram//old_VARS.fd</nvram>":                                          "/etc/libvirt/qemu/nvram/old_VARS.fd",
+		"<nvram>/etc/libvirt/qemu/nvram//old_VARS.fd</nvram>":                                           "/etc/libvirt/qemu/nvram/old_VARS.fd",
 		"<nvram> /etc/libvirt/qemu/nvram/x/../puck_VARS.fd\n</nvram>":                                   "/etc/libvirt/qemu/nvram/puck_VARS.fd",
-		"<nvram type='file'><source file='/etc/libvirt/qemu/nvram/gateway_VARS.fd'/></nvram>":          "/etc/libvirt/qemu/nvram/gateway_VARS.fd",
+		"<nvram type='file'><source file='/etc/libvirt/qemu/nvram/gateway_VARS.fd'/></nvram>":           "/etc/libvirt/qemu/nvram/gateway_VARS.fd",
 		"<nvram type='file'>/etc/libvirt/qemu/nvram/puck_VARS.fd<source file='/x//y_VARS.fd'/></nvram>": "/x/y_VARS.fd",
 		"<nvram type='block'><source dev='/dev/zvol/nvme/vms/puck/disk0'/></nvram>":                     "/dev/zvol/nvme/vms/puck/disk0",
-		"<nvram type='network'><source protocol='nbd' name='x'><host name='h'/></source></nvram>":      "<nvram type='network'>",
+		"<nvram type='network'><source protocol='nbd' name='x'><host name='h'/></source></nvram>":       "<nvram type='network'>",
 		"<nvram type='file'/>": "<nvram type='file'>",
 		"":                     "",
 	} {
@@ -889,7 +889,7 @@ func puckFw(t *testing.T, loader, nvram string) string {
 	t.Helper()
 	x := puckFull(t)
 	for old, new := range map[string]string{
-		"<loader readonly='yes' type='pflash' format='raw'>/usr/share/OVMF/OVMF_CODE.fd</loader>":                                      loader,
+		"<loader readonly='yes' type='pflash' format='raw'>/usr/share/OVMF/OVMF_CODE.fd</loader>":                                       loader,
 		"<nvram template='/usr/share/OVMF/OVMF_VARS.fd' templateFormat='raw' format='raw'>/etc/libvirt/qemu/nvram/puck_VARS.fd</nvram>": nvram,
 	} {
 		if !strings.Contains(x, old) {
@@ -1067,14 +1067,14 @@ func blankReadBack(iso bool) string {
 // a later libvirt adds) is refused by name, so that a hazard nobody listed is refused too.
 func TestCheckDomainXMLAcceptsOnlyWhatTowerUIKnows(t *testing.T) {
 	accepted := map[string]string{
-		"the recipe":                   tower.BlankXML(tower.BlankSpec{Name: "x", MemoryGiB: 1, VCPUs: 1}),
-		"the recipe with an ISO":       tower.BlankXML(tower.BlankSpec{Name: "x", MemoryGiB: 1, VCPUs: 1, ISO: "/mnt/hdd/isos/u.iso"}),
-		"the recipe, read back":        blankReadBack(false),
-		"the recipe with an ISO, back": blankReadBack(true),
+		"the recipe":                    tower.BlankXML(tower.BlankSpec{Name: "x", MemoryGiB: 1, VCPUs: 1}),
+		"the recipe with an ISO":        tower.BlankXML(tower.BlankSpec{Name: "x", MemoryGiB: 1, VCPUs: 1, ISO: "/mnt/hdd/isos/u.iso"}),
+		"the recipe, read back":         blankReadBack(false),
+		"the recipe with an ISO, back":  blankReadBack(true),
 		"puck":                          puckFull(t),
 		"puck.v2 with towerOS firmware": puckV2OnTowerOS(t),
-		"metadata holds anything":      strings.Replace(puckFull(t), "  <memory ", "  <metadata>\n    <x:anything xmlns:x='urn:x' file='/etc/shadow'><x:rom/></x:anything>\n  </metadata>\n  <memory ", 1),
-		"a q35 SATA CD-ROM, read back": withDevice(t, "<disk type='file' device='cdrom'><driver name='qemu' type='raw'/><source file='/mnt/hdd/isos/u.iso'/><target dev='sda' bus='sata'/><readonly/><address type='drive' controller='0' bus='0' target='0' unit='0'/></disk>"),
+		"metadata holds anything":       strings.Replace(puckFull(t), "  <memory ", "  <metadata>\n    <x:anything xmlns:x='urn:x' file='/etc/shadow'><x:rom/></x:anything>\n  </metadata>\n  <memory ", 1),
+		"a q35 SATA CD-ROM, read back":  withDevice(t, "<disk type='file' device='cdrom'><driver name='qemu' type='raw'/><source file='/mnt/hdd/isos/u.iso'/><target dev='sda' bus='sata'/><readonly/><address type='drive' controller='0' bus='0' target='0' unit='0'/></disk>"),
 	}
 	calls, err := runner.ReadCalls(filepath.Join("testdata", "real", "calls.json"))
 	if err != nil {
@@ -1139,9 +1139,9 @@ func TestCheckDomainXMLAcceptsOnlyWhatTowerUIKnows(t *testing.T) {
 func TestParseDomainXMLReadsTheVarstore(t *testing.T) {
 	for varstore, want := range map[string]string{
 		"<varstore path='/etc/libvirt/qemu/nvram//puck_VARS.fd'/>": "/etc/libvirt/qemu/nvram/puck_VARS.fd",
-		"<varstore path='/etc/shadow'/>":                          "/etc/shadow",
-		"<varstore/>":                                             "<varstore>",
-		"":                                                        "",
+		"<varstore path='/etc/shadow'/>":                           "/etc/shadow",
+		"<varstore/>":                                              "<varstore>",
+		"":                                                         "",
 	} {
 		vm, err := tower.ParseDomainXML([]byte(strings.Replace(puckFull(t), "  </os>", "    "+varstore+"\n  </os>", 1)))
 		if err != nil || vm.Varstore != want {
