@@ -419,7 +419,7 @@ func TestXMLSaveRefusesWhatTowerUIDoesNotKnow(t *testing.T) {
 		"libvirtd's socket":        {dev("<channel type='unix'><source mode='connect' path='/run/libvirt/libvirt-sock'/><target type='virtio' name='x'/></channel>"), "<devices><channel><source> is not an element towerui accepts; edit it on Tower with virsh"},
 		"another VM's monitor":     {dev("<channel type='unix'><source mode='bind' path='/var/lib/libvirt/qemu/domain-1-gateway/monitor.sock'/><target type='virtio' name='x'/></channel>"), "<devices><channel><source> is not an element"},
 		"a CD-ROM of a host disk":  {dev("<disk type='block' device='cdrom'><source dev='/dev/nvme0n1'/><target dev='hdd' bus='ide'/><readonly/></disk>"), `cdrom hdd is type="block"`},
-		"a hostdev's ROM":          {with("<driver name='vfio'/>", "<driver name='vfio'/>\n      <rom file='/etc/shadow'/>"), "<devices><hostdev><rom> is not an element towerui accepts"},
+		"a hostdev's ROM file":     {with("<driver name='vfio'/>", "<driver name='vfio'/>\n      <rom file='/etc/shadow'/>"), "<devices><hostdev><rom> has file=, which towerui does not accept"},
 		"an interface's ROM":       {with("<model type='virtio'/>", "<model type='virtio'/>\n      <rom file='/etc/shadow'/>"), "<devices><interface><rom> is not an element towerui accepts"},
 		"a random rng":             {dev("<rng model='virtio'><backend model='random'>/dev/nvme0n1</backend></rng>"), "<devices><rng> is not an element towerui accepts"},
 		"TPM state on a file":      {with("<profile name='default-v1'/>", "<source type='file' path='/etc/shadow'/>"), "<devices><tpm><backend><source> is not an element towerui accepts"},

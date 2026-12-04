@@ -1074,6 +1074,8 @@ func TestCheckDomainXMLAcceptsOnlyWhatTowerUIKnows(t *testing.T) {
 		"puck":                          puckFull(t),
 		"puck.v2 with towerOS firmware": puckV2OnTowerOS(t),
 		"metadata holds anything":       strings.Replace(puckFull(t), "  <memory ", "  <metadata>\n    <x:anything xmlns:x='urn:x' file='/etc/shadow'><x:rom/></x:anything>\n  </metadata>\n  <memory ", 1),
+		"a hostdev's ROM BAR off":       strings.Replace(puckFull(t), "<driver name='vfio'/>", "<driver name='vfio'/>\n      <rom bar='off'/>", 1),
+		"a hostdev's ROM BAR on":        strings.Replace(puckFull(t), "<driver name='vfio'/>", "<driver name='vfio'/>\n      <rom bar='on'/>", 1),
 		"a q35 SATA CD-ROM, read back":  withDevice(t, "<disk type='file' device='cdrom'><driver name='qemu' type='raw'/><source file='/mnt/hdd/isos/u.iso'/><target dev='sda' bus='sata'/><readonly/><address type='drive' controller='0' bus='0' target='0' unit='0'/></disk>"),
 	}
 	calls, err := runner.ReadCalls(filepath.Join("testdata", "real", "calls.json"))
@@ -1103,7 +1105,9 @@ func TestCheckDomainXMLAcceptsOnlyWhatTowerUIKnows(t *testing.T) {
 		"another VM's monitor":     {withDevice(t, "<channel type='unix'><source mode='bind' path='/var/lib/libvirt/qemu/domain-1-gateway/monitor.sock'/><target type='virtio' name='x'/></channel>"), "<devices><channel><source> is not an element"},
 		"a unix serial":            {withDevice(t, "<serial type='unix'><source mode='connect' path='/run/libvirt/libvirt-sock'/><target port='1'/></serial>"), "<devices><serial> type='unix' is not a value towerui accepts"},
 		"a CD-ROM of a host disk":  {withDevice(t, "<disk type='block' device='cdrom'><source dev='/dev/nvme0n1'/><target dev='hdb' bus='ide'/><readonly/></disk>"), `cdrom hdb is type="block"`},
-		"a hostdev's ROM":          {strings.Replace(puckFull(t), "<driver name='vfio'/>", "<driver name='vfio'/>\n      <rom file='/etc/shadow'/>", 1), "<devices><hostdev><rom> is not an element towerui accepts"},
+		"a hostdev's ROM file":     {strings.Replace(puckFull(t), "<driver name='vfio'/>", "<driver name='vfio'/>\n      <rom file='/etc/shadow'/>", 1), "<devices><hostdev><rom> has file=, which towerui does not accept"},
+		"a hostdev's ROM, off":     {strings.Replace(puckFull(t), "<driver name='vfio'/>", "<driver name='vfio'/>\n      <rom enabled='no'/>", 1), "<devices><hostdev><rom> has enabled=, which towerui does not accept"},
+		"a hostdev's ROM BAR, odd": {strings.Replace(puckFull(t), "<driver name='vfio'/>", "<driver name='vfio'/>\n      <rom bar='maybe'/>", 1), "<devices><hostdev><rom> bar='maybe' is not a value towerui accepts"},
 		"an interface's ROM":       {strings.Replace(puckFull(t), "<model type='virtio'/>", "<model type='virtio'/>\n      <rom file='/etc/shadow'/>", 1), "<devices><interface><rom> is not an element towerui accepts"},
 		"a random rng of a disk":   {withDevice(t, "<rng model='virtio'><backend model='random'>/dev/nvme0n1</backend></rng>"), "<devices><rng> is not an element towerui accepts"},
 		"TPM state on a file":      {strings.Replace(puckFull(t), "<profile name='default-v1'/>", "<profile name='default-v1'/>\n        <source type='file' path='/etc/shadow'/>", 1), "<devices><tpm><backend><source> is not an element towerui accepts"},

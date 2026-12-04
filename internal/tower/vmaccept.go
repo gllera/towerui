@@ -141,7 +141,10 @@ var acceptedElems = func() map[string]accepted {
 		"devices/hostdev/source":         {},
 		"devices/hostdev/source/address": acc("type=pci", "domain", "bus", "slot", "function"),
 		"devices/hostdev/driver":         acc("name=vfio"),
-		"devices/hostdev/address":        address,
+		// whether the guest sees the device's option ROM (an iGPU's is off); never a ROM file,
+		// which QEMU would read from Tower into the guest
+		"devices/hostdev/rom":     acc("bar=on|off"),
+		"devices/hostdev/address": address,
 	}
 	// the Hyper-V enlightenments Desktop 11 has, each on or off, with the value some take
 	for _, e := range []string{"relaxed", "vapic", "spinlocks", "vpindex", "runtime", "synic", "stimer", "stimer/direct",
