@@ -83,13 +83,19 @@ undo() {
 	rm -f "$KF"
 	[ "$stage" -ge 1 ] && { destroy_ds "$ds" || u="$u; zfs destroy -r $ds FAILED"; }
 	rm -rf "$dir"
-	if [ -n "$u" ]; then u=${u#; }; else u="nothing defined, $ds destroyed"; fi
+	if [ -n "$u" ]; then u=${u#; }; elif [ "$stage" -ge 1 ]; then u="nothing defined, $ds destroyed"; else u="nothing created"; fi
 	logl "$VM CREATE FAILED $1 (undone: $u)"
 	echo "FAILED: $1; undone: $u" >&2
 	exit 1
 }
 trap 'undo interrupted' HUP INT TERM PIPE
 trap 'undo "unexpected exit"' EXIT
+# a fresh towerOS has no VMs' tree yet: the first VM makes it, not mounted itself (as on Tower), so
+# that each VM's dataset mounts at /mnt/nvme/vms/<name>; it stays if this VM is undone
+if ! zfs list -H -o name nvme/vms >/dev/null 2>&1; then
+	zfs create -o canmount=off nvme/vms || undo "zfs create nvme/vms"
+	logl "nvme/vms CREATED canmount=off, for $VM"
+fi
 zfs create -o "toweros:new=$(date -u +%F)" "$ds" || undo "zfs create $ds"
 stage=1
 if [ "$ENC" = 1 ]; then

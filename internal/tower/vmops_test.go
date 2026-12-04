@@ -30,7 +30,7 @@ func stubRoot(t *testing.T) (root string, calls func() string) {
 	log := filepath.Join(root, "calls.log")
 	t.Setenv("STUB_LOG", log)
 	t.Setenv("STUB_DOMAINS", "")
-	t.Setenv("STUB_DATASETS", "")
+	t.Setenv("STUB_DATASETS", "nvme/vms") // Tower's VMs' tree; a fresh towerOS has none
 	t.Setenv("STUB_FAIL", "")
 	t.Setenv("STUB_FAIL_ONCE", "")
 	t.Setenv("STUB_XML", "")
@@ -141,6 +141,37 @@ func TestCreateScriptEncrypted(t *testing.T) {
 	}
 	if strings.Contains(c, "pw") {
 		t.Fatalf("passphrase in a command line:\n%s", c)
+	}
+}
+
+// A fresh towerOS has no nvme/vms: the first VM makes it, not mounted itself, before its own
+// dataset, and it stays if that VM fails; a Tower that has it gets nothing more.
+func TestCreateScriptMakesTheVMsTree(t *testing.T) {
+	spec := tower.CreateSpec{Name: "ui-test", Bytes: 1 << 30, XML: blankXML}
+	root, calls := stubRoot(t)
+	t.Setenv("STUB_DATASETS", "")
+	if res, err := runCreate(t, root, spec); err != nil || res.Exit != 0 {
+		t.Fatalf("exit %d err %v stderr %s", res.Exit, err, res.Stderr)
+	}
+	inOrder(t, calls(), "zfs list -H -o name nvme/vms\n", "zfs create -o canmount=off nvme/vms\n",
+		"zfs create -o toweros:new=", " nvme/vms/ui-test\n", "virsh define")
+	log, _ := readFile(t, filepath.Join(root, "var/log/toweros/vm-zvol.log"))
+	if !strings.Contains(log, " nvme/vms CREATED canmount=off, for ui-test\n") || !strings.Contains(log, " ui-test CREATED ") {
+		t.Fatalf("log %q", log)
+	}
+
+	root, calls = stubRoot(t) // Tower's own, with nvme/vms
+	if res, err := runCreate(t, root, spec); err != nil || res.Exit != 0 || strings.Contains(calls(), "canmount") {
+		t.Fatalf("exit %d err %v calls %s", res.Exit, err, calls())
+	}
+
+	root, calls = stubRoot(t)
+	t.Setenv("STUB_DATASETS", "")
+	t.Setenv("STUB_FAIL", "zfs:create:nvme/vms")
+	res, _ := runCreate(t, root, spec)
+	if res.Exit != 1 || !strings.HasSuffix(strings.TrimSpace(string(res.Stderr)), "FAILED: zfs create nvme/vms; undone: nothing created") ||
+		strings.Contains(calls(), "toweros:new") || strings.Contains(calls(), "zfs destroy") {
+		t.Fatalf("exit %d stderr %q calls %s", res.Exit, res.Stderr, calls())
 	}
 }
 
