@@ -7,9 +7,11 @@
   <form method="post" action="/dataset/create" class="form">
     <label><span>Under</span><select name="parent">{{range .Data.Parents}}<option>{{.}}</option>{{end}}</select></label>
     <label><span>Name</span><input name="name" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" required autofocus></label>
+    <label><span>Compression</span><select name="compression"><option value="">inherit</option>{{range .Data.Compressions}}<option value="{{.}}">{{.}}</option>{{end}}</select></label>
+    <label><span>Record size</span><select name="recordsize"><option value="">inherit</option>{{range .Data.RecordSizes}}<option value="{{.}}">{{.}}</option>{{end}}</select></label>
     <label><span>Passphrase (optional)</span><input type="password" name="passphrase" autocomplete="new-password" minlength="8"></label>
     <label><span>Passphrase again</span><input type="password" name="passphrase2" autocomplete="new-password"></label>
-    <p class="muted">A passphrase makes it an encrypted dataset with its own key; nothing stores the passphrase. Empty makes a plain one that inherits its parent's settings.</p>
+    <p class="muted">A passphrase makes it an encrypted dataset with its own key; nothing stores the passphrase. Empty makes a plain one. Compression and record size left at inherit are the parent's; 1M records suit photos and video.</p>
     <div class="actions"><button class="primary">Create</button></div>
   </form>
 </div>

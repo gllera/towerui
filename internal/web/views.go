@@ -268,10 +268,12 @@ func buildDatasets(st *tower.State, autoLock bool) []dsView {
 type storageData struct {
 	Main, Other, Backups []dsView
 	Parents              []string // where a new dataset may be made
+	// the compressions and record sizes a new dataset may set instead of inheriting them
+	Compressions, RecordSizes []string
 }
 
 func buildStorage(st *tower.State, autoLock bool) storageData {
-	d := storageData{Parents: policy.DatasetParents(st)}
+	d := storageData{Parents: policy.DatasetParents(st), Compressions: tower.DatasetCompressions, RecordSizes: tower.DatasetRecordSizes}
 	for _, v := range buildDatasets(st, autoLock) {
 		switch {
 		case v.Backup:

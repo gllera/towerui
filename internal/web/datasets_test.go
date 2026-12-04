@@ -27,7 +27,7 @@ func TestStorageOffersNewDataset(t *testing.T) {
 		`<button class="link aside" popovertarget="ds-new">New dataset</button>`,
 		`<div class="modal narrow" id="ds-new" popover>`, `<h3>New dataset</h3>`,
 		`action="/dataset/create"`, `<option>nvme</option>`, `<option>hdd</option>`,
-		`name="passphrase"`, `name="passphrase2"`,
+		`name="passphrase"`, `name="passphrase2"`, `<select name="compression">`, `<option value="lz4">lz4</option>`, `<select name="recordsize">`, `<option value="1M">1M</option>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("storage lacks %q", want)
@@ -42,7 +42,7 @@ func TestStorageOffersNewDataset(t *testing.T) {
 
 func TestDatasetCreate(t *testing.T) {
 	ts := newTestServer(t)
-	plain := locked(tower.ArgvCreateDataset("nvme/media", false)...)
+	plain := locked(tower.ArgvCreateDataset("nvme/media", false, tower.DatasetProps{})...)
 	ts.fake.Set(runner.Result{}, plain...)
 	w := ts.do("POST", "/dataset/create", url.Values{"parent": {"nvme"}, "name": {"media"}}, true)
 	if errOf(t, w) != "" || !calledAny(ts, plain) {
@@ -55,7 +55,7 @@ func TestDatasetCreate(t *testing.T) {
 		t.Fatalf("not audited: %q", ts.fake.Calls())
 	}
 
-	enc := locked(tower.ArgvCreateDataset("nvme/vault", true)...)
+	enc := locked(tower.ArgvCreateDataset("nvme/vault", true, tower.DatasetProps{})...)
 	ts.fake.Set(runner.Result{}, enc...)
 	w = ts.do("POST", "/dataset/create", url.Values{"parent": {"nvme"}, "name": {"vault"}, "passphrase": {"s3cret-s3cret"}, "passphrase2": {"s3cret-s3cret"}}, true)
 	if errOf(t, w) != "" || string(ts.fake.Stdin(enc...)) != "s3cret-s3cret\n" {
@@ -67,11 +67,20 @@ func TestDatasetCreate(t *testing.T) {
 		}
 	}
 
+	tuned := locked(tower.ArgvCreateDataset("nvme/photos", false, tower.DatasetProps{Compression: "lz4", RecordSize: "1M"})...)
+	ts.fake.Set(runner.Result{}, tuned...)
+	w = ts.do("POST", "/dataset/create", url.Values{"parent": {"nvme"}, "name": {"photos"}, "compression": {"lz4"}, "recordsize": {"1M"}}, true)
+	if errOf(t, w) != "" || !calledAny(ts, tuned) {
+		t.Fatalf("tuned: err %q calls %q", errOf(t, w), ts.fake.Calls())
+	}
+
 	before := len(ts.fake.Calls())
 	for _, c := range []struct {
 		form url.Values
 		want string
 	}{
+		{url.Values{"parent": {"nvme"}, "name": {"x"}, "compression": {"gzip-9"}}, `compression "gzip-9" is not one towerui offers`},
+		{url.Values{"parent": {"nvme"}, "name": {"x"}, "recordsize": {"2M"}}, `record size "2M" is not one towerui offers`},
 		{url.Values{"parent": {"nvme"}, "name": {"vault"}, "passphrase": {"one-two-three"}, "passphrase2": {"one-two-four"}}, "differ"},
 		{url.Values{"parent": {"nvme"}, "name": {"vault"}, "passphrase": {"short"}, "passphrase2": {"short"}}, "8 characters"},
 		{url.Values{"parent": {"nvme"}, "name": {"vms"}}, "already exists"},

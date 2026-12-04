@@ -391,9 +391,13 @@ func (s *Server) datasetLock(w http.ResponseWriter, r *http.Request) {
 func (s *Server) datasetCreate(w http.ResponseWriter, r *http.Request) {
 	const back = "/storage"
 	parent, name := r.PostFormValue("parent"), r.PostFormValue("name")
+	props := tower.DatasetProps{Compression: r.PostFormValue("compression"), RecordSize: r.PostFormValue("recordsize")}
 	err := tower.ValidDataset(parent)
 	if err == nil {
 		err = tower.ValidNewDatasetPart(name)
+	}
+	if err == nil {
+		err = props.Valid()
 	}
 	if err != nil {
 		s.refuseInput(w, r, back, "dataset-create", parent+"/"+name, err)
@@ -412,7 +416,7 @@ func (s *Server) datasetCreate(w http.ResponseWriter, r *http.Request) {
 		m.Target = ds
 		ctx, cancel := detached(r, 60*time.Second)
 		defer cancel()
-		return outcome{Msg: "created " + ds}, tower.CreateDataset(ctx, s.opt.Runner, ds, pass)
+		return outcome{Msg: "created " + ds}, tower.CreateDataset(ctx, s.opt.Runner, ds, pass, props)
 	})
 }
 

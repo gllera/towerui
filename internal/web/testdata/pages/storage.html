@@ -51,9 +51,11 @@
   <form method="post" action="/dataset/create" class="form">
     <label><span>Under</span><select name="parent"><option>hdd</option><option>hdd/studio</option><option>hdd/tank</option><option>nvme</option><option>nvme/data</option></select></label>
     <label><span>Name</span><input name="name" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" required autofocus></label>
+    <label><span>Compression</span><select name="compression"><option value="">inherit</option><option value="lz4">lz4</option><option value="zstd">zstd</option><option value="off">off</option></select></label>
+    <label><span>Record size</span><select name="recordsize"><option value="">inherit</option><option value="16K">16K</option><option value="64K">64K</option><option value="128K">128K</option><option value="1M">1M</option></select></label>
     <label><span>Passphrase (optional)</span><input type="password" name="passphrase" autocomplete="new-password" minlength="8"></label>
     <label><span>Passphrase again</span><input type="password" name="passphrase2" autocomplete="new-password"></label>
-    <p class="muted">A passphrase makes it an encrypted dataset with its own key; nothing stores the passphrase. Empty makes a plain one that inherits its parent's settings.</p>
+    <p class="muted">A passphrase makes it an encrypted dataset with its own key; nothing stores the passphrase. Empty makes a plain one. Compression and record size left at inherit are the parent's; 1M records suit photos and video.</p>
     <div class="actions"><button class="primary">Create</button></div>
   </form>
 </div>

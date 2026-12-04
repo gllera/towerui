@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -326,23 +327,56 @@ func Unlock(ctx context.Context, r runner.Runner, d Dataset, passphrase string) 
 	return err
 }
 
-// ArgvCreateDataset makes a filesystem; encrypted, it is its own encryption root with a passphrase
-// read from stdin (keylocation=prompt), exactly as load-key takes it.
-func ArgvCreateDataset(ds string, encrypted bool) []string {
-	if encrypted {
-		return []string{"zfs", "create", "-o", "encryption=on", "-o", "keyformat=passphrase", "-o", "keylocation=prompt", ds}
-	}
-	return []string{"zfs", "create", ds}
+// DatasetProps are the properties a new dataset may set rather than inherit from its parent ("" is
+// inherit): its compression and its record size (1M suits photos and video, 16K a database).
+type DatasetProps struct {
+	Compression string
+	RecordSize  string
 }
 
-// CreateDataset creates ds under Tower's lock, encrypted with passphrase when one is given. The
-// passphrase travels on stdin only, never in argv, so no audit line or process list sees it.
-func CreateDataset(ctx context.Context, r runner.Runner, ds, passphrase string) error {
+// The values New dataset offers; nothing else reaches zfs's argv.
+var (
+	DatasetCompressions = []string{"lz4", "zstd", "off"}
+	DatasetRecordSizes  = []string{"16K", "64K", "128K", "1M"}
+)
+
+// Valid refuses a value New dataset does not offer.
+func (p DatasetProps) Valid() error {
+	if p.Compression != "" && !slices.Contains(DatasetCompressions, p.Compression) {
+		return fmt.Errorf("compression %q is not one towerui offers (%s)", p.Compression, strings.Join(DatasetCompressions, ", "))
+	}
+	if p.RecordSize != "" && !slices.Contains(DatasetRecordSizes, p.RecordSize) {
+		return fmt.Errorf("record size %q is not one towerui offers (%s)", p.RecordSize, strings.Join(DatasetRecordSizes, ", "))
+	}
+	return nil
+}
+
+// ArgvCreateDataset makes a filesystem with the properties p sets; encrypted, it is its own
+// encryption root with a passphrase read from stdin (keylocation=prompt), exactly as load-key
+// takes it.
+func ArgvCreateDataset(ds string, encrypted bool, p DatasetProps) []string {
+	argv := []string{"zfs", "create"}
+	if p.Compression != "" {
+		argv = append(argv, "-o", "compression="+p.Compression)
+	}
+	if p.RecordSize != "" {
+		argv = append(argv, "-o", "recordsize="+p.RecordSize)
+	}
+	if encrypted {
+		argv = append(argv, "-o", "encryption=on", "-o", "keyformat=passphrase", "-o", "keylocation=prompt")
+	}
+	return append(argv, ds)
+}
+
+// CreateDataset creates ds under Tower's lock with the properties p sets, encrypted with
+// passphrase when one is given. The passphrase travels on stdin only, never in argv, so no audit
+// line or process list sees it.
+func CreateDataset(ctx context.Context, r runner.Runner, ds, passphrase string, p DatasetProps) error {
 	var stdin []byte
 	if passphrase != "" {
 		stdin = []byte(passphrase + "\n")
 	}
-	_, err := mutateAt(ctx, r, LockPath, ArgvCreateDataset(ds, passphrase != ""), stdin)
+	_, err := mutateAt(ctx, r, LockPath, ArgvCreateDataset(ds, passphrase != "", p), stdin)
 	return err
 }
 
