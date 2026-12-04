@@ -46,8 +46,10 @@ wait_dev() { # DEV: up to 30 s for udev to make the zvol node
 }
 `
 
-// createScript: $1 name, $2 bytes, $3 encrypt (0/1), $4 ISO path or "". stdin: [passphrase line] XML.
-const createScript = scriptPrelude + `VM=$1 BYTES=$2 ENC=$3 ISO=$4
+// createScript: $1 name, $2 bytes, $3 encrypt (0/1), $4 ISO path or "", $5 the disk: "new" (a
+// sparse zvol made here) or "existing" (the one Restore made at nvme/vms/<name>/disk0, which this
+// script never creates, changes or destroys). stdin: [passphrase line] XML.
+const createScript = scriptPrelude + `VM=$1 BYTES=$2 ENC=$3 ISO=$4 DISK=${5:-new}
 ds=nvme/vms/$VM
 zv=$ds/disk0
 dev=$(zdev "$zv")
@@ -56,8 +58,15 @@ nv=/etc/libvirt/qemu/nvram/${VM}_VARS.fd
 TMPL=/usr/share/OVMF/OVMF_VARS.fd
 KF=$R/run/towerui.key.$$
 virsh dominfo "$VM" >/dev/null 2>&1 && refuse "a domain '$VM' exists"
-zfs list -H -o name "$ds" >/dev/null 2>&1 && refuse "$ds exists"
-[ -e "$dir" ] && refuse "$dir exists"
+if [ "$DISK" = existing ]; then
+	[ "$ENC" = 0 ] || refuse "an existing disk keeps its own encryption"
+	zfs list -H -o name "$zv" >/dev/null 2>&1 || refuse "no $zv"
+	[ "$(zfs get -H -o value type "$zv" 2>/dev/null)" = volume ] || refuse "$zv is not a zvol"
+	[ -e "$dir/create.xml" ] && refuse "$dir/create.xml exists"
+else
+	zfs list -H -o name "$ds" >/dev/null 2>&1 && refuse "$ds exists"
+	[ -e "$dir" ] && refuse "$dir exists"
+fi
 [ -e "$R$nv" ] && refuse "$nv exists"
 [ -s "$R$TMPL" ] || refuse "no OVMF VARS template ($TMPL)"
 [ -z "$ISO" ] || [ -f "$R$ISO" ] || refuse "no ISO $ISO"
@@ -83,15 +92,26 @@ undo() {
 		rm -f "$R$nv"
 	fi
 	rm -f "$KF"
-	[ "$stage" -ge 1 ] && { destroy_ds "$ds" || u="$u; zfs destroy -r $ds FAILED"; }
-	rm -rf "$dir"
-	if [ -n "$u" ]; then u=${u#; }; elif [ "$stage" -ge 1 ]; then u="nothing defined, $ds destroyed"; else u="nothing created"; fi
+	if [ "$DISK" = existing ]; then
+		rm -f "$dir/create.xml"
+	else
+		[ "$stage" -ge 1 ] && { destroy_ds "$ds" || u="$u; zfs destroy -r $ds FAILED"; }
+		rm -rf "$dir"
+	fi
+	if [ -n "$u" ]; then u=${u#; }; elif [ "$DISK" = existing ]; then u="nothing defined, $zv kept"; elif [ "$stage" -ge 1 ]; then u="nothing defined, $ds destroyed"; else u="nothing created"; fi
 	logl "$VM CREATE FAILED $1 (undone: $u)"
 	echo "FAILED: $1; undone: $u" >&2
 	exit 1
 }
 trap 'undo interrupted' HUP INT TERM PIPE
 trap 'undo "unexpected exit"' EXIT
+if [ "$DISK" = existing ]; then
+	# a locked disk (an encrypted copy, its key not loaded) has no device node until Unlock, and
+	# libvirt defines a VM without opening its disk
+	if [ "$(zfs get -H -o value keystatus "$zv" 2>/dev/null)" != unavailable ]; then
+		wait_dev "$dev" || undo "no $dev after 30 s"
+	fi
+else
 # a fresh towerOS has no VMs' tree yet: the first VM makes it, not mounted itself (as on Tower), so
 # that each VM's dataset mounts at /mnt/nvme/vms/<name>; it stays if this VM is undone
 if ! zfs list -H -o name nvme/vms >/dev/null 2>&1; then
@@ -110,20 +130,70 @@ else
 	zfs create -s -V "$BYTES" -o volblocksize=16K -o compression=lz4 "$zv" || undo "zfs create $zv"
 fi
 wait_dev "$dev" || undo "no $dev after 30 s"
+fi
 mkdir -p "$dir" && printf '%s' "$XML" > "$dir/create.xml" || undo "cannot write $dir/create.xml"
 stage=2
 # a fresh towerOS has no NVRAM directory yet (libvirt makes its own elsewhere): the first VM makes it
 mkdir -p -m 0700 "$R${nv%/*}" && cp "$R$TMPL" "$R$nv" && chmod 0600 "$R$nv" || undo "cannot write $nv"
 e=$(virsh define "$dir/create.xml" 2>&1 >/dev/null) || undo "virsh define: $e"
 trap - EXIT HUP INT TERM PIPE
-logl "$VM CREATED size=$BYTES enc=$ENC iso=${ISO:-none}"
+if [ "$DISK" = existing ]; then
+	logl "$VM CREATED on its existing disk $zv iso=${ISO:-none}"
+else
+	logl "$VM CREATED size=$BYTES enc=$ENC iso=${ISO:-none}"
+fi
 echo "DONE: '$VM' defined on $zv"
 `
+
+// diskArg is the create and undo scripts' word for the disk: "existing" or "new".
+func diskArg(existing bool) string {
+	if existing {
+		return "existing"
+	}
+	return "new"
+}
+
+// undoCreateScript undoes a create towerui cannot read back: $1 the name, $2 the disk ("new" or
+// "existing", as for createScript). The VM never ran, so it is undefined with its NVRAM file but
+// never --tpm: the vTPM state under a kept <uuid> is the operator's. A new disk's tree is destroyed;
+// an existing one (Restore's) is kept, and only the create.xml written beside it goes.
+const undoCreateScript = scriptPrelude + `VM=$1 DISK=$2
+ds=nvme/vms/$VM
+dir=$R/mnt/nvme/vms/$VM
+nv=/etc/libvirt/qemu/nvram/${VM}_VARS.fd
+trap '' HUP PIPE
+fail() { logl "$VM CREATE UNDO FAILED: $1"; echo "FAILED: $1" >&2; exit 1; }
+state=$(virsh domstate "$VM")
+[ "$state" = "shut off" ] || refuse "$VM is not shut off${state:+ ($state)}"
+e=$(virsh undefine --nvram "$VM" 2>&1 >/dev/null) || fail "virsh undefine $VM: $e"
+rm -f "$R$nv" || fail "rm -f $nv"
+if [ "$DISK" = existing ]; then
+	rm -f "$dir/create.xml" || fail "rm -f $dir/create.xml"
+	u="$ds/disk0 kept"
+else
+	destroy_ds "$ds" || fail "zfs destroy -r $ds"
+	rm -rf "$dir" || fail "rm -rf $dir"
+	u="$ds destroyed"
+fi
+logl "$VM CREATE UNDONE ($u)"
+`
+
+// ArgvUndoCreate runs undoCreateScript for the VM name, made on a new disk or on its existing one.
+func ArgvUndoCreate(name string, existing bool) []string {
+	return []string{"sh", "-c", undoCreateScript, "towerui-undo-create", name, diskArg(existing)}
+}
+
+// UndoCreate undoes the create of name under Tower's lock (see undoCreateScript).
+func UndoCreate(ctx context.Context, r runner.Runner, name string, existing bool) error {
+	_, err := Mutate(ctx, r, ArgvUndoCreate(name, existing))
+	return err
+}
 
 // CreateSpec is a blank VM to make: the rendered (possibly edited) XML and the disk.
 type CreateSpec struct {
 	Name       string
-	Bytes      uint64 // the zvol's size
+	Existing   bool   // on the disk already at nvme/vms/<name>/disk0 (Restore's), not a new one
+	Bytes      uint64 // the new zvol's size
 	Encrypt    bool
 	ISO        string // full path or ""
 	XML        string
@@ -138,7 +208,7 @@ func boolArg(b bool) string {
 }
 
 func ArgvCreateVM(c CreateSpec) []string {
-	return []string{"sh", "-c", createScript, "towerui-create", c.Name, strconv.FormatUint(c.Bytes, 10), boolArg(c.Encrypt), c.ISO}
+	return []string{"sh", "-c", createScript, "towerui-create", c.Name, strconv.FormatUint(c.Bytes, 10), boolArg(c.Encrypt), c.ISO, diskArg(c.Existing)}
 }
 
 // CreateStdin is what the create script reads: the passphrase line when encrypting, then the XML.

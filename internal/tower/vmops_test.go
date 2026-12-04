@@ -81,8 +81,11 @@ const blankXML = "<domain type='kvm'>\n  <name>ui-test</name>\n  <memory unit='G
 func TestArgvCreateVMShape(t *testing.T) {
 	c := tower.CreateSpec{Name: "ui-test", Bytes: 1 << 30, Encrypt: true, ISO: "/mnt/hdd/isos/u.iso", XML: blankXML, Passphrase: "pw"}
 	argv := tower.ArgvCreateVM(c)
-	if argv[0] != "sh" || argv[1] != "-c" || argv[3] != "towerui-create" || !slices.Equal(argv[4:], []string{"ui-test", "1073741824", "1", "/mnt/hdd/isos/u.iso"}) {
+	if argv[0] != "sh" || argv[1] != "-c" || argv[3] != "towerui-create" || !slices.Equal(argv[4:], []string{"ui-test", "1073741824", "1", "/mnt/hdd/isos/u.iso", "new"}) {
 		t.Fatalf("argv %q", argv)
+	}
+	if argv := tower.ArgvCreateVM(tower.CreateSpec{Name: "gw", Existing: true, XML: blankXML}); !slices.Equal(argv[4:], []string{"gw", "0", "0", "", "existing"}) {
+		t.Fatalf("existing disk argv %q", argv[4:])
 	}
 	for _, a := range argv {
 		if strings.Contains(a, "pw") || strings.Contains(a, "<domain") {
@@ -206,6 +209,96 @@ func TestCreateScriptRefuses(t *testing.T) {
 	}
 	if strings.Contains(calls(), "zfs create") {
 		t.Fatalf("a refusal wrote something: %s", calls())
+	}
+}
+
+// existingDisk is the stub root with the disk Restore made, nvme/vms/gw/disk0, its dataset mounted.
+func existingDisk(t *testing.T) (root string, calls func() string, spec tower.CreateSpec) {
+	t.Helper()
+	root, calls = stubRoot(t)
+	t.Setenv("STUB_DATASETS", "nvme/vms|nvme/vms/gw|nvme/vms/gw/disk0")
+	if err := os.MkdirAll(filepath.Join(root, "mnt/nvme/vms/gw"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return root, calls, tower.CreateSpec{Name: "gw", Existing: true, XML: strings.Replace(blankXML, "ui-test", "gw", 1)}
+}
+
+// On the disk already there, the create script makes nothing in zfs: it checks the disk is a
+// zvol, waits for its device (an unlocked one has it), and defines the VM.
+func TestCreateScriptOnAnExistingDisk(t *testing.T) {
+	root, calls, spec := existingDisk(t)
+	res, err := runCreate(t, root, spec)
+	if err != nil || res.Exit != 0 || !strings.Contains(string(res.Stdout), "DONE: 'gw' defined on nvme/vms/gw/disk0") {
+		t.Fatalf("exit %d err %v stdout %q stderr %q", res.Exit, err, res.Stdout, res.Stderr)
+	}
+	c := calls()
+	inOrder(t, c, "virsh dominfo gw\n", "zfs list -H -o name nvme/vms/gw/disk0\n", "zfs get -H -o value type nvme/vms/gw/disk0\n",
+		"udevadm settle", "virsh define "+root+"/mnt/nvme/vms/gw/create.xml\n")
+	if strings.Contains(c, "zfs create") || strings.Contains(c, "destroy") {
+		t.Fatalf("calls:\n%s", c)
+	}
+	if log, _ := readFile(t, filepath.Join(root, "var/log/toweros/vm-zvol.log")); !strings.Contains(log, "gw CREATED on its existing disk nvme/vms/gw/disk0") {
+		t.Fatalf("log %q", log)
+	}
+}
+
+// A locked disk (an encrypted copy, its key not loaded) has no device node until Unlock; libvirt
+// defines the VM without opening it, so the script does not wait for one.
+func TestCreateScriptOnALockedDisk(t *testing.T) {
+	root, calls, spec := existingDisk(t)
+	t.Setenv("STUB_TREE", "nvme/vms/gw/disk0\tnvme/vms/gw/disk0\tunavailable\t-\n")
+	if res, _ := runCreate(t, root, spec); res.Exit != 0 || strings.Contains(calls(), "udevadm") || !strings.Contains(calls(), "virsh define") {
+		t.Fatalf("exit %d stderr %q calls:\n%s", res.Exit, res.Stderr, calls())
+	}
+}
+
+// The script refuses an existing disk that is not there, not a zvol, or already holds a create.xml,
+// and a passphrase for it: the disk keeps its own encryption. A refusal writes nothing.
+func TestCreateScriptOnAnExistingDiskRefuses(t *testing.T) {
+	root, calls, spec := existingDisk(t)
+	t.Setenv("STUB_DATASETS", "nvme/vms|nvme/vms/gw")
+	if res, _ := runCreate(t, root, spec); res.Exit != 2 || strings.TrimSpace(string(res.Stderr)) != "REFUSED: no nvme/vms/gw/disk0" {
+		t.Fatalf("no disk: exit %d stderr %q", res.Exit, res.Stderr)
+	}
+	t.Setenv("STUB_DATASETS", "nvme/vms|nvme/vms/gw|nvme/vms/gw/disk0")
+	t.Setenv("STUB_TYPE", "filesystem")
+	if res, _ := runCreate(t, root, spec); res.Exit != 2 || strings.TrimSpace(string(res.Stderr)) != "REFUSED: nvme/vms/gw/disk0 is not a zvol" {
+		t.Fatalf("a filesystem: exit %d stderr %q", res.Exit, res.Stderr)
+	}
+	t.Setenv("STUB_TYPE", "")
+	enc := spec
+	enc.Encrypt, enc.Passphrase = true, "pw-secret"
+	if res, _ := runCreate(t, root, enc); res.Exit != 2 || !strings.Contains(string(res.Stderr), "REFUSED: an existing disk keeps its own encryption") {
+		t.Fatalf("encrypt: exit %d stderr %q", res.Exit, res.Stderr)
+	}
+	mustWrite(t, filepath.Join(root, "mnt/nvme/vms/gw/create.xml"), "old")
+	if res, _ := runCreate(t, root, spec); res.Exit != 2 || !strings.Contains(string(res.Stderr), "REFUSED: "+root+"/mnt/nvme/vms/gw/create.xml exists") {
+		t.Fatalf("create.xml: exit %d stderr %q", res.Exit, res.Stderr)
+	}
+	if c := calls(); strings.Contains(c, "virsh define") {
+		t.Fatalf("a refusal defined something:\n%s", c)
+	}
+}
+
+// Undone, a create on an existing disk keeps the disk and its dataset: it removes only what it
+// wrote, the create.xml and the NVRAM file.
+func TestCreateScriptOnAnExistingDiskUndo(t *testing.T) {
+	root, calls, spec := existingDisk(t)
+	t.Setenv("STUB_FAIL", "virsh:define")
+	res, _ := runCreate(t, root, spec)
+	if res.Exit != 1 || strings.TrimSpace(string(res.Stderr)) != "FAILED: virsh define: stub: virsh define failed; undone: nothing defined, nvme/vms/gw/disk0 kept" {
+		t.Fatalf("exit %d stderr %q", res.Exit, res.Stderr)
+	}
+	if strings.Contains(calls(), "destroy") {
+		t.Fatalf("calls:\n%s", calls())
+	}
+	for _, gone := range []string{"mnt/nvme/vms/gw/create.xml", "etc/libvirt/qemu/nvram/gw_VARS.fd"} {
+		if _, err := os.Stat(filepath.Join(root, gone)); err == nil {
+			t.Errorf("%s left behind", gone)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "mnt/nvme/vms/gw")); err != nil {
+		t.Fatalf("the disk's dataset directory was removed: %v", err)
 	}
 }
 
@@ -647,6 +740,58 @@ func TestDeleteTailKeepsASharedNVRAM(t *testing.T) {
 	}
 	still(t, root, oldNV)
 	gone(t, root, oldTPM, oldDir)
+}
+
+// A create towerui cannot read back is undone as the create script undoes itself: the VM undefined
+// with its NVRAM file but never --tpm (it never ran, and the vTPM state under a kept <uuid> is the
+// operator's), then its new tree destroyed.
+func TestUndoCreateScript(t *testing.T) {
+	root, calls := deleteTailRoot(t)
+	res, err := runner.Local{}.Run(context.Background(), tower.ArgvUndoCreate("old", false), nil)
+	if err != nil || res.Exit != 0 {
+		t.Fatalf("exit %d err %v stderr %s\n%s", res.Exit, err, res.Stderr, calls())
+	}
+	c := calls()
+	inOrder(t, c, "virsh domstate old\n", "virsh undefine --nvram old\n", "zfs destroy -r nvme/vms/old\n")
+	if strings.Contains(c, "--tpm") {
+		t.Fatalf("calls:\n%s", c)
+	}
+	gone(t, root, oldNV, oldDir)
+	still(t, root, oldTPM)
+	if log := vmLog(t, root); !strings.HasSuffix(log, " old CREATE UNDONE (nvme/vms/old destroyed)\n") {
+		t.Fatalf("vm-zvol.log %q", log)
+	}
+}
+
+// On an existing disk (Restore's) the undo keeps the disk and its dataset: only the VM, its NVRAM
+// file and the create.xml written beside the disk go.
+func TestUndoCreateKeepsAnExistingDisk(t *testing.T) {
+	root, calls := deleteTailRoot(t)
+	t.Setenv("STUB_DATASETS", "nvme/vms/old|nvme/vms/old/disk0")
+	mustWrite(t, filepath.Join(root, oldDir, "notes"), "x")
+	res, err := runner.Local{}.Run(context.Background(), tower.ArgvUndoCreate("old", true), nil)
+	if err != nil || res.Exit != 0 {
+		t.Fatalf("exit %d err %v stderr %s\n%s", res.Exit, err, res.Stderr, calls())
+	}
+	if c := calls(); strings.Contains(c, "destroy") || strings.Contains(c, "--tpm") || !strings.Contains(c, "virsh undefine --nvram old\n") {
+		t.Fatalf("calls:\n%s", c)
+	}
+	gone(t, root, oldNV, oldDir+"/create.xml")
+	still(t, root, oldTPM, oldDir+"/notes")
+	if log := vmLog(t, root); !strings.HasSuffix(log, " old CREATE UNDONE (nvme/vms/old/disk0 kept)\n") {
+		t.Fatalf("vm-zvol.log %q", log)
+	}
+}
+
+// A VM started since it was made is not undone, and nothing is removed.
+func TestUndoCreateRefusesAVMNotShutOff(t *testing.T) {
+	root, calls := deleteTailRoot(t)
+	t.Setenv("STUB_DOMSTATE", "running")
+	res, _ := runner.Local{}.Run(context.Background(), tower.ArgvUndoCreate("old", false), nil)
+	if res.Exit != 2 || !strings.Contains(string(res.Stderr), "REFUSED: old is not shut off (running)") || strings.Contains(calls(), "undefine") {
+		t.Fatalf("exit %d stderr %s\n%s", res.Exit, res.Stderr, calls())
+	}
+	still(t, root, oldNV, oldDir)
 }
 
 // A VM started since the policy's check (by hand, or by another towerui instance) is refused before

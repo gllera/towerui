@@ -82,8 +82,26 @@ func NewRebuiltFake() *runner.Fake {
 	ok := func(out string, argv ...string) { f.Set(runner.Result{Stdout: []byte(out)}, argv...) }
 	ok(RebuiltZpoolListOut, tower.ArgvZpoolList...)
 	ok(ZpoolStatusOut, "zpool", "status", "-p")
-	ok(RebuiltZfsListOut, "zfs", "list", "-Hp", "-t", "filesystem,volume,snapshot", "-o", "name,used,avail,refer,creation,mountpoint,keystatus,encryptionroot,mounted")
+	ok(RebuiltZfsListOut, zfsListArgv...)
 	ok(RebuiltMountsOut, tower.ArgvMounts...)
+	return f
+}
+
+var zfsListArgv = []string{"zfs", "list", "-Hp", "-t", "filesystem,volume,snapshot", "-o", "name,used,avail,refer,creation,mountpoint,keystatus,encryptionroot,mounted"}
+
+// RestoredZfsListOut is the rebuilt Tower once Restore has brought gw's disk back: nvme/vms (made
+// by the restore, not mounted itself), nvme/vms/gw, and its disk0 with the bk- snapshot the raw
+// receive brought.
+const RestoredZfsListOut = RebuiltZfsListOut +
+	"nvme/vms\t42950000000\t923000000000\t196608\t1796360000\t/mnt/nvme/vms\t-\t-\tno\n" +
+	"nvme/vms/gw\t42949869568\t923000000000\t196608\t1796360000\t/mnt/nvme/vms/gw\t-\t-\tyes\n" +
+	"nvme/vms/gw/disk0\t42949672960\t923000000000\t42949672960\t1796360000\t-\t-\t-\t-\n" +
+	"nvme/vms/gw/disk0@bk-20261204-013000\t0\t-\t42949672960\t1796347800\t-\t-\t-\t-\n"
+
+// NewRestoredFake is NewRebuiltFake once Restore has made nvme/vms/gw/disk0, before New VM makes gw on it.
+func NewRestoredFake() *runner.Fake {
+	f := NewRebuiltFake()
+	f.Set(runner.Result{Stdout: []byte(RestoredZfsListOut)}, zfsListArgv...)
 	return f
 }
 

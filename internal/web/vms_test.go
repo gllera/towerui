@@ -153,7 +153,7 @@ func TestNewVMCreate(t *testing.T) {
 		t.Fatalf("code %d loc %q err %q", w.Code, w.Header().Get("Location"), errShown(t, w))
 	}
 	calls := scriptCalls(ts, "towerui-create")
-	if len(calls) != 1 || !slices.Equal(calls[0][8:], []string{"ui-test", "21474836480", "0", "/mnt/hdd/isos/ubuntu-26.04.1-desktop-amd64.iso"}) {
+	if len(calls) != 1 || !slices.Equal(calls[0][8:], []string{"ui-test", "21474836480", "0", "/mnt/hdd/isos/ubuntu-26.04.1-desktop-amd64.iso", "new"}) {
 		t.Fatalf("create calls %q", calls)
 	}
 	if got := string(ts.fake.Stdin(calls[0]...)); got != blank(false) {
@@ -299,15 +299,15 @@ func TestCreateVMUndefinesUnparseable(t *testing.T) {
 	if e := errShown(t, w); !strings.Contains(e, "could not be parsed") || !strings.Contains(e, "removed again") {
 		t.Fatalf("err %q", e)
 	}
-	if !ran(ts, tower.ArgvDeleteTail("ui-test", "", false)...) {
-		t.Fatalf("not deleted again: %q", ts.fake.Calls())
+	if !ran(ts, tower.ArgvUndoCreate("ui-test", false)...) {
+		t.Fatalf("not undone: %q", ts.fake.Calls())
 	}
 }
 
-// The undo after an unparseable definition reads Tower again, where libvirt now lists the new VM and
-// its definition fails to parse: that VM's own unreadable definition does not keep its NVRAM file,
-// which the undo removes with the rest, so a create of the same name can follow.
-func TestCreateUndoRemovesTheNVRAMOfAnUnparseableVM(t *testing.T) {
+// A create undone after an unparseable definition is undone by the create's own undo, never by
+// Delete: the VM never ran, and Delete would remove the vTPM state the operator restored under a
+// kept <uuid> (tower.UndoCreate removes the NVRAM file the create made, whatever names it).
+func TestCreateUndoIsNotDelete(t *testing.T) {
 	ts := newTestServer(t)
 	setISOs(ts)
 	defined(ts, "ui-test", "<domain type='kvm'>\n  <name>ui-test</name>\n  <devices><emulator>/usr/bin/qemu-system-x86_64</emulator></devices>\n</domain>\n") // no memory: unparseable
@@ -328,13 +328,13 @@ func TestCreateUndoRemovesTheNVRAMOfAnUnparseableVM(t *testing.T) {
 	for k, v := range newForm {
 		f[k] = v
 	}
-	f.Set("xml", blank(false))
+	f.Set("xml", strings.Replace(blank(false), "<name>ui-test</name>", "<name>ui-test</name>\n  <uuid>6f1c1a52-2d1e-4c39-9a51-0c6b0d7e9f10</uuid>", 1))
 	if e := errShown(t, ts.do("POST", "/vm/new", f, true)); !strings.Contains(e, "could not be parsed") || !strings.Contains(e, "was removed again") {
 		t.Fatalf("err %q", e)
 	}
-	tails := scriptCalls(ts, "towerui-delete")
-	if len(tails) != 1 || tails[0][8] != "ui-test" || tails[0][11] != tower.NVRAMPath("ui-test") {
-		t.Fatalf("delete tails %q", tails)
+	undo := scriptCalls(ts, "towerui-undo-create")
+	if len(undo) != 1 || !slices.Equal(undo[0][8:], []string{"ui-test", "new"}) || len(scriptCalls(ts, "towerui-delete")) != 0 {
+		t.Fatalf("undo %q, calls %q", undo, ts.fake.Calls())
 	}
 }
 

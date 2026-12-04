@@ -11,7 +11,9 @@
     <input type="hidden" name="disk" value="{{.Form.DiskGiB}}">
     <input type="hidden" name="iso" value="{{.Form.ISO}}">
     {{if .Form.Encrypt}}<input type="hidden" name="encrypt" value="on">{{end}}
-    <p class="readout"><span><b>{{.Form.Name}}</b></span><span>{{.Form.MemoryGiB}} GiB</span><span>{{.Form.VCPUs}} vCPU</span><span>{{.Form.DiskGiB}} GiB disk{{if .Form.Encrypt}}, encrypted{{end}}</span>{{if .Form.ISO}}<span>{{.Form.ISO}}</span>{{end}}</p>
+    {{- if .Form.Existing}}
+    <input type="hidden" name="existing" value="on">{{end}}
+    <p class="readout"><span><b>{{.Form.Name}}</b></span><span>{{.Form.MemoryGiB}} GiB</span><span>{{.Form.VCPUs}} vCPU</span><span>{{if .Form.Existing}}on its disk nvme/vms/{{.Form.Name}}/disk0{{else}}{{.Form.DiskGiB}} GiB disk{{if .Form.Encrypt}}, encrypted{{end}}{{end}}</span>{{if .Form.ISO}}<span>{{.Form.ISO}}</span>{{end}}</p>
     <textarea name="xml" spellcheck="false">{{.XML}}</textarea>
     {{if .Form.Encrypt}}
     <label><span>Passphrase for the disk</span><input type="password" name="passphrase" autocomplete="new-password" required></label>
@@ -28,6 +30,7 @@
     <label><span>Disk (GiB, sparse zvol)</span><input name="disk" type="number" min="1" value="{{.Form.DiskGiB}}" required></label>
     <label><span>Boot ISO</span><select name="iso"><option value="">none</option>{{range .ISOs}}<option value="{{.}}"{{if eq . $.Data.Form.ISO}} selected{{end}}>{{.}}</option>{{end}}</select></label>
     <label class="check"><input type="checkbox" name="encrypt"{{if .Form.Encrypt}} checked{{end}}> Encrypt the disk (passphrase asked on the next step)</label>
+    <label class="check"><input type="checkbox" name="existing"{{if .Form.Existing}} checked{{end}}> Use the disk already at nvme/vms/&lt;name&gt;/disk0, which Restore made: it keeps its own size and encryption</label>
     <div class="actions"><button class="primary">Preview definition</button></div>
   </form>
   <p class="muted">A plain UEFI machine on the LAN bridge with a VGA console: no passthrough hardware, no CPU pinning. Attach a passthrough device (a GPU, a USB controller) afterwards in the XML editor if the VM needs one.{{if not .ISOs}} There is no ISO in {{.ISODir}} on Tower to boot from: copy one there and it is offered here.{{end}}</p>

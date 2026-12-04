@@ -98,6 +98,41 @@ func TestCanRestoreDisk(t *testing.T) {
 	refusedOnly(t, CanRestoreDisk, st, "hdd/backups/vms/gw/disk0", "gw", "nvme has 40.0 GiB free; hdd/backups/vms/gw/disk0@bk-20261204-013000 needs 41.0 GiB")
 }
 
+// sceneWithRestored is the scene with a disk Restore made: nvme/vms/gw holding only its zvol
+// disk0, which no VM uses.
+func sceneWithRestored() *tower.State {
+	st := scene()
+	st.Datasets = append(st.Datasets,
+		tower.Dataset{Name: "nvme/vms/gw", Mountpoint: "/mnt/nvme/vms/gw"},
+		tower.Dataset{Name: "nvme/vms/gw/disk0", Volume: true, Snapshots: []tower.Snapshot{{Dataset: "nvme/vms/gw/disk0", Name: "bk-20261204-013000"}}},
+	)
+	return st
+}
+
+// New VM may define a VM on the disk already at nvme/vms/<name>/disk0 (one Restore made) when no
+// VM has that name or uses that disk, every VM was read (one that was not may use it), and the
+// VM's tree holds nothing else, since deleting the VM destroys it all.
+func TestCanCreateOnDisk(t *testing.T) {
+	st := sceneWithRestored()
+	if err := CanCreateOnDisk(st, "gw"); err != nil {
+		t.Fatalf("gw: %v", err)
+	}
+	refused(t, CanCreateOnDisk(st, "nope"), "there is no disk nvme/vms/nope/disk0: Restore makes one from a nightly copy")
+	refused(t, CanCreateOnDisk(st, "puck"), `a VM named "puck" exists`)
+	refused(t, CanCreateOnDisk(st, "Desktop 12"), "invalid VM name")
+	st.Datasets = append(st.Datasets, tower.Dataset{Name: "nvme/vms/gw/extra", Mountpoint: "/mnt/nvme/vms/gw/extra"})
+	refused(t, CanCreateOnDisk(st, "gw"), "nvme/vms/gw holds nvme/vms/gw/extra besides its disk")
+	st = sceneWithRestored()
+	st.Dataset("nvme/vms/gw/disk0").Volume = false
+	refused(t, CanCreateOnDisk(st, "gw"), "there is no disk nvme/vms/gw/disk0")
+	st = sceneWithRestored()
+	st.VM("small").Disks = []tower.Disk{{Device: "disk", Source: "/dev/zvol/nvme/vms/gw/disk0"}}
+	refused(t, CanCreateOnDisk(st, "gw"), "small uses nvme/vms/gw/disk0")
+	st = sceneWithRestored()
+	st.Errors = map[string]string{tower.VMKey("puck"): "boom"}
+	refused(t, CanCreateOnDisk(st, "gw"), "puck could not be read, so it may use nvme/vms/gw/disk0; try again")
+}
+
 // refusedOnly is refused for a two-result rule.
 func refusedOnly(t *testing.T, rule func(*tower.State, string, string) (tower.Snapshot, error), st *tower.State, a, b, want string) {
 	t.Helper()

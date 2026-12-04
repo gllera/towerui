@@ -552,7 +552,7 @@ func TestUnlockPassphraseOnStdinOnly(t *testing.T) {
 func TestCmdErrorHidesScriptText(t *testing.T) {
 	err := &CmdError{Argv: ArgvCreateVM(CreateSpec{Name: "ui-test", Bytes: 1}), Exit: 1, Stderr: "FAILED: virsh define: bad; undone: x"}
 	msg := err.Error()
-	if strings.Contains(msg, "set -u") || !strings.HasPrefix(msg, "towerui-create ui-test 1 0 : exit 1: FAILED") {
+	if strings.Contains(msg, "set -u") || !strings.HasPrefix(msg, "towerui-create ui-test 1 0  new: exit 1: FAILED") {
 		t.Fatalf("msg %q", msg)
 	}
 	plain := &CmdError{Argv: []string{"virsh", "start", "x"}, Exit: 1, Stderr: "e"}

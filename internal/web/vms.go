@@ -50,6 +50,15 @@ type newVMForm struct {
 	MemoryGiB, VCPUs, DiskGiB int
 	ISO                       string // file name in the ISO directory, or ""
 	Encrypt                   bool
+	Existing                  bool // on the disk already at nvme/vms/<name>/disk0 (Restore's): no new one, no DiskGiB
+}
+
+// canMake is the rule New VM's form answers to: CanCreate, or CanCreateOnDisk on an existing disk.
+func (f newVMForm) canMake(st *tower.State) error {
+	if f.Existing {
+		return policy.CanCreateOnDisk(st, f.Name)
+	}
+	return policy.CanCreate(st, f.Name)
 }
 
 // isoPath is the full path on Tower of iso, a file name in the ISO directory; "" for none.
@@ -89,9 +98,13 @@ func formInt(r *http.Request, key string, lo, hi int, what string) (int, error) 
 // parseNewVMForm reads and bounds the New VM form against the host: memory up to the host's RAM,
 // vCPUs up to its CPUs (64 when unknown), disk up to nvme's free space.
 func parseNewVMForm(r *http.Request, st *tower.State, isos []string) (newVMForm, error) {
-	f := newVMForm{Name: strings.TrimSpace(r.PostFormValue("name")), ISO: r.PostFormValue("iso"), Encrypt: r.PostFormValue("encrypt") == "on"}
+	f := newVMForm{Name: strings.TrimSpace(r.PostFormValue("name")), ISO: r.PostFormValue("iso"), Encrypt: r.PostFormValue("encrypt") == "on",
+		Existing: r.PostFormValue("existing") == "on"}
 	if err := tower.ValidNewVM(f.Name); err != nil {
 		return f, &policy.Refusal{Msg: err.Error()}
+	}
+	if f.Existing && f.Encrypt {
+		return f, &policy.Refusal{Msg: "an existing disk keeps its own encryption: leave Encrypt unticked"}
 	}
 	maxMem := int(st.Host.MemTotalKiB >> 20)
 	if maxMem == 0 {
@@ -112,8 +125,10 @@ func parseNewVMForm(r *http.Request, st *tower.State, isos []string) (newVMForm,
 	if f.VCPUs, err = formInt(r, "vcpus", 1, maxCPU, "vCPUs"); err != nil {
 		return f, err
 	}
-	if f.DiskGiB, err = formInt(r, "disk", 1, maxDisk, "disk (GiB)"); err != nil {
-		return f, err
+	if !f.Existing {
+		if f.DiskGiB, err = formInt(r, "disk", 1, maxDisk, "disk (GiB)"); err != nil {
+			return f, err
+		}
 	}
 	return f, checkISO(f.ISO, isos)
 }
@@ -145,7 +160,7 @@ func (s *Server) vmNewPreview(w http.ResponseWriter, r *http.Request) {
 	f, err := parseNewVMForm(r, st, isos)
 	d.Form = f
 	if err == nil {
-		err = policy.CanCreate(st, f.Name)
+		err = f.canMake(st)
 	}
 	if err != nil {
 		d.Error = err.Error()
@@ -257,29 +272,32 @@ func (s *Server) verifyDefined(ctx context.Context, name string, accept func(tow
 }
 
 // afterNew settles a create or copy after its script: a definition towerui cannot parse is
-// removed again; one it cannot read is kept and the operator told to check it.
-func (s *Server) afterNew(ctx context.Context, st *tower.State, name string) error {
+// removed again by undo; one it cannot read is kept and the operator told to check it.
+func (s *Server) afterNew(ctx context.Context, name string, undo func(context.Context) error) error {
 	err := s.verifyDefined(ctx, name, nil)
 	var up unparseable
 	switch {
 	case err == nil:
 		return nil
 	case errors.As(err, &up):
-		return s.undoNew(ctx, st, name, err)
+		if uerr := undo(ctx); uerr != nil {
+			return fmt.Errorf("%v; %s could not be removed again (%v): delete it by hand", err, name, uerr)
+		}
+		return fmt.Errorf("%v; %s was removed again", err, name)
 	}
 	return fmt.Errorf("%s was defined but %v: check its definition (Edit XML) before using it", name, err)
 }
 
-// undoNew deletes a VM towerui just made but cannot read back, and words the failure.
-func (s *Server) undoNew(ctx context.Context, st *tower.State, name string, cause error) error {
-	fresh, err := s.state(ctx)
-	if err == nil {
-		st = fresh
+// deleteNew is a copy's undo: Delete, on Tower read again (the copy is in it now), since a copy
+// has snapshots and vTPM state of its own. A create has its own undo, tower.UndoCreate.
+func (s *Server) deleteNew(st *tower.State, name string) func(context.Context) error {
+	return func(ctx context.Context) error {
+		if fresh, err := s.state(ctx); err == nil {
+			st = fresh
+		}
+		_, err := tower.DeleteVM(ctx, s.opt.Runner, st, name)
+		return err
 	}
-	if _, derr := tower.DeleteVM(ctx, s.opt.Runner, st, name); derr != nil {
-		return fmt.Errorf("%v; %s could not be removed again (%v): delete it by hand", cause, name, derr)
-	}
-	return fmt.Errorf("%v; %s was removed again", cause, name)
 }
 
 func (s *Server) vmNewCreate(w http.ResponseWriter, r *http.Request) {
@@ -289,7 +307,7 @@ func (s *Server) vmNewCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	xml := r.PostFormValue("xml")
-	form := newVMForm{Name: name, ISO: r.PostFormValue("iso"), Encrypt: r.PostFormValue("encrypt") == "on"}
+	form := newVMForm{Name: name, ISO: r.PostFormValue("iso"), Encrypt: r.PostFormValue("encrypt") == "on", Existing: r.PostFormValue("existing") == "on"}
 	form.MemoryGiB, _ = strconv.Atoi(r.PostFormValue("memory"))
 	form.VCPUs, _ = strconv.Atoi(r.PostFormValue("vcpus"))
 	form.DiskGiB, _ = strconv.Atoi(r.PostFormValue("disk"))
@@ -302,7 +320,7 @@ func (s *Server) vmNewCreate(w http.ResponseWriter, r *http.Request) {
 			return outcome{}, err
 		}
 		form = f
-		if err := policy.CanCreate(st, f.Name); err != nil {
+		if err := f.canMake(st); err != nil {
 			return outcome{}, err
 		}
 		var pass string
@@ -316,9 +334,9 @@ func (s *Server) vmNewCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		ctx, cancel := detached(r, lifecycleTimeout)
 		defer cancel()
-		err = tower.CreateVM(ctx, s.opt.Runner, tower.CreateSpec{Name: f.Name, Bytes: uint64(f.DiskGiB) << 30, Encrypt: f.Encrypt, ISO: s.isoPath(f.ISO), XML: xml, Passphrase: pass})
+		err = tower.CreateVM(ctx, s.opt.Runner, tower.CreateSpec{Name: f.Name, Existing: f.Existing, Bytes: uint64(f.DiskGiB) << 30, Encrypt: f.Encrypt, ISO: s.isoPath(f.ISO), XML: xml, Passphrase: pass})
 		if err == nil {
-			err = s.afterNew(ctx, st, f.Name)
+			err = s.afterNew(ctx, f.Name, func(ctx context.Context) error { return tower.UndoCreate(ctx, s.opt.Runner, f.Name, f.Existing) })
 		}
 		return outcome{Msg: name + " created"}, err
 	})
@@ -453,7 +471,7 @@ func (s *Server) vmCopyCreate(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		err = tower.CopyVM(ctx, s.opt.Runner, a)
 		if err == nil {
-			err = s.afterNew(ctx, st, name)
+			err = s.afterNew(ctx, name, s.deleteNew(st, name))
 		}
 		return outcome{Msg: name + " copied from " + src}, err
 	})

@@ -4,7 +4,7 @@
 # fails those always, STUB_FAIL_ONCE the first time only; "tool:sub:last" fails only the calls whose last
 # argument is last (zfs:destroy:nvme/data, not nvme/data@%). STUB_DOMAINS and STUB_DATASETS are
 # "|"-separated existing names; STUB_XML is what dumpxml prints, STUB_DOMSTATE what domstate prints (shut off
-# unless set). zfs keeps towerui:sharemode:<key> per
+# unless set), STUB_TYPE what zfs get type prints (volume unless set). zfs keeps towerui:sharemode:<key> per
 # dataset in $STUB_LOG.sharemode.<key>.<dataset with / as _>: set records it, get -s local prints it, inherit drops it.
 # STUB_MOUNTPOINTS, when set, is the "|"-separated paths (below $TOWERUI_R) that mountpoint -q calls mount points; unset,
 # every path is one. STUB_HOOK="tool:sub" runs STUB_HOOK_CMD with sh -c the first time that call is made, before it
@@ -53,7 +53,7 @@ case "$tool $sub" in
 "virsh undefine") defined "$last" && exit 0; case "|${STUB_DOMAINS:-}|" in *"|$last|"*) exit 0 ;; *) echo "error: failed to get domain '$last'" >&2; exit 1 ;; esac ;;
 "virsh dumpxml") printf '%s\n' "${STUB_XML:-}" ;;
 "virsh domstate") printf '%s\n\n' "${STUB_DOMSTATE:-shut off}" ;; # virsh ends its output with a blank line
-"zfs get") case " $* " in *" mounted "*) echo "${STUB_MOUNTED:-yes}" ;; *" snapdir "*) echo "${STUB_SNAPDIR:-hidden}" ;;
+"zfs get") case " $* " in *" mounted "*) echo "${STUB_MOUNTED:-yes}" ;; *" snapdir "*) echo "${STUB_SNAPDIR:-hidden}" ;; *" type "*) echo "${STUB_TYPE:-volume}" ;;
 	*" keystatus "*) if [ -n "${STUB_LOG:-}" ] && grep -qxF "$last" "$STUB_LOG.unloaded" 2>/dev/null; then echo unavailable
 		else printf '%s' "${STUB_TREE:-}" | awk -F "$(printf '\t')" -v d="$last" '$1 == d { print $3; f = 1 } END { if (!f) print "available" }'; fi ;;
 	esac ;;

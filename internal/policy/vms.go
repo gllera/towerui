@@ -64,6 +64,45 @@ func CanKeepUUID(st *tower.State, uuid string) error {
 	return nil
 }
 
+// CanCreateOnDisk: New VM defines name on the disk already at nvme/vms/<name>/disk0 (one Restore
+// made) instead of a new one. No VM has the name, the disk is a zvol that no VM uses, and the VM's
+// tree holds nothing besides it, since deleting the VM destroys the whole tree. Every VM must have
+// been read: one that was not may use the disk.
+//
+// README: [VM-10] New VM on the disk Restore made: no VM named so or using it, nothing else in its tree.
+func CanCreateOnDisk(st *tower.State, name string) error {
+	if err := tower.ValidNewVM(name); err != nil {
+		return refuse("%v", err)
+	}
+	if err := partial(st, false, "vms", "datasets"); err != nil {
+		return err
+	}
+	if st.VM(name) != nil {
+		return refuse("a VM named %q exists", name)
+	}
+	ds, zv := tower.VMDataset(name), tower.VMZvol(name)
+	if d := st.Dataset(zv); d == nil || !d.Volume {
+		return refuse("there is no disk %s: Restore makes one from a nightly copy", zv)
+	}
+	for _, d := range st.Datasets {
+		if d.Name != ds && d.Name != zv && tower.Within(d.Name, ds) {
+			return refuse("%s holds %s besides its disk", ds, d.Name)
+		}
+	}
+	for i := range st.VMs {
+		o := &st.VMs[i]
+		if _, bad := st.Errors[tower.VMKey(o.Name)]; bad {
+			return refuse("%s could not be read, so it may use %s; try again", o.Name, zv)
+		}
+		for _, src := range o.DiskSources() {
+			if st.DiskDataset(src) == zv {
+				return refuse("%s uses %s", o.Name, zv)
+			}
+		}
+	}
+	return nil
+}
+
 // CanRestoreDisk: the nightly copy replica (a zvol under hdd/backups, written by towerOS's
 // tower-vm-backup) is restored as nvme/vms/<name>/disk0, the disk of a new VM. The name must be
 // free as for New VM (CanCreate); the copy must have a bk- snapshot, the newest of which is the one

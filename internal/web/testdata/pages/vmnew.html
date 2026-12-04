@@ -42,6 +42,7 @@
     <label><span>Disk (GiB, sparse zvol)</span><input name="disk" type="number" min="1" value="40" required></label>
     <label><span>Boot ISO</span><select name="iso"><option value="">none</option><option value="ubuntu-26.04.1-desktop-amd64.iso">ubuntu-26.04.1-desktop-amd64.iso</option><option value="virtio-win-0.1.266-1.iso">virtio-win-0.1.266-1.iso</option></select></label>
     <label class="check"><input type="checkbox" name="encrypt"> Encrypt the disk (passphrase asked on the next step)</label>
+    <label class="check"><input type="checkbox" name="existing"> Use the disk already at nvme/vms/&lt;name&gt;/disk0, which Restore made: it keeps its own size and encryption</label>
     <div class="actions"><button class="primary">Preview definition</button></div>
   </form>
   <p class="muted">A plain UEFI machine on the LAN bridge with a VGA console: no passthrough hardware, no CPU pinning. Attach a passthrough device (a GPU, a USB controller) afterwards in the XML editor if the VM needs one.</p>

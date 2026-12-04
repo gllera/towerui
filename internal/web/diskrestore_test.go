@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/url"
 	"slices"
 	"strings"
@@ -76,5 +77,96 @@ func TestBackupRestoreStartsJob(t *testing.T) {
 	}
 	if ranUnderLock(ts) {
 		t.Fatalf("a refused restore ran under Tower's lock: %q", ts.fake.Calls())
+	}
+}
+
+// newRestoredServer is the rebuilt Tower once Restore has made nvme/vms/gw/disk0.
+func newRestoredServer(t *testing.T) *testServer {
+	t.Helper()
+	ts := newTestServer(t)
+	ts.fake = towertest.NewRestoredFake()
+	ts.guard.Runner = ts.fake
+	return ts
+}
+
+// onDisk is New VM's form for gw on the disk Restore made.
+func onDisk(set ...string) url.Values {
+	f := url.Values{"name": {"gw"}, "memory": {"4"}, "vcpus": {"2"}, "disk": {"40"}, "iso": {""}, "existing": {"on"}}
+	for i := 0; i+1 < len(set); i += 2 {
+		f.Set(set[i], set[i+1])
+	}
+	return f
+}
+
+// New VM offers the disk Restore made and makes gw on it: the preview says the disk is the one
+// already there and asks no passphrase, and the create script is told to make no disk.
+func TestNewVMOnTheRestoredDisk(t *testing.T) {
+	ts := newRestoredServer(t)
+	if page := ts.do("GET", "/vm/new", nil, true).Body.String(); !strings.Contains(page, `<input type="checkbox" name="existing">`) {
+		t.Fatalf("New VM does not offer a disk already there:\n%s", page)
+	}
+	w := ts.do("POST", "/vm/new/preview", onDisk(), true)
+	body := w.Body.String()
+	if errShown(t, w) != "" || !strings.Contains(body, `<input type="hidden" name="existing" value="on">`) ||
+		!strings.Contains(body, "on its disk nvme/vms/gw/disk0") || strings.Contains(body, `name="passphrase"`) {
+		t.Fatalf("preview: err %q\n%s", errShown(t, w), body)
+	}
+	xml := tower.BlankXML(tower.BlankSpec{Name: "gw", MemoryGiB: 4, VCPUs: 2})
+	answerScript(ts, "towerui-create", runner.Result{Stdout: []byte("DONE\n")})
+	defined(ts, "gw", xml)
+	w = ts.do("POST", "/vm/new", onDisk("xml", xml), true)
+	if w.Code != 303 || errOf(t, w) != "" {
+		t.Fatalf("create: code %d err %q", w.Code, errShown(t, w))
+	}
+	if calls := scriptCalls(ts, "towerui-create"); len(calls) != 1 || !slices.Equal(calls[0][8:], []string{"gw", "0", "0", "", "existing"}) {
+		t.Fatalf("create calls %q", calls)
+	}
+	if !audited(ts, "password vm-create gw -> ok") {
+		t.Fatal("not audited")
+	}
+}
+
+// Encrypt with the disk already there is refused (it keeps its own), as is a name with no such
+// disk; without the box, the name's tree is taken as for any New VM.
+func TestNewVMOnADiskRefuses(t *testing.T) {
+	ts := newRestoredServer(t)
+	for _, c := range []struct {
+		f    url.Values
+		want string
+	}{
+		{onDisk("encrypt", "on"), "an existing disk keeps its own encryption: leave Encrypt unticked"},
+		{onDisk("name", "nope"), "there is no disk nvme/vms/nope/disk0: Restore makes one from a nightly copy"},
+		{url.Values{"name": {"gw"}, "memory": {"4"}, "vcpus": {"2"}, "disk": {"40"}}, "dataset nvme/vms/gw exists"},
+	} {
+		for _, path := range []string{"/vm/new/preview", "/vm/new"} {
+			if e := errShown(t, ts.do("POST", path, c.f, true)); !strings.Contains(e, c.want) {
+				t.Errorf("%s %v: err %q, want %q", path, c.f, e, c.want)
+			}
+		}
+	}
+	if calls := scriptCalls(ts, "towerui-create"); len(calls) != 0 {
+		t.Fatalf("a refused create ran: %q", calls)
+	}
+}
+
+// A create on the restored disk that towerui cannot read back is undone by the create's own undo,
+// which keeps the disk, never by Delete, which would destroy it.
+func TestNewVMOnTheRestoredDiskUndoKeepsIt(t *testing.T) {
+	ts := newRestoredServer(t)
+	answerScript(ts, "towerui-create", runner.Result{})
+	defined(ts, "gw", "<domain type='kvm'>\n  <name>gw</name>\n  <devices><emulator>/usr/bin/qemu-system-x86_64</emulator></devices>\n</domain>\n") // no memory: unparseable
+	prev := ts.fake.Func
+	ts.fake.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
+		if len(argv) > 7 && argv[3] == "towerui-lock" && argv[7] == "towerui-undo-create" {
+			return runner.Result{}, true, nil
+		}
+		return prev(ctx, argv)
+	}
+	w := ts.do("POST", "/vm/new", onDisk("xml", tower.BlankXML(tower.BlankSpec{Name: "gw", MemoryGiB: 4, VCPUs: 2})), true)
+	if e := errShown(t, w); !strings.Contains(e, "could not be parsed") || !strings.Contains(e, "gw was removed again") {
+		t.Fatalf("err %q", e)
+	}
+	if !ran(ts, tower.ArgvUndoCreate("gw", true)...) || len(scriptCalls(ts, "towerui-delete")) != 0 {
+		t.Fatalf("calls %q", ts.fake.Calls())
 	}
 }

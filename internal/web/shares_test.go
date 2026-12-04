@@ -107,7 +107,7 @@ func TestProbeRunsWithEveryRead(t *testing.T) {
 
 // A server configured with other share files probes and writes those, and words SMB's state with
 // the one it probed; nothing reads or writes the default files, not even the re-read that
-// removes a VM towerui made but cannot parse.
+// deletes a copy towerui made but cannot parse.
 func TestSharesUseTheConfiguredPaths(t *testing.T) {
 	ts := newTestServer(t)
 	paths := tower.SharePaths{SMB: "/etc/samba/x.conf", NFS: "/etc/x.exports"}
@@ -125,10 +125,11 @@ func TestSharesUseTheConfiguredPaths(t *testing.T) {
 	if !calledAny(ts, smb) {
 		t.Fatalf("the repair did not write %s: %q", paths.SMB, shareScripts(ts))
 	}
-	// The re-read after an unparseable definition, before it is removed again.
+	// The re-read after a copy's unparseable definition, before it is deleted again.
 	setISOs(ts)
-	answerScript(ts, "towerui-create", runner.Result{})
-	defined(ts, "ui-test", "<domain type='kvm'>\n  <name>ui-test</name>\n</domain>\n") // no memory: unparseable
+	setWinXML(ts, t)
+	answerScript(ts, "towerui-copy", runner.Result{})
+	defined(ts, "win-next", "<domain type='kvm'>\n  <name>win-next</name>\n</domain>\n") // no memory: unparseable
 	prev := ts.fake.Func
 	ts.fake.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
 		if len(argv) > 4 && argv[3] == "towerui-lock" && (argv[4] == "zfs" || argv[4] == "sh") {
@@ -136,12 +137,12 @@ func TestSharesUseTheConfiguredPaths(t *testing.T) {
 		}
 		return prev(ctx, argv)
 	}
-	f := url.Values{"xml": {blank(false)}}
-	for k, v := range newForm {
-		f[k] = v
+	f, _ := copyForm(t, ts, "win-next", testUUID, "")
+	if e := errShown(t, ts.do("POST", "/vm/Desktop%2011/copy", f, true)); !strings.Contains(e, "removed again") {
+		t.Fatalf("copy: %q", e)
 	}
-	if e := errShown(t, ts.do("POST", "/vm/new", f, true)); !strings.Contains(e, "removed again") {
-		t.Fatalf("create: %q", e)
+	if len(scriptCalls(ts, "towerui-delete")) != 1 {
+		t.Fatalf("the copy was not deleted again: %q", ts.fake.Calls())
 	}
 	if calledAny(ts, probeArgv) {
 		t.Fatal("a read probed the default share files")

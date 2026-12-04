@@ -69,7 +69,7 @@ func TestFreshTowerCreatesTheFirstVM(t *testing.T) {
 		t.Fatalf("create: code %d error %q", w.Code, errShown(t, w))
 	}
 	calls := scriptCalls(ts, "towerui-create")
-	if len(calls) != 1 || !slices.Equal(calls[0][8:], []string{"first", "21474836480", "0", ""}) {
+	if len(calls) != 1 || !slices.Equal(calls[0][8:], []string{"first", "21474836480", "0", "", "new"}) {
 		t.Fatalf("create calls %q", calls)
 	}
 }
