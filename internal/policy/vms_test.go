@@ -37,6 +37,22 @@ func TestCanCreate(t *testing.T) {
 	refused(t, CanCreate(st, "ui-test"), "could not be read")
 }
 
+// A new VM may keep the UUID it had elsewhere (its vTPM state is filed under it) when it is a
+// well-formed UUID that no VM on Tower has, compared as libvirt does, whatever the case.
+func TestCanKeepUUID(t *testing.T) {
+	st := scene()
+	st.VM("Desktop 11").UUID = winUUID
+	if err := CanKeepUUID(st, "0e6bd1b1-5a7c-4f27-9a3c-6c0e9d1f2a10"); err != nil {
+		t.Fatalf("a free UUID: %v", err)
+	}
+	refused(t, CanKeepUUID(st, winUUID), "Desktop 11 has the UUID "+winUUID)
+	refused(t, CanKeepUUID(st, strings.ToUpper(winUUID)), "Desktop 11 has the UUID")
+	refused(t, CanKeepUUID(st, "c3babe45e935538ac19cb6502fd810c3"), "is not a UUID written as libvirt writes one")
+	refused(t, CanKeepUUID(st, "x"), `the XML's <uuid> "x" is not a UUID`)
+	st.Errors = map[string]string{tower.VMKey("puck"): "boom"}
+	refused(t, CanKeepUUID(st, "0e6bd1b1-5a7c-4f27-9a3c-6c0e9d1f2a10"), "puck could not be read, so it may have the UUID 0e6bd1b1-5a7c-4f27-9a3c-6c0e9d1f2a10; try again")
+}
+
 func TestSourceDisk(t *testing.T) {
 	st := scene()
 	src, ds, file, err := SourceDisk(st, "puck")

@@ -209,6 +209,21 @@ func TestCreateScriptRefuses(t *testing.T) {
 	}
 }
 
+// An undo that finds the VM defined undefines it with its NVRAM file but never --tpm: a VM never
+// started has no vTPM state of its own, and the state under a kept <uuid> is the operator's,
+// restored to bring the VM back.
+func TestCreateScriptUndoKeepsTPMState(t *testing.T) {
+	root, calls := stubRoot(t)
+	// libvirt defined it, yet the define reports a failure
+	t.Setenv("STUB_HOOK", "zfs:create")
+	t.Setenv("STUB_HOOK_CMD", `: > "$STUB_LOG.defined.ui-test"`)
+	t.Setenv("STUB_FAIL", "virsh:define")
+	res, _ := runCreate(t, root, tower.CreateSpec{Name: "ui-test", Bytes: 1 << 30, XML: blankXML})
+	if res.Exit != 1 || !strings.Contains(calls(), "virsh undefine --nvram ui-test\n") || strings.Contains(calls(), "--tpm") {
+		t.Fatalf("exit %d stderr %q calls:\n%s", res.Exit, res.Stderr, calls())
+	}
+}
+
 func TestCreateScriptUndo(t *testing.T) {
 	root, calls := stubRoot(t)
 	spec := tower.CreateSpec{Name: "ui-test", Bytes: 1 << 30, XML: blankXML}

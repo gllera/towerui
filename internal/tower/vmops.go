@@ -74,9 +74,11 @@ undo() {
 	trap - EXIT HUP INT TERM PIPE
 	u=
 	if [ "$stage" -ge 2 ]; then
-		# only a defined domain is undefined: libvirt fails an undefine of an unknown one
+		# only a defined domain is undefined: libvirt fails an undefine of an unknown one. Never with
+		# --tpm: a VM never started has no vTPM state of its own, and the state under a kept <uuid>
+		# is the operator's, restored to bring the VM back
 		if virsh dominfo "$VM" >/dev/null 2>&1; then
-			virsh undefine --nvram --tpm "$VM" >/dev/null 2>&1 || u="$u; virsh undefine $VM FAILED"
+			virsh undefine --nvram "$VM" >/dev/null 2>&1 || u="$u; virsh undefine $VM FAILED"
 		fi
 		rm -f "$R$nv"
 	fi

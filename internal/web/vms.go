@@ -156,19 +156,23 @@ func (s *Server) vmNewPreview(w http.ResponseWriter, r *http.Request) {
 }
 
 // checkNewXML: the (possibly edited) XML passes tower.CheckDomainXML and still describes the VM
-// being made: its name, its UUID (none for a blank VM, the preview's for a copy, whose TPM state
-// is filed under it), exactly one disk and it is the new disk, and the NVRAM file is its own; and
-// policy.CanHostPaths allows the paths it opens.
+// being made: its name, its UUID (for a blank VM none, which libvirt assigns, or one no VM has,
+// policy.CanKeepUUID; for a copy the preview's, whose TPM state is filed under it), exactly one
+// disk and it is the new disk, and the NVRAM file is its own; and policy.CanHostPaths allows the
+// paths it opens.
 func checkNewXML(st *tower.State, xml, name, diskSource, wantUUID string) error {
 	vm, err := tower.CheckDomainXML(xml)
 	if err != nil {
 		return &policy.Refusal{Msg: err.Error()}
 	}
+	if wantUUID == "" && vm.UUID != "" {
+		if err := policy.CanKeepUUID(st, vm.UUID); err != nil {
+			return err
+		}
+	}
 	switch {
 	case vm.Name != name:
 		return &policy.Refusal{Msg: fmt.Sprintf("the XML names %q, not %q", vm.Name, name)}
-	case wantUUID == "" && vm.UUID != "":
-		return &policy.Refusal{Msg: "the XML must not have a <uuid>: libvirt assigns one"}
 	case wantUUID != "" && vm.UUID != wantUUID:
 		return &policy.Refusal{Msg: "the XML's <uuid> must be the preview's, " + wantUUID}
 	case vm.NVRAM != tower.NVRAMPath(name):

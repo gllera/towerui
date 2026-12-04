@@ -3,7 +3,7 @@
   <h2>New VM</h2>
   {{if .Error}}<p class="banner err">{{.Error}}</p>{{end}}
   {{if .Preview}}
-  <p class="muted">This is the definition that will be created. Edit it if you need to; the name, the disk and the NVRAM file must stay as they are. The VM is defined, not started.</p>
+  <p class="muted">This is the definition that will be created. Edit it if you need to; the name, the disk and the NVRAM file must stay as they are. To bring a VM back with the UUID it had, which its vTPM state in /var/lib/libvirt/swtpm is filed under, add that <code>&lt;uuid&gt;</code>: one no VM here has. The VM is defined, not started.</p>
   <form method="post" action="/vm/new" class="form xml">
     <input type="hidden" name="name" value="{{.Form.Name}}">
     <input type="hidden" name="memory" value="{{.Form.MemoryGiB}}">

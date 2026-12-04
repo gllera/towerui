@@ -164,6 +164,39 @@ func TestNewVMCreate(t *testing.T) {
 	}
 }
 
+// A new VM keeps the <uuid> its XML gives (a VM brought back with its vTPM state) when no VM on
+// Tower has it; one that another VM has is refused before anything runs under Tower's lock.
+func TestNewVMCreateKeepsAFreeUUID(t *testing.T) {
+	withUUID := func(u string) string {
+		return strings.Replace(blank(false), "<name>ui-test</name>", "<name>ui-test</name>\n  <uuid>"+u+"</uuid>", 1)
+	}
+	f := url.Values{}
+	for k, v := range newForm {
+		f[k] = v
+	}
+	ts := newTestServer(t)
+	setISOs(ts)
+	answerScript(ts, "towerui-create", runner.Result{Stdout: []byte("DONE\n")})
+	x := withUUID("0e6bd1b1-5a7c-4f27-9a3c-6c0e9d1f2a10")
+	defined(ts, "ui-test", x)
+	f.Set("xml", x)
+	if w := ts.do("POST", "/vm/new", f, true); w.Code != 303 || errOf(t, w) != "" {
+		t.Fatalf("a free UUID: code %d err %q", w.Code, errShown(t, w))
+	}
+	calls := scriptCalls(ts, "towerui-create")
+	if len(calls) != 1 || string(ts.fake.Stdin(calls[0]...)) != x {
+		t.Fatalf("create calls %q", calls)
+	}
+	ts = newTestServer(t)
+	setISOs(ts)
+	answerScript(ts, "towerui-create", runner.Result{Stdout: []byte("DONE\n")})
+	gw := tower.DomainUUID(towertest.DumpXML["gateway"])
+	f.Set("xml", withUUID(gw))
+	if w := ts.do("POST", "/vm/new", f, true); !strings.Contains(errShown(t, w), "gateway has the UUID "+gw+" already") || ranUnderLock(ts) {
+		t.Fatalf("gateway's UUID: err %q calls %q", errShown(t, w), ts.fake.Calls())
+	}
+}
+
 func TestNewVMCreateEncryptedPassphraseOnStdinOnly(t *testing.T) {
 	ts := newTestServer(t)
 	setISOs(ts)
@@ -748,22 +781,7 @@ func TestVMPanelOffersDelete(t *testing.T) {
 	}
 }
 
-// The posted XML must not carry a <uuid> (create) or must carry the form's (copy).
-func TestNewVMCreateRefusesUUID(t *testing.T) {
-	ts := newTestServer(t)
-	setISOs(ts)
-	answerScript(ts, "towerui-create", runner.Result{})
-	f := url.Values{}
-	for k, v := range newForm {
-		f[k] = v
-	}
-	f.Set("xml", strings.Replace(blank(false), "<name>ui-test</name>\n", "<name>ui-test</name>\n  <uuid>81efe34f-ffc2-47b3-acab-d6e3a5ab0430</uuid>\n", 1))
-	w := ts.do("POST", "/vm/new", f, true)
-	if !strings.Contains(errShown(t, w), "<uuid>") || len(scriptCalls(ts, "towerui-create")) != 0 {
-		t.Fatalf("err %q", errShown(t, w))
-	}
-}
-
+// A copy's posted XML must carry the form's <uuid>, under which its TPM state is copied.
 func TestCopyCreateRefusesUUIDMismatch(t *testing.T) {
 	ts := newTestServer(t)
 	setISOs(ts)

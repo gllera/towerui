@@ -38,6 +38,32 @@ func CanCreate(st *tower.State, name string) error {
 	return nil
 }
 
+// CanKeepUUID: a new VM's XML may carry the UUID the VM had before (on another towerOS, or before
+// a rebuild), which its vTPM state under /var/lib/libvirt/swtpm/<uuid> and some guests' licences
+// are keyed on, when it is written as libvirt writes one and no VM on Tower has it. libvirt reads a
+// UUID without regard to case, so neither does this. Every VM must have been read: one that was
+// not may have it.
+//
+// README: [VM-4] A new VM keeps a <uuid> only when no VM on Tower has it.
+func CanKeepUUID(st *tower.State, uuid string) error {
+	if !tower.UUIDRe.MatchString(strings.ToLower(uuid)) {
+		return refuse("the XML's <uuid> %q is not a UUID written as libvirt writes one (8-4-4-4-12 hex digits)", uuid)
+	}
+	if err := partial(st, false, "vms"); err != nil {
+		return err
+	}
+	for i := range st.VMs {
+		o := &st.VMs[i]
+		if _, bad := st.Errors[tower.VMKey(o.Name)]; bad {
+			return refuse("%s could not be read, so it may have the UUID %s; try again", o.Name, uuid)
+		}
+		if strings.EqualFold(o.UUID, uuid) {
+			return refuse("%s has the UUID %s already: libvirt would refuse a second VM with it", o.Name, uuid)
+		}
+	}
+	return nil
+}
+
 // SourceDisk is a VM's one disk and the dataset holding it: the zvol nvme/vms/<vm>/disk0 (file
 // false) or the filesystem nvme/vms/<vm> for an image under /mnt/nvme/vms/<vm>/ (file true).
 func SourceDisk(st *tower.State, src string) (source, ds string, file bool, err error) {
