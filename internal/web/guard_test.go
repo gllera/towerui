@@ -33,10 +33,10 @@ var (
 )
 
 // readScripts are the reads that run as a script, up to their $0: the shares probe, the folders
-// check and the zpool events log.
+// check, the zpool events log and the staged versions' listing.
 var readScripts = func() [][]string {
 	events, _ := tower.ArgvLog(tower.LogZpoolEvents, "", 0)
-	return [][]string{tower.ArgvShareProbe("", "")[:4], tower.ArgvFolders(nil)[:4], events[:4]}
+	return [][]string{tower.ArgvShareProbe("", "")[:4], tower.ArgvFolders(nil)[:4], events[:4], tower.ArgvUpdates[:4]}
 }()
 
 // isRead reports whether argv only reads Tower: the status reads, the VM definitions, the ISO and

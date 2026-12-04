@@ -31,8 +31,10 @@
   },
   {
     "argv": [
-      "ls",
-      "-1p",
+      "sh",
+      "-c",
+      "[ ! -e \"$1\" ] || ls -1p \"$1\"",
+      "towerui-updates",
       "/mnt/hdd/backups/toweros"
     ],
     "exit": 0,

@@ -143,7 +143,7 @@ const SMBFileText = "# towerui writes this file from the towerui:share:* propert
 const NFSFileText = "# towerui writes this file from the towerui:share:* properties of the folder shares; do not edit.\n" +
 	"\"/mnt/hdd/tank\" 192.0.2.0/24(rw,sync,no_subtree_check,all_squash,anonuid=65534,anongid=100)\n"
 
-// UpdatesOut is `ls -1p /mnt/hdd/backups/toweros`.
+// UpdatesOut is tower.ArgvUpdates' listing of /mnt/hdd/backups/toweros.
 const UpdatesOut = "toweros-20261007.2/\ntoweros-20261007.2.smoke\ntoweros-20261012.1/\ntoweros-20261012.1.smoke\ntoweros-20261015.1/\n"
 
 // Dominfo is `virsh dominfo <vm>`.
@@ -261,7 +261,7 @@ func NewFake() *runner.Fake {
 		ok(Dominfo[vm], "virsh", "dominfo", vm)
 		ok(DumpXML[vm], "virsh", "dumpxml", "--inactive", vm)
 	}
-	ok(UpdatesOut, "ls", "-1p", "/mnt/hdd/backups/toweros")
+	ok(UpdatesOut, tower.ArgvUpdates...)
 	ok(MountsOut, tower.ArgvMounts...)
 	ok(ShareRecordsOut, tower.ArgvShareRecords...)
 	ok(FoldersOut, tower.ArgvFolders(ShareFolders)...)

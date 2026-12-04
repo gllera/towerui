@@ -3,6 +3,7 @@ package tower_test
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -104,13 +105,32 @@ func TestReadUpdates(t *testing.T) {
 	if ups, err := tower.ReadUpdates(ctx, f); err != nil || len(ups) != 3 || slices.ContainsFunc(ups, booted) {
 		t.Fatalf("host failed: %v %+v", err, ups)
 	}
-	f.Set(runner.Result{Exit: 2, Stderr: []byte("No such file or directory")}, tower.ArgvUpdates...)
-	if _, err := tower.ReadUpdates(ctx, f); err == nil || err.Error() != "ls -1p /mnt/hdd/backups/toweros: exit 2: No such file or directory" {
+	f.Set(runner.Result{Exit: 2, Stderr: []byte("Permission denied")}, tower.ArgvUpdates...)
+	if _, err := tower.ReadUpdates(ctx, f); err == nil || err.Error() != "towerui-updates /mnt/hdd/backups/toweros: exit 2: Permission denied" {
 		t.Fatalf("listing failed: %v", err)
 	}
 	f.SetErr(runner.ErrTransport, tower.ArgvHost...)
 	if _, err := tower.ReadUpdates(ctx, f); !errors.Is(err, runner.ErrTransport) {
 		t.Fatalf("Tower down: %v", err)
+	}
+}
+
+// A towerOS without the staged versions' directory (a fresh install, or no hdd pool) has nothing
+// staged: the listing prints nothing and succeeds, where a bare ls failed; with the directory it
+// is ls -1p's listing.
+func TestUpdatesListingWithoutTheDirectory(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "toweros")
+	argv := slices.Clone(tower.ArgvUpdates)
+	argv[len(argv)-1] = dir
+	res, err := runner.Local{}.Run(context.Background(), argv, nil)
+	if err != nil || res.Exit != 0 || len(res.Stdout) != 0 {
+		t.Fatalf("no directory: exit %d err %v stdout %q stderr %q", res.Exit, err, res.Stdout, res.Stderr)
+	}
+	mustWrite(t, filepath.Join(dir, "toweros-20261021.1", "kernel"), "")
+	mustWrite(t, filepath.Join(dir, "toweros-20261021.1.smoke"), "")
+	res, err = runner.Local{}.Run(context.Background(), argv, nil)
+	if ups := tower.ParseUpdates(res.Stdout, ""); err != nil || res.Exit != 0 || len(ups) != 1 || ups[0].ID != "toweros-20261021.1" || !ups[0].Smoke {
+		t.Fatalf("a staged version: exit %d err %v stdout %q", res.Exit, err, res.Stdout)
 	}
 }
 

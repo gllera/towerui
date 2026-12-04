@@ -88,14 +88,14 @@ func TestCaptureRoundTrip(t *testing.T) {
 func TestCaptureReportsAFailedReadAndStillWrites(t *testing.T) {
 	src := towerFake()
 	src.Set(runner.Result{Stderr: []byte("no pools available\n"), Exit: 1}, tower.ArgvZpoolList...)
-	src.Set(runner.Result{Stderr: []byte("ls: /mnt/hdd/backups/toweros: No such file or directory\n"), Exit: 1}, tower.ArgvUpdates...)
+	src.Set(runner.Result{Stderr: []byte("ls: /mnt/hdd/backups/toweros: Permission denied\n"), Exit: 1}, tower.ArgvUpdates...)
 	path := filepath.Join(t.TempDir(), "calls.json")
 	var out bytes.Buffer
 	err := capture(context.Background(), src, path, tower.DefaultSharePaths, testISOs, &out)
 	if err == nil || !strings.Contains(err.Error(), "2 section(s) failed") {
 		t.Fatalf("err %v", err)
 	}
-	for _, want := range []string{"ERROR pools: zpool list -Hp: exit 1: no pools available\n", "ERROR updates: ls -1p /mnt/hdd/backups/toweros: exit 1: "} {
+	for _, want := range []string{"ERROR pools: zpool list -Hp: exit 1: no pools available\n", "ERROR updates: towerui-updates /mnt/hdd/backups/toweros: exit 1: "} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, out.String())
 		}

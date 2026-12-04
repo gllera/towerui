@@ -12,7 +12,10 @@ import (
 // UpdatesDir is where the operator stages towerOS versions: <id>/ plus <id>.smoke.
 const UpdatesDir = "/mnt/hdd/backups/toweros"
 
-var ArgvUpdates = []string{"ls", "-1p", UpdatesDir}
+// ArgvUpdates lists UpdatesDir. A towerOS without the directory (a fresh install, or one whose hdd
+// pool is not imported) has nothing staged: the listing is empty, not a failure. A directory ls
+// cannot read still fails.
+var ArgvUpdates = []string{"sh", "-c", `[ ! -e "$1" ] || ls -1p "$1"`, "towerui-updates", UpdatesDir}
 
 type UpdateEntry struct {
 	ID     string
@@ -20,7 +23,7 @@ type UpdateEntry struct {
 	Booted bool
 }
 
-// ParseUpdates reads `ls -1p UpdatesDir`, newest id first.
+// ParseUpdates reads ArgvUpdates' listing (`ls -1p UpdatesDir`), newest id first.
 func ParseUpdates(b []byte, booted string) []UpdateEntry {
 	dirs, smoke := map[string]bool{}, map[string]bool{}
 	for _, l := range lines(b) {
