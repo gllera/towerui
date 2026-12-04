@@ -19,6 +19,8 @@ enabled = true
 hash = "PASTE THE OUTPUT OF: towerui hash-password"
 
 [health]
+# Tower's health report as a watchdog on this host writes it; without the file the overview has no
+# health panel (and towerui check says why), so leave it as is if nothing writes it
 report = "~/.local/state/srv-watchdog/tower-health.report"
 
 [zfs]

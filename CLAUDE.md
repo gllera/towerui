@@ -23,7 +23,7 @@ Deploying changes what runs against Tower: do it only when asked.
 - `internal/policy`: the `Can*` functions. Each decides one action from a `tower.State` and refuses
   with a sentence the page shows.
 - `internal/web`: the handlers, the templates, and the two sweeps (relock, share repair).
-- `internal/health`: the host's copy of Tower's `tower-health.report`. `internal/towertest`: fakes and the replay.
+- `internal/health`: the host's copy of Tower's `tower-health.report`. `internal/towertest`: fakes (the full scene, and a fresh towerOS with `nvme` alone) and the replay.
 
 ## What holds everywhere
 

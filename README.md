@@ -6,11 +6,13 @@ datasets, sharing folders over SMB and NFS from the Shares tab, staged towerOS u
 running existing commands (`virsh`, `zfs`, `zpool`, `tower-update`…) over SSH, or locally
 when started on Tower itself. Nothing is installed on Tower.
 
-towerui is written for one machine and its own Alpine-based image, towerOS, which is not
-published: the pools `nvme` and `hdd`, the VMs under `nvme/vms/<name>`, towerOS's state on
-`nvme/sys` and the replica on `hdd/backups` are that machine's layout. It is published as it runs
-there, not as a general product. What it asks of towerOS: smb.conf includes towerui's file
-(REN-1), and an NFS server (towerOS R149 and later). The safety rules below are the rules in force.
+towerui is written for towerOS, an Alpine-based image that is not published, and its layout:
+the pool `nvme`, with towerOS's state on `nvme/sys` and the VMs under `nvme/vms/<name>`, and the
+pool `hdd`, with the replica on `hdd/backups`, the ISOs and the staged towerOS versions. It is
+published as it runs on the machine it was written for, and it also manages a towerOS as it first
+boots (see [A fresh towerOS](#a-fresh-toweros)). What it asks of towerOS: smb.conf includes
+towerui's file (REN-1), and an NFS server (towerOS R149 and later). The safety rules below are
+the rules in force.
 
 ## Safety rules (enforced by towerui, not by Tower)
 
@@ -25,7 +27,7 @@ rule of its own. `internal/policy/readme_test.go` fails on a rule without an ID,
 - **VM-1** A PCI device passed through (a hostdev) runs in one VM at a time: a VM is not started while another VM that is not shut off passes through the same device or another function of the same card (one card's functions share an IOMMU group), nor, if it passes through any, while another VM could not be read (that one may hold it); a VM starts only if MemAvailable + (ARC − c_min) ≥ its memory + 0.5 GiB. A VM whose disk is locked is not started.
 - **VM-2** Autostart can be switched on only for a VM whose disk is not encrypted (the key is never loaded at boot) and, for a VM that passes through a PCI device, only while no other VM that passes through the same device (or another function of its card) autostarts and every other VM could be read (one that could not may autostart with it).
 - **VM-3** Force off (`virsh destroy`) needs the VM's name typed back and takes a VM in any state but shut off, so a paused, suspended or crashed VM, which takes no ACPI shutdown and, unless it autostarts, blocks Restart and Power off, can always be stopped from its panel.
-- **VM-4** A new VM is towerui's own generic recipe (UEFI, virtio disk on a fresh sparse zvol `nvme/vms/<name>/disk0`, `br0`, VGA console on localhost VNC, vTPM, no passthrough, no pinning), previewed and editable before `virsh define`; it is defined, never started. On a fresh towerOS the first VM also makes `nvme/vms` (`canmount=off`, so each VM's dataset mounts at `/mnt/nvme/vms/<name>`), which stays if that VM is undone. Attaching a passthrough device is an XML edit afterwards. The previewed XML, edited or not, passes the same checks as the XML editor.
+- **VM-4** A new VM is towerui's own generic recipe (UEFI, virtio disk on a fresh sparse zvol `nvme/vms/<name>/disk0`, `br0`, VGA console on localhost VNC, vTPM, no passthrough, no pinning), previewed and editable before `virsh define`; it is defined, never started. On a fresh towerOS the first VM also makes `nvme/vms` (`canmount=off`, so each VM's dataset mounts at `/mnt/nvme/vms/<name>`) and `/etc/libvirt/qemu/nvram`, which stay if that VM is undone. Attaching a passthrough device is an XML edit afterwards. The previewed XML, edited or not, passes the same checks as the XML editor.
 - **VM-5** A copy of a shut-off VM is a `zfs clone` of a new `ui-*` snapshot of its disk, with its own name, UUID, MAC and a copy of its NVRAM and TPM state; hostdevs and pins are kept, and its previewed XML passes the same checks as a new VM's. An encrypted disk must be unlocked to copy and the copy shares its key.
 - **VM-6** The XML editor redefines only a shut-off VM; the name must stay; the previous definition is kept as `/mnt/nvme/vms/<vm>/towerui-<stamp>.xml` and restored if libvirt or towerui cannot read the new one, or if libvirt's reading of it (its dumpxml once defined) breaks a rule below. In the new definition:
   - **VM-6.1** only the elements, attributes and values towerui knows may appear: those of Tower's own VMs, towerui's recipe and its copies, as libvirt writes them back. That is the name, UUID, description, memory and vCPUs with their pins, the firmware (a `readonly='yes'` pflash `<loader>` and an `<nvram>` template under `/usr/share/OVMF/`, the firmware towerOS ships), the ACPI, APIC and Hyper-V features, the host-passthrough CPU and the clock; and as devices, towerOS's own QEMU as the one emulator, raw file or block disks and ISO CD-ROMs, PCI, USB, IDE, SATA and virtio-serial controllers, an interface on the `br0` bridge, a pty serial and console, the guest agent's unix channel with no socket path (libvirt places it), an emulated mouse, keyboard or tablet, a VNC console and VGA video, an emulated TPM with no state path, no audio, no balloon, the iTCO watchdog and PCI passthrough (`mode='subsystem' type='pci'`). Anything else is refused, naming the element, attribute or value, and is to be edited on Tower with virsh: a `<filesystem>`, a kernel, a `<rom>`, an `<rng>`, a `<sysinfo>`, a `<varstore>`, another interface, character device or audio type, an attribute towerui does not know, an element a later libvirt adds;
@@ -99,6 +101,33 @@ How the files are written, checked and repaired is under [How shares are rendere
 - **REN-4** While nfsd is down (no nfsd threads: `/proc/fs/nfsd/threads` is absent or 0; towerOS's nfs service unmounts `/var/lib/nfs` when it stops), NFS reads "not running" and a share change (an unshare, say) writes the record and the mode but not the exports file, which the sweep writes once nfsd is back.
 - **REN-5** A rendered file stops matching the records after a hand edit, a deleted dataset, a missing folder or an `exportfs` that rejected the last render; the repair sweep then rewrites it.
 - **REN-6** A render Tower rejected (`testparm`, `exportfs -ra`) is written again every 10 minutes rather than every minute, and at once when the records change it; a write whose answer towerui never got (Tower's lock was held, or the link failed or timed out before the share script answered) is retried the next minute. A failure is logged on Tower the first time and then only by towerui, until a write succeeds or the file matches the records.
+
+## A fresh towerOS
+
+towerui manages a towerOS that has only what it needs to boot: the pool `nvme` and towerOS's state
+on `nvme/sys`, with no VM, share or `hdd` pool yet. It makes no pool and no partition: a pool is
+made on Tower, and towerui shows it at its next read.
+
+- **What towerOS provides:** the pool `nvme` (towerOS does not boot without it) and `nvme/sys`; the
+  bridge `br0` a new VM joins; the OVMF firmware and swtpm a new VM uses; root SSH with the key in
+  `[ssh]`.
+- **What towerui makes:** the first VM makes `nvme/vms` (`canmount=off`, so each VM's dataset
+  mounts at `/mnt/nvme/vms/<name>`) and libvirt's `/etc/libvirt/qemu/nvram` (VM-4). The share sweep
+  writes Samba's include file, the header alone, the first time it finds it missing (REN-5).
+- **Without `hdd`:** Storage shows `nvme` alone; Updates has nothing staged, as `tower-update`
+  takes versions from `/mnt/hdd/backups/toweros`; the New VM form has no ISO to offer and names
+  the directory to put one in (`[vms] isos`, `/mnt/hdd/isos` by default). Shares may be folders on
+  `nvme` outside `nvme/vms` and `nvme/sys` (SH-3, SH-4), but towerOS starts Samba and nfsd only
+  once `hdd` is imported: until then a share is recorded and rendered, the Shares tab says NFS is
+  not running, and Samba serves the share when it starts.
+- **Without the health report** (`[health] report`, written by a watchdog on the host): the
+  overview has no health panel, and `towerui check` prints why and still passes.
+- **`[vms] protected`** defaults to `["gateway"]`, a VM of the machine towerui was written for; on
+  a Tower without one it protects nothing. Set it to the VMs that must never be deleted or
+  redefined from the UI.
+
+`towerui check` is the first thing to run against a new Tower: it reads everything the pages read,
+changes nothing, and fails only on a read that failed.
 
 ## Install
 
