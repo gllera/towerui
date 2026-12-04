@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171d24" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+
+<title>Shares · Tower</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/VERSION/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/VERSION/icon-180.png">
+<link rel="stylesheet" href="/static/VERSION/style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/">Tower</a>
+  <nav class="tabs">
+    <a href="/">Overview</a>
+    <a href="/storage">Storage</a>
+    <a href="/shares" aria-current="page">Shares</a>
+    <a href="/logs">Logs</a>
+    <a href="/updates">Updates</a>
+  </nav>
+  <a class="refresh" href="/shares">Refresh</a>
+</header>
+<main>
+
+
+
+
+<h2>Shares <button class="link aside" popovertarget="share-new">New share</button></h2>
+
+<p class="readout servers"><span><span class="led on"></span><b>SMB</b> served</span><span><span class="led off"></span><b>NFS</b> not installed on Tower (nfs-utils): no NFS server</span></p>
+<p class="muted">Shares on the same dataset are not walled off from each other: a share's access holds at its own entrance.</p>
+<div class="sharerows"><section class="sharerow"><span class="led on info" tabindex="0" role="img" aria-label="served by towerOS&#39;s own smb.conf"><span class="tip"><span>served by towerOS&#39;s own smb.conf</span></span></span><span class="name">studio <span class="tag">towerOS's</span></span><span class="folder">/mnt/hdd/studio</span><span class="protos"><span class="ic proto smb info" tabindex="0" role="img" aria-label="SMB \\tower\studio: towerOS&#39;s own share"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M12 4.5v15M3.5 12h17"/></svg><span class="tip"><span><b>SMB</b> \\tower\studio</span><span>towerOS&#39;s own share</span></span></span></span></section><section class="sharerow"><span class="led on info" tabindex="0" role="img" aria-label="served"><span class="tip"><span>served</span></span></span><span class="name">Frames</span><span class="folder">/mnt/hdd/studio/Gallery Frames</span><span class="protos"><span class="ic proto smb info" tabindex="0" role="img" aria-label="SMB \\tower\Frames: anyone reads and writes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M12 4.5v15M3.5 12h17"/></svg><span class="tip"><span><b>SMB</b> \\tower\Frames</span><span>anyone reads and writes</span></span></span></span><button class="link ic act" popovertarget="edit-frames" title="Edit Frames" aria-label="Edit Frames"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></button>
+<div class="modal narrow" id="edit-frames" popover>
+  <div class="head"><h3>Edit Frames</h3><button class="link" popovertarget="edit-frames" popovertargetaction="hide">Close</button></div>
+  <p class="muted">/mnt/hdd/studio/Gallery Frames, on hdd/studio</p>
+  
+  <form method="post" action="/shares/edit" class="form"><input type="hidden" name="name" value="Frames">
+    
+    <label><span>Files belong to</span><select name="owner"><option value="" selected>nobody:users (default)</option><option value="studio">studio:users</option></select></label>
+    <label class="check"><input type="checkbox" name="smb_on" value="1" checked> <b>SMB</b> (Windows, macOS, Linux)</label>
+    <div class="part smb">
+      
+      <label><span>Access</span><select name="access">
+        <option value="guest-ro">Anyone reads; the users below write</option>
+        <option value="guest-rw" selected>Anyone reads and writes</option>
+        <option value="users">Only the users below write and the readers read</option></select></label>
+      <label><span>Users (on Tower: studio)</span><input name="users" value="" autocomplete="off" autocapitalize="off" placeholder="studio"></label>
+      <label><span>Readers (with "Only the users below": they read, never write)</span><input name="readers" value="" autocomplete="off" autocapitalize="off"></label>
+      <label><span>Comment (optional)</span><input name="comment" value="" maxlength="64" autocomplete="off" placeholder="letters, digits, spaces and . _ , ( ) -"></label>
+      <label class="check"><input type="checkbox" name="browseable" value="1" checked> Listed when browsing Tower (unticked, it is reached by its name only)</label>
+    </div>
+    <label class="check"><input type="checkbox" name="nfs_on" value="1"> <b>NFS</b> (Linux, macOS)</label>
+    <div class="part nfs">
+      <p class="muted">NFS is not installed on Tower (nfs-utils): no NFS server; a share with NFS on is refused until towerOS serves it.</p>
+      <label><span>Clients (addresses, networks or names; * is anybody)</span><input name="clients" value="*" autocomplete="off" autocapitalize="off"></label>
+      <label><span>Access</span><select name="nfs_access">
+        <option value="ro" selected>Read-only</option>
+        <option value="rw">Read-write</option></select></label>
+    </div>
+    <p class="muted">Every write lands as the owner (Samba's force user and group, NFS's all_squash). A writable share makes the folder world-writable (0777); making it read-only or unsharing it puts back the mode it had.</p>
+
+    
+    <div class="actions"><button class="primary">Save</button></div>
+  </form>
+  <form method="post" action="/shares/unshare" class="form"><input type="hidden" name="name" value="Frames">
+    <p class="muted">Unsharing stops serving it; the folder and its files stay.</p>
+    <div class="actions"><button>Unshare</button></div>
+  </form>
+</div></section><section class="sharerow"><span class="led on info" tabindex="0" role="img" aria-label="served"><span class="tip"><span>served</span></span></span><span class="name">tank</span><span class="folder">/mnt/hdd/tank</span><span class="protos"><span class="ic proto smb info" tabindex="0" role="img" aria-label="SMB \\tower\tank: anyone reads; studio writes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M12 4.5v15M3.5 12h17"/></svg><span class="tip"><span><b>SMB</b> \\tower\tank</span><span>anyone reads; studio writes</span></span></span><span class="ic proto nfs off info" tabindex="0" role="img" aria-label="NFS tower:/mnt/hdd/tank: for 192.0.2.0/24, read-write"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4.5" width="18" height="15" rx="1.5"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/></svg><span class="tip"><span><b>NFS</b> tower:/mnt/hdd/tank</span><span>for 192.0.2.0/24, read-write</span><span>not served: NFS is not installed on Tower (nfs-utils): no NFS server</span></span></span></span><button class="link ic act" popovertarget="edit-tank" title="Edit tank" aria-label="Edit tank"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></button>
+<div class="modal narrow" id="edit-tank" popover>
+  <div class="head"><h3>Edit tank</h3><button class="link" popovertarget="edit-tank" popovertargetaction="hide">Close</button></div>
+  <p class="muted">/mnt/hdd/tank, on hdd/tank</p>
+  
+  <form method="post" action="/shares/edit" class="form"><input type="hidden" name="name" value="tank">
+    
+    <label><span>Files belong to</span><select name="owner"><option value="" selected>nobody:users (default)</option><option value="studio">studio:users</option></select></label>
+    <label class="check"><input type="checkbox" name="smb_on" value="1" checked> <b>SMB</b> (Windows, macOS, Linux)</label>
+    <div class="part smb">
+      
+      <label><span>Access</span><select name="access">
+        <option value="guest-ro" selected>Anyone reads; the users below write</option>
+        <option value="guest-rw">Anyone reads and writes</option>
+        <option value="users">Only the users below write and the readers read</option></select></label>
+      <label><span>Users (on Tower: studio)</span><input name="users" value="studio" autocomplete="off" autocapitalize="off" placeholder="studio"></label>
+      <label><span>Readers (with "Only the users below": they read, never write)</span><input name="readers" value="" autocomplete="off" autocapitalize="off"></label>
+      <label><span>Comment (optional)</span><input name="comment" value="" maxlength="64" autocomplete="off" placeholder="letters, digits, spaces and . _ , ( ) -"></label>
+      <label class="check"><input type="checkbox" name="browseable" value="1" checked> Listed when browsing Tower (unticked, it is reached by its name only)</label>
+    </div>
+    <label class="check"><input type="checkbox" name="nfs_on" value="1" checked> <b>NFS</b> (Linux, macOS)</label>
+    <div class="part nfs">
+      <p class="muted">NFS is not installed on Tower (nfs-utils): no NFS server; a share with NFS on is refused until towerOS serves it.</p>
+      <label><span>Clients (addresses, networks or names; * is anybody)</span><input name="clients" value="192.0.2.0/24" autocomplete="off" autocapitalize="off"></label>
+      <label><span>Access</span><select name="nfs_access">
+        <option value="ro">Read-only</option>
+        <option value="rw" selected>Read-write</option></select></label>
+    </div>
+    <p class="muted">Every write lands as the owner (Samba's force user and group, NFS's all_squash). A writable share makes the folder world-writable (0777); making it read-only or unsharing it puts back the mode it had.</p>
+
+    
+    <div class="actions"><button class="primary">Save</button></div>
+  </form>
+  <form method="post" action="/shares/unshare" class="form"><input type="hidden" name="name" value="tank">
+    <p class="muted">Unsharing stops serving it; the folder and its files stay.</p>
+    <div class="actions"><button>Unshare</button></div>
+  </form>
+</div></section></div>
+
+<p class="readout samba"><span><b>Samba users</b></span><span>studio: password set (towerOS's)</span><button class="link" popovertarget="smbpasswd">Samba passwords</button></p>
+<div class="modal narrow" id="smbpasswd" popover>
+  <div class="head"><h3>Samba passwords</h3><button class="link" popovertarget="smbpasswd" popovertargetaction="hide">Close</button></div>
+  <form method="post" action="/shares/smbpasswd" class="form">
+    <label><span>Account</span><select name="user"><option value="studio">studio (has one: replace it)</option></select></label>
+    <label><span>Passphrase</span><input type="password" name="passphrase" autocomplete="new-password" minlength="8" required></label>
+    <label><span>Passphrase again</span><input type="password" name="passphrase2" autocomplete="new-password" required></label>
+    <p class="muted">Sets the account's password in Samba's passdb (smbpasswd), adding the account when it has none: a share's users and readers must be there. It goes to Tower on stdin; nothing keeps it.</p>
+    <div class="actions"><button class="primary">Save</button></div>
+  </form>
+  
+  <p class="muted">Kept: studio (towerOS's own smb.conf or a share names them).</p>
+</div>
+<div class="modal narrow" id="share-new" popover>
+  <div class="head"><h3>New share</h3><button class="link" popovertarget="share-new" popovertargetaction="hide">Close</button></div>
+  <form method="post" action="/shares/new" class="form">
+    <label><span>Name</span><input name="name" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,79}" required autofocus></label>
+    <label><span>Folder</span><input name="path" list="share-folders" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="/mnt/hdd/…" required><small>under /mnt/hdd or /mnt/nvme; created if it does not exist</small></label>
+    <datalist id="share-folders"><option value="/mnt/hdd/studio"></datalist>
+    
+    <label><span>Files belong to</span><select name="owner"><option value="" selected>nobody:users (default)</option><option value="studio">studio:users</option></select></label>
+    <label class="check"><input type="checkbox" name="smb_on" value="1" checked> <b>SMB</b> (Windows, macOS, Linux)</label>
+    <div class="part smb">
+      
+      <label><span>Access</span><select name="access">
+        <option value="guest-ro" selected>Anyone reads; the users below write</option>
+        <option value="guest-rw">Anyone reads and writes</option>
+        <option value="users">Only the users below write and the readers read</option></select></label>
+      <label><span>Users (on Tower: studio)</span><input name="users" value="" autocomplete="off" autocapitalize="off" placeholder="studio"></label>
+      <label><span>Readers (with "Only the users below": they read, never write)</span><input name="readers" value="" autocomplete="off" autocapitalize="off"></label>
+      <label><span>Comment (optional)</span><input name="comment" value="" maxlength="64" autocomplete="off" placeholder="letters, digits, spaces and . _ , ( ) -"></label>
+      <label class="check"><input type="checkbox" name="browseable" value="1" checked> Listed when browsing Tower (unticked, it is reached by its name only)</label>
+    </div>
+    <label class="check"><input type="checkbox" name="nfs_on" value="1"> <b>NFS</b> (Linux, macOS)</label>
+    <div class="part nfs">
+      <p class="muted">NFS is not installed on Tower (nfs-utils): no NFS server; a share with NFS on is refused until towerOS serves it.</p>
+      <label><span>Clients (addresses, networks or names; * is anybody)</span><input name="clients" value="*" autocomplete="off" autocapitalize="off"></label>
+      <label><span>Access</span><select name="nfs_access">
+        <option value="ro" selected>Read-only</option>
+        <option value="rw">Read-write</option></select></label>
+    </div>
+    <p class="muted">Every write lands as the owner (Samba's force user and group, NFS's all_squash). A writable share makes the folder world-writable (0777); making it read-only or unsharing it puts back the mode it had.</p>
+
+    <p class="muted">Shares on the same dataset are not walled off from each other: a share's access holds at its own entrance.</p>
+    <div class="actions"><button class="primary">Share</button></div>
+  </form>
+</div>
+
+
+
+</main>
+<footer>
+  <span>password</span><form method="post" action="/logout" class="inline"><button class="link">Sign out</button></form><a href="/job">Last job</a><span>towerui v9.9.9-test</span>
+</footer>
+</body>
+</html>

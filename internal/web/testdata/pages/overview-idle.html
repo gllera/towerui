@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171d24" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+
+<title>Overview · Tower</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/VERSION/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/VERSION/icon-180.png">
+<link rel="stylesheet" href="/static/VERSION/style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/">Tower</a>
+  <nav class="tabs">
+    <a href="/" aria-current="page">Overview</a>
+    <a href="/storage">Storage</a>
+    <a href="/shares">Shares</a>
+    <a href="/logs">Logs</a>
+    <a href="/updates">Updates</a>
+  </nav>
+  <a class="refresh" href="/">Refresh</a>
+</header>
+<main>
+
+
+
+
+
+<section class="card hero">
+  <p class="os">toweros-20261007.2</p>
+  <p class="readout"><span>up <b>2d 0h</b></span><span><b class="info" tabindex="0">21.5 GiB<span class="tip"><span>MemAvailable 14.7 GiB</span><span>ARC 7.8 GiB, min 1.0 GiB</span><span>RAM 62.5 GiB</span></span></b> free for VMs</span></p>
+  
+  <button class="ic hostbtn" popovertarget="tower-power" title="Restart or power off" aria-label="Tower: restart or power off"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0"/></svg></button>
+
+<div class="modal narrow vmpanel" id="tower-power" popover>
+  <div class="head"><h3><span class="led on"></span>Tower</h3><button class="link" popovertarget="tower-power" popovertargetaction="hide">Close</button></div>
+  <p class="readout"><span><b>toweros-20261007.2</b></span><span>up 2d 0h</span></p>
+  <p class="muted">Both run towerOS's own shutdown: each running VM gets an ACPI shutdown and up to 3 minutes, then is forced off.</p>
+  <div class="power">
+    <details class="danger"><summary>Restart</summary>
+      <form method="post" action="/tower/restart">
+        <p class="muted">Running now, and back after the boot: gateway. Encrypted disks come back locked.</p>
+        <label><span>Type <b>tower</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required></label>
+        <button class="red">Restart Tower</button></form>
+    </details>
+    <details class="danger"><summary>Power off</summary>
+      <form method="post" action="/tower/poweroff">
+        <p class="muted">Tower stays off until its power button is pressed: nothing here can switch it on. Running now, and off with it: gateway.</p>
+        <label><span>Type <b>tower</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required></label>
+        <button class="red">Power off Tower</button></form>
+    </details>
+  </div>
+</div>
+</section>
+
+
+
+<h2>VMs <a class="aside" href="/vm/new">New VM</a></h2>
+<ul class="list rows vms">
+<li><span class="led on info" tabindex="0" role="img" aria-label="running"><span class="tip"><span>running</span></span></span><span class="name">gateway<span class="rowic info" tabindex="0" role="img" aria-label="Starts with Tower (autostart)"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><span class="tip"><span>Starts with Tower (autostart)</span></span></span></span><span class="mem">20.0 GiB</span><span class="cpu">30 vCPU</span><button class="ic more" popovertarget="vm-gateway" title="gateway" aria-label="gateway: start, stop and more"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></svg></button>
+
+<div class="modal narrow vmpanel" id="vm-gateway" popover>
+  <div class="head"><h3><span class="led on"></span>gateway</h3><button class="link" popovertarget="vm-gateway" popovertargetaction="hide">Close</button></div>
+  <p class="readout"><span><b>running</b></span><span>20.0 GiB</span><span>30 vCPU</span></p>
+  <div class="power">
+    <form method="post" action="/vm/gateway/shutdown"><button>Shut down</button></form>
+    <details class="danger"><summary>Force off</summary>
+      <form method="post" action="/vm/gateway/forceoff">
+        <p class="muted">Cuts its power at once, as pulling the plug would.</p>
+        <label><span>Type <b>gateway</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required></label>
+        <button class="red">Force off</button></form>
+    </details>
+  </div>
+  <dl class="facts"><dt>Disk</dt><dd>/<wbr>mnt/<wbr>nvme/<wbr>vms/<wbr>gateway/<wbr>vdisk1.img <small>hdc</small></dd>
+    <dt>CPU pins</dt><dd>0→0 1→1 </dd>
+    <dt>Autostart</dt><dd>on, starts with Tower</dd><dt>Protected</dt><dd>never deleted or redefined from here</dd>
+  </dl>
+  <ul class="menu">
+    <li><span class="item off" aria-disabled="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="1.5"/><path d="M15.5 8.5V5.5A1.5 1.5 0 0 0 14 4H5.5A1.5 1.5 0 0 0 4 5.5V14a1.5 1.5 0 0 0 1.5 1.5h3"/></svg><span class="words">Copy</span><span class="hint">shut it off first</span></span></li>
+    <li><a class="item" href="/vm/gateway/xml"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg><span class="words">View XML</span><span class="hint">protected</span></a></li>
+    <li><form method="post" action="/vm/gateway/autostart"><input type="hidden" name="on" value="0"><button class="item"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><span class="words">Turn autostart off</span></button></form></li>
+    <li><a class="item" href="/logs?src=qemu&amp;vm=gateway"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3.5h8.5L19 8v12.5H6z"/><path d="M14.5 3.5V8H19M9 12h7M9 15.5h7"/></svg><span class="words">QEMU log</span><span class="hint">in Logs</span></a></li>
+  </ul>
+</div></li>
+<li><span class="led off info" tabindex="0" role="img" aria-label="shut off"><span class="tip"><span>shut off</span></span></span><span class="name">puck.v2<span class="rowic info" tabindex="0" role="img" aria-label="Passthrough: 0000:01:00.0, 0000:01:00.1, 0000:00:14.0"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="6" width="18" height="11" rx="1.5"/><path d="M7 17v3M11 17v3M15 17v3M7 10h6v3H7z"/></svg><span class="tip"><span>Passthrough</span><span>0000:01:00.0</span><span>0000:01:00.1</span><span>0000:00:14.0</span></span></span></span><span class="mem">30.0 GiB</span><span class="cpu">14 vCPU</span><button class="ic more" popovertarget="vm-puck.v2" title="puck.v2" aria-label="puck.v2: start, stop and more"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></svg></button>
+
+<div class="modal narrow vmpanel" id="vm-puck.v2" popover>
+  <div class="head"><h3><span class="led off"></span>puck.v2</h3><button class="link" popovertarget="vm-puck.v2" popovertargetaction="hide">Close</button></div>
+  <p class="readout"><span><b>shut off</b></span><span>30.0 GiB</span><span>14 vCPU</span></p>
+  <div class="power"><form method="post" action="/vm/puck.v2/start"><button class="primary">Start</button></form></div>
+  <dl class="facts"><dt>Disk</dt><dd>/<wbr>mnt/<wbr>nvme/<wbr>vms/<wbr>puck.v2/<wbr>vdisk1.img <small>hdc</small></dd><dt>CD-ROM</dt><dd>empty <small>hda</small></dd><dt>Passthrough</dt><dd>0000:01:00.0<br>0000:01:00.1<br>0000:00:14.0</dd>
+    <dt>CPU pins</dt><dd>0→0 1→1 </dd>
+    <dt>Autostart</dt><dd>off</dd>
+  </dl>
+  <ul class="menu">
+    <li><a class="item" href="/vm/puck.v2/copy"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="1.5"/><path d="M15.5 8.5V5.5A1.5 1.5 0 0 0 14 4H5.5A1.5 1.5 0 0 0 4 5.5V14a1.5 1.5 0 0 0 1.5 1.5h3"/></svg><span class="words">Copy</span></a></li>
+    <li><a class="item" href="/vm/puck.v2/xml"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg><span class="words">Edit XML</span></a></li>
+    <li><form method="post" action="/vm/puck.v2/autostart"><input type="hidden" name="on" value="1"><button class="item"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><span class="words">Turn autostart on</span></button></form></li>
+    <li><a class="item" href="/logs?src=qemu&amp;vm=puck.v2"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3.5h8.5L19 8v12.5H6z"/><path d="M14.5 3.5V8H19M9 12h7M9 15.5h7"/></svg><span class="words">QEMU log</span><span class="hint">in Logs</span></a></li>
+  </ul>
+  <details class="danger delete"><summary><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M9.5 7V4h5v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg><span>Delete puck.v2</span></summary>
+    <form method="post" action="/vm/puck.v2/delete">
+      <p class="muted">Removes the definition, its NVRAM and TPM state, and everything under nvme/vms/puck.v2: the disk and all of its snapshots, protected ones included. A copy made from this VM is kept and takes over the shared history; the older snapshots that land on it are destroyed too (it keeps the one it was made from). The definition is saved on towerui's host first.</p>
+      <label><span>Type <b>puck.v2</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required></label>
+      <button class="red">Delete puck.v2</button></form>
+  </details>
+</div></li>
+<li><span class="led off info" tabindex="0" role="img" aria-label="shut off"><span class="tip"><span>shut off</span></span></span><span class="name">Desktop 11<span class="rowic info" tabindex="0" role="img" aria-label="Passthrough: 0000:01:00.0, 0000:01:00.1, 0000:00:14.0"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="6" width="18" height="11" rx="1.5"/><path d="M7 17v3M11 17v3M15 17v3M7 10h6v3H7z"/></svg><span class="tip"><span>Passthrough</span><span>0000:01:00.0</span><span>0000:01:00.1</span><span>0000:00:14.0</span></span></span></span><span class="mem">16.0 GiB</span><span class="cpu">8 vCPU</span><button class="ic more" popovertarget="vm-Desktop%2011" title="Desktop 11" aria-label="Desktop 11: start, stop and more"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></svg></button>
+
+<div class="modal narrow vmpanel" id="vm-Desktop%2011" popover>
+  <div class="head"><h3><span class="led off"></span>Desktop 11</h3><button class="link" popovertarget="vm-Desktop%2011" popovertargetaction="hide">Close</button></div>
+  <p class="readout"><span><b>shut off</b></span><span>16.0 GiB</span><span>8 vCPU</span></p>
+  <div class="power"><form method="post" action="/vm/Desktop%2011/start"><button class="primary">Start</button></form></div>
+  <dl class="facts"><dt>Disk</dt><dd>/<wbr>mnt/<wbr>nvme/<wbr>vms/<wbr>Desktop 11/<wbr>vdisk1.img <small>hdc</small></dd><dt>Passthrough</dt><dd>0000:01:00.0<br>0000:01:00.1<br>0000:00:14.0</dd>
+    <dt>CPU pins</dt><dd>none</dd>
+    <dt>Autostart</dt><dd>off</dd>
+  </dl>
+  <ul class="menu">
+    <li><a class="item" href="/vm/Desktop%2011/copy"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="1.5"/><path d="M15.5 8.5V5.5A1.5 1.5 0 0 0 14 4H5.5A1.5 1.5 0 0 0 4 5.5V14a1.5 1.5 0 0 0 1.5 1.5h3"/></svg><span class="words">Copy</span></a></li>
+    <li><a class="item" href="/vm/Desktop%2011/xml"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg><span class="words">Edit XML</span></a></li>
+    <li><form method="post" action="/vm/Desktop%2011/autostart"><input type="hidden" name="on" value="1"><button class="item"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><span class="words">Turn autostart on</span></button></form></li>
+    <li><a class="item" href="/logs?src=qemu&amp;vm=Desktop%2011"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3.5h8.5L19 8v12.5H6z"/><path d="M14.5 3.5V8H19M9 12h7M9 15.5h7"/></svg><span class="words">QEMU log</span><span class="hint">in Logs</span></a></li>
+  </ul>
+  <details class="danger delete"><summary><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M9.5 7V4h5v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg><span>Delete Desktop 11</span></summary>
+    <form method="post" action="/vm/Desktop%2011/delete">
+      <p class="muted">Removes the definition, its NVRAM and TPM state, and everything under nvme/vms/Desktop 11: the disk and all of its snapshots, protected ones included. A copy made from this VM is kept and takes over the shared history; the older snapshots that land on it are destroyed too (it keeps the one it was made from). The definition is saved on towerui's host first.</p>
+      <label><span>Type <b>Desktop 11</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required></label>
+      <button class="red">Delete Desktop 11</button></form>
+  </details>
+</div></li>
+<li><span class="led off info" tabindex="0" role="img" aria-label="shut off"><span class="tip"><span>shut off</span></span></span><span class="name">puck<button class="rowic info" popovertarget="vm-puck" aria-label="Locked: unlock nvme/vms/puck/disk0 to start it"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span class="tip"><span>Locked: unlock nvme/vms/puck/disk0 to start it</span><span>Click to unlock it</span></span></button></span><span class="mem">4.0 GiB</span><span class="cpu">4 vCPU</span><button class="ic more" popovertarget="vm-puck" title="puck" aria-label="puck: start, stop and more"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></svg></button>
+
+<div class="modal narrow vmpanel" id="vm-puck" popover>
+  <div class="head"><h3><span class="led off"></span>puck</h3><button class="link" popovertarget="vm-puck" popovertargetaction="hide">Close</button></div>
+  <p class="readout"><span><b>shut off</b></span><span>4.0 GiB</span><span>4 vCPU</span></p>
+  
+  <form method="post" action="/dataset/unlock" class="power unlock"><input type="hidden" name="dataset" value="nvme/vms/puck/disk0"><input type="hidden" name="back" value="/">
+    <p class="lockline"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>Its disk <b>nvme/vms/puck/disk0</b> is locked: unlock it to start puck. It locks again on its own once puck has stopped.</span></p>
+    <input type="password" name="passphrase" placeholder="Passphrase" aria-label="Passphrase for nvme/vms/puck/disk0" autocomplete="off" required>
+    <button class="primary">Unlock</button>
+  </form>
+  <dl class="facts"><dt>Disk</dt><dd>/<wbr>dev/<wbr>zvol/<wbr>nvme/<wbr>vms/<wbr>puck/<wbr>disk0 <small>vda</small></dd>
+    <dt>CPU pins</dt><dd>none</dd>
+    <dt>Autostart</dt><dd>off</dd>
+  </dl>
+  <ul class="menu">
+    <li><a class="item" href="/vm/puck/copy"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="1.5"/><path d="M15.5 8.5V5.5A1.5 1.5 0 0 0 14 4H5.5A1.5 1.5 0 0 0 4 5.5V14a1.5 1.5 0 0 0 1.5 1.5h3"/></svg><span class="words">Copy</span></a></li>
+    <li><a class="item" href="/vm/puck/xml"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg><span class="words">Edit XML</span></a></li>
+    <li><form method="post" action="/vm/puck/autostart"><input type="hidden" name="on" value="1"><button class="item"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><span class="words">Turn autostart on</span></button></form></li>
+    <li><a class="item" href="/logs?src=qemu&amp;vm=puck"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3.5h8.5L19 8v12.5H6z"/><path d="M14.5 3.5V8H19M9 12h7M9 15.5h7"/></svg><span class="words">QEMU log</span><span class="hint">in Logs</span></a></li>
+  </ul>
+  <details class="danger delete"><summary><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M9.5 7V4h5v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg><span>Delete puck</span></summary>
+    <form method="post" action="/vm/puck/delete">
+      <p class="muted">Removes the definition, its NVRAM and TPM state, and everything under nvme/vms/puck: the disk and all of its snapshots, protected ones included. A copy made from this VM is kept and takes over the shared history; the older snapshots that land on it are destroyed too (it keeps the one it was made from). The definition is saved on towerui's host first.</p>
+      <label><span>Type <b>puck</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required></label>
+      <button class="red">Delete puck</button></form>
+  </details>
+</div></li>
+</ul>
+<h2>Pools</h2>
+<div class="poolrows">
+<section class="pool" id="pool-hdd"><span class="led on info" tabindex="0" role="img" aria-label="ONLINE"><span class="tip"><span>ONLINE</span><span>No known data errors</span></span></span><span class="name">hdd</span><span class="gauge"><i class="p31"></i></span><span class="pct">31%</span><span class="size">6.9 TiB of 21.8 TiB</span><button class="scan ok" popovertarget="scrub-hdd" title="Scrub hdd" aria-label="Scrub hdd: Last scrub 2026-10-06 09:36, took 7h 32m, 0 errors"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg></button>
+<div class="modal narrow" id="scrub-hdd" popover>
+  <div class="head"><h3>Scrub hdd</h3><button class="link" popovertarget="scrub-hdd" popovertargetaction="hide">Close</button></div>
+  <p class="scanlines"><span>Last scrub 2026-10-06 09:36</span><span>took 7h 32m</span><span>0 errors</span></p>
+  <div class="actions"><form method="post" action="/pool/hdd/scrub/start"><button>Start scrub</button></form></div>
+</div></section>
+<section class="pool" id="pool-nvme"><span class="led on info" tabindex="0" role="img" aria-label="ONLINE"><span class="tip"><span>ONLINE</span><span>No known data errors</span></span></span><span class="name">nvme</span><span class="gauge"><i class="p32"></i></span><span class="pct">32%</span><span class="size">1.8 TiB of 5.5 TiB</span><button class="scan idle" popovertarget="scrub-nvme" title="Scrub nvme" aria-label="Scrub nvme: Scrub running since 2026-10-10 10:00, 33% done, 00:40:46 to go"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
+<div class="modal narrow" id="scrub-nvme" popover>
+  <div class="head"><h3>Scrub nvme</h3><button class="link" popovertarget="scrub-nvme" popovertargetaction="hide">Close</button></div>
+  <p class="scanlines"><span>Scrub running since 2026-10-10 10:00</span><span>33% done</span><span>00:40:46 to go</span></p>
+  <div class="actions"><form method="post" action="/pool/nvme/scrub/pause"><button>Pause scrub</button></form><form method="post" action="/pool/nvme/scrub/cancel"><button>Cancel scrub</button></form></div>
+</div></section></div>
+
+
+
+</main>
+<footer>
+  <span>password</span><form method="post" action="/logout" class="inline"><button class="link">Sign out</button></form><a href="/job">Last job</a><span>towerui v9.9.9-test</span>
+</footer>
+</body>
+</html>

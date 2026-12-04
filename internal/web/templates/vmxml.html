@@ -1,0 +1,15 @@
+{{define "content"}}{{with .Data}}
+<section class="card">
+  <h2>Definition of {{.Name}}</h2>
+  {{if .Error}}<p class="banner err">{{.Error}}</p>{{end}}
+  <form method="post" action="/vm/{{pathEsc .Name}}/xml" class="form xml">
+    <textarea name="xml" spellcheck="false"{{if .ReadOnly}} readonly{{end}}>{{.XML}}</textarea>
+    {{if not .ReadOnly}}
+    <p class="muted">Save redefines the VM with this text (libvirt validates it; towerui then reads it back). The current definition is kept as /mnt/nvme/vms/{{.Name}}/towerui-&lt;stamp&gt;.xml first. The name must stay; a disk cannot be pointed at the replica; VNC stays on 127.0.0.1.</p>
+    <div class="actions"><button class="primary">Save</button><a class="btn" href="/">Back</a></div>
+    {{else}}
+    <div class="actions"><a class="btn" href="/">Back</a></div>
+    {{end}}
+  </form>
+</section>
+{{end}}{{end}}

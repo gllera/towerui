@@ -1,0 +1,21 @@
+# release.yml runs govulncheck only when a tag is pushed, and the tag is pushed after deploy.sh has
+# shipped the build. This runs it on main every week, so a vulnerability published between two
+# releases, in a module or in the Go release go.mod names, fails here and GitHub reports the run.
+name: vuln
+on:
+  schedule:
+    - cron: "23 5 * * 1" # Mondays, 05:23 UTC
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  govulncheck:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # the version release.yml pins: the two move together
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...

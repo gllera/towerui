@@ -1,0 +1,197 @@
+package web
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"log"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+const (
+	cookieName = "towerui_session"
+	sessionTTL = 30 * 24 * time.Hour
+)
+
+type ctxKey struct{}
+
+func userFrom(ctx context.Context) (string, bool) {
+	u, ok := ctx.Value(ctxKey{}).(string)
+	return u, ok
+}
+
+// identify accepts a valid Cloudflare Access token, else a valid password session.
+func (s *Server) identify(r *http.Request) (string, bool) {
+	if s.opt.Access != nil {
+		if tok := r.Header.Get("Cf-Access-Jwt-Assertion"); tok != "" {
+			email, err := s.opt.Access.Verify(r.Context(), tok)
+			if err == nil {
+				return email, true
+			}
+			log.Printf("access token rejected: %v", err)
+		}
+	}
+	if s.opt.PasswordHash != nil {
+		if c, err := r.Cookie(cookieName); err == nil && s.checkSession(c.Value) {
+			return "password", true
+		}
+	}
+	return "", false
+}
+
+func (s *Server) requireAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, ok := s.identify(r)
+		if !ok {
+			if r.Method == http.MethodGet {
+				http.Redirect(w, r, "/login", http.StatusSeeOther)
+			} else {
+				http.Error(w, "not signed in", http.StatusUnauthorized)
+			}
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, user)))
+	})
+}
+
+func (s *Server) mac(msg string) []byte {
+	m := hmac.New(sha256.New, s.opt.Secret)
+	m.Write([]byte(msg))
+	return m.Sum(nil)
+}
+
+var enc = base64.RawURLEncoding
+
+func (s *Server) newSession() string {
+	payload := "password|" + strconv.FormatInt(s.opt.Now().Add(sessionTTL).Unix(), 10)
+	return enc.EncodeToString([]byte(payload)) + "." + enc.EncodeToString(s.mac("session|"+payload))
+}
+
+func (s *Server) checkSession(v string) bool {
+	p64, sig64, ok := strings.Cut(v, ".")
+	if !ok {
+		return false
+	}
+	payload, err1 := enc.DecodeString(p64)
+	sig, err2 := enc.DecodeString(sig64)
+	if err1 != nil || err2 != nil || !hmac.Equal(sig, s.mac("session|"+string(payload))) {
+		return false
+	}
+	kind, exp, ok := strings.Cut(string(payload), "|")
+	t, err := strconv.ParseInt(exp, 10, 64)
+	return ok && kind == "password" && err == nil && s.opt.Now().Unix() < t
+}
+
+type loginData struct{ Password bool }
+
+func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.identify(r); ok {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	s.render(w, r, "login", http.StatusOK, page{Title: "Sign in", Data: loginData{Password: s.opt.PasswordHash != nil}})
+}
+
+func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
+	if s.opt.PasswordHash == nil {
+		http.NotFound(w, r)
+		return
+	}
+	ip, now := clientIP(r), s.opt.Now()
+	data := loginData{Password: true}
+	if !s.limiter.take(ip, now) {
+		s.render(w, r, "login", http.StatusTooManyRequests, page{Title: "Sign in", Err: "Too many failed attempts; try again later.", Data: data})
+		return
+	}
+	if bcrypt.CompareHashAndPassword(s.opt.PasswordHash, []byte(r.PostFormValue("password"))) != nil {
+		log.Printf("login failed from %s", ip)
+		s.render(w, r, "login", http.StatusUnauthorized, page{Title: "Sign in", Err: "Wrong password.", Data: data})
+		return
+	}
+	s.limiter.release(ip)
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: s.newSession(), Path: "/", HttpOnly: true,
+		SameSite: http.SameSiteStrictMode, Secure: isHTTPS(r), MaxAge: int(sessionTTL.Seconds())})
+	log.Printf("login from %s", ip)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
+}
+
+// clientIP trusts Cf-Connecting-Ip only from loopback (cloudflared on this host).
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		if cf := r.Header.Get("Cf-Connecting-Ip"); cf != "" {
+			return cf
+		}
+	}
+	return host
+}
+
+func isHTTPS(r *http.Request) bool {
+	return r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
+}
+
+type limiter struct {
+	mu     sync.Mutex
+	max    int
+	window time.Duration
+	fails  map[string][]time.Time
+}
+
+func newLimiter(max int, window time.Duration) *limiter {
+	return &limiter{max: max, window: window, fails: map[string][]time.Time{}}
+}
+
+func (l *limiter) prune(ip string, now time.Time) []time.Time {
+	var keep []time.Time
+	for _, t := range l.fails[ip] {
+		if now.Sub(t) < l.window {
+			keep = append(keep, t)
+		}
+	}
+	if len(keep) == 0 {
+		delete(l.fails, ip)
+	} else {
+		l.fails[ip] = keep
+	}
+	return keep
+}
+
+// take reserves one attempt for ip in a single critical section: it refuses when
+// max attempts are already recorded in the window, else records now.
+func (l *limiter) take(ip string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	keep := l.prune(ip, now)
+	if len(keep) >= l.max {
+		return false
+	}
+	l.fails[ip] = append(keep, now)
+	return true
+}
+
+// release drops the most recent reservation (a successful login is not a failure).
+func (l *limiter) release(ip string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if f := l.fails[ip]; len(f) > 1 {
+		l.fails[ip] = f[:len(f)-1]
+	} else {
+		delete(l.fails, ip)
+	}
+}

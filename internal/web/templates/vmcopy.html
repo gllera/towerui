@@ -1,0 +1,23 @@
+{{define "content"}}{{with .Data}}
+<section class="card">
+  <h2>Copy {{.Src}}</h2>
+  {{if .Error}}<p class="banner err">{{.Error}}</p>{{end}}
+  {{if .Preview}}
+  <p class="muted">The copy gets the same hardware and the disk's contents as they are now (an instant ZFS clone), its own name, UUID, MAC and NVRAM, and {{.Src}}'s TPM state. {{if .Trio}}<b>It carries the 4070 trio too: only one of the VMs holding it can run at a time.</b> {{end}}Edit the definition if you need to; the name, the disk and the NVRAM file must stay as they are. The copy is defined, not started.</p>
+  <form method="post" action="/vm/{{pathEsc .Src}}/copy" class="form xml">
+    <input type="hidden" name="name" value="{{.Name}}">
+    <input type="hidden" name="iso" value="{{.ISO}}">
+    <input type="hidden" name="uuid" value="{{.UUID}}">
+    <textarea name="xml" spellcheck="false">{{.XML}}</textarea>
+    <div class="actions"><button class="primary">Create the copy</button><a class="btn" href="/vm/{{pathEsc .Src}}/copy">Back</a></div>
+  </form>
+  {{else}}
+  <form method="post" action="/vm/{{pathEsc .Src}}/copy/preview" class="form">
+    <label><span>Name of the copy</span><input name="name" value="{{.Name}}" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" required></label>
+    <label><span>Boot ISO</span><select name="iso"><option value="">none (keep {{.Src}}'s CD-ROM as it is)</option>{{range .ISOs}}<option value="{{.}}"{{if eq . $.Data.ISO}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+    <div class="actions"><button class="primary">Preview definition</button></div>
+  </form>
+  <p class="muted">{{.Src}} must be shut off (and unlocked, if its disk is encrypted). The copy's disk is a clone of a new ui-* snapshot of {{.Src}}'s disk: instant, no extra space until it diverges, and that snapshot stays until the copy is gone. An encrypted disk's copy shares its passphrase.{{if .Trio}} {{.Src}} carries the 4070 trio, so the copy will too.{{end}}</p>
+  {{end}}
+</section>
+{{end}}{{end}}

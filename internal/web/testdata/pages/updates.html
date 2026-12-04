@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171d24" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+
+<title>Updates · Tower</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/VERSION/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/VERSION/icon-180.png">
+<link rel="stylesheet" href="/static/VERSION/style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/">Tower</a>
+  <nav class="tabs">
+    <a href="/">Overview</a>
+    <a href="/storage">Storage</a>
+    <a href="/shares">Shares</a>
+    <a href="/logs">Logs</a>
+    <a href="/updates" aria-current="page">Updates</a>
+  </nav>
+  <a class="refresh" href="/updates">Refresh</a>
+</header>
+<main>
+
+
+
+
+<h2>Staged towerOS versions</h2>
+
+<section class="card dense update">
+  <h3><span class="tick none"></span>toweros-20261015.1</h3>
+  <div class="dshead">
+  <p class="readout"><span>no smoke file: cannot be installed</span></p>
+  
+  </div>
+</section>
+
+<section class="card dense update">
+  <h3><span class="tick" role="img" aria-label="smoke test passed"></span>toweros-20261012.1</h3>
+  <div class="dshead">
+  
+  
+  <div class="actions small"><details class="danger"><summary>Install</summary>
+    <form method="post" action="/updates/install">
+      <input type="hidden" name="id" value="toweros-20261012.1">
+      <p>Writes the boot stick. Nothing reboots: once it is done, restart Tower from the power button on the Overview.</p>
+      <label><span>Type <b>toweros-20261012.1</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required></label>
+      <button class="red">Install</button></form>
+  </details></div>
+  
+  </div>
+</section>
+
+<section class="card dense update">
+  <h3><span class="tick" role="img" aria-label="smoke test passed"></span>toweros-20261007.2</h3>
+  <div class="dshead">
+  <p class="readout"><span>booted</span></p>
+  
+  </div>
+</section>
+
+
+</main>
+<footer>
+  <span>password</span><form method="post" action="/logout" class="inline"><button class="link">Sign out</button></form><a href="/job">Last job</a><span>towerui v9.9.9-test</span>
+</footer>
+</body>
+</html>

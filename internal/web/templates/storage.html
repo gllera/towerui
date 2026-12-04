@@ -1,0 +1,23 @@
+{{define "content"}}{{if .State}}
+<h2>Pools</h2>
+<div class="poolrows">{{range .State.Pools}}{{template "poolrow" .}}{{end}}</div>
+<h2>Datasets <button class="link aside" popovertarget="ds-new">New dataset</button></h2>
+<div class="modal narrow" id="ds-new" popover>
+  {{template "panelhead" (dict "ID" "ds-new" "Title" "New dataset")}}
+  <form method="post" action="/dataset/create" class="form">
+    <label><span>Under</span><select name="parent">{{range .Data.Parents}}<option>{{.}}</option>{{end}}</select></label>
+    <label><span>Name</span><input name="name" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" required autofocus></label>
+    <label><span>Passphrase (optional)</span><input type="password" name="passphrase" autocomplete="new-password" minlength="8"></label>
+    <label><span>Passphrase again</span><input type="password" name="passphrase2" autocomplete="new-password"></label>
+    <p class="muted">A passphrase makes it an encrypted dataset with its own key; nothing stores the passphrase. Empty makes a plain one that inherits its parent's settings.</p>
+    <div class="actions"><button class="primary">Create</button></div>
+  </form>
+</div>
+{{range .Data.Main}}{{template "dataset" .}}{{end}}
+{{with .Data.Other}}<details class="card"><summary>Other datasets ({{len .}})</summary>
+{{range .}}{{template "dataset" .}}{{end}}
+</details>{{end}}
+{{with .Data.Backups}}<details class="card"><summary>Backups (read-only)</summary>
+{{range .}}{{template "dataset" .}}{{end}}
+</details>{{end}}
+{{end}}{{end}}

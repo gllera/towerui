@@ -1,0 +1,270 @@
+package policy
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/gllera/towerui/internal/tower"
+)
+
+// IsProtectedVM: a VM the config says is never deleted or redefined from the UI (gateway by default).
+func IsProtectedVM(name string, protected []string) bool { return slices.Contains(protected, name) }
+
+func refuseProtected(name string) error {
+	return refuse("%s is protected in towerui's config ([vms] protected); it cannot be changed or deleted here", name)
+}
+
+// CanCreate: a free name for a new VM. The datasets must have been read, or an existing
+// nvme/vms/<name> would be missed and the create script's own refusal is all that stands.
+//
+// README: [VM-4] A new VM is towerui's own generic recipe, defined, never started. This checks its
+// name is free; the recipe is tower.BlankXML's, and the previewed XML passes tower.CheckDomainXML.
+func CanCreate(st *tower.State, name string) error {
+	if err := tower.ValidNewVM(name); err != nil {
+		return refuse("%v", err)
+	}
+	if err := partial(st, false, "vms", "datasets"); err != nil {
+		return err
+	}
+	if st.VM(name) != nil {
+		return refuse("a VM named %q exists", name)
+	}
+	ds := tower.VMDataset(name)
+	for _, d := range st.Datasets {
+		if tower.Within(d.Name, ds) {
+			return refuse("dataset %s exists", d.Name)
+		}
+	}
+	return nil
+}
+
+// SourceDisk is a VM's one disk and the dataset holding it: the zvol nvme/vms/<vm>/disk0 (file
+// false) or the filesystem nvme/vms/<vm> for an image under /mnt/nvme/vms/<vm>/ (file true).
+func SourceDisk(st *tower.State, src string) (source, ds string, file bool, err error) {
+	vm, err := vmOrRefuse(st, src)
+	if err != nil {
+		return "", "", false, err
+	}
+	disks := vm.DiskSources()
+	if len(disks) != 1 {
+		return "", "", false, refuse("%s has %d disks; a copy needs exactly one", src, len(disks))
+	}
+	source = disks[0]
+	ds = st.DiskDataset(source)
+	switch {
+	case ds == "":
+		return "", "", false, refuse("%s's disk %s is not on a known dataset", src, source)
+	case UnderBackups(ds):
+		return "", "", false, refuseReplica(ds)
+	case ds == tower.VMZvol(src) && strings.HasPrefix(source, "/dev/zvol/"):
+		return source, ds, false, nil
+	case ds == tower.VMDataset(src) && strings.HasPrefix(source, tower.VMDir(src)+"/") && !strings.Contains(strings.TrimPrefix(source, tower.VMDir(src)+"/"), "/"):
+		return source, ds, true, nil
+	}
+	return "", "", false, refuse("%s's disk %s is not nvme/vms/%s/disk0 or an image directly in /mnt/nvme/vms/%s", src, source, src, src)
+}
+
+// CanCopy: the new name is free, the source is shut off and fully read, has one disk under its own
+// dataset, and if that disk is encrypted its key is loaded (a clone needs the origin's key).
+//
+// README: [VM-5] A copy is of a shut-off VM, a zfs clone of a new ui-* snapshot of its disk; an
+// encrypted disk must be unlocked to copy.
+func CanCopy(st *tower.State, src, name string) error {
+	if err := CanCreate(st, name); err != nil {
+		return err
+	}
+	vm, err := vmOrRefuse(st, src)
+	if err != nil {
+		return err
+	}
+	if err := partial(st, false, tower.VMKey(src)); err != nil {
+		return err
+	}
+	if vm.Active() {
+		return refuse("%s is %s; shut it off before copying", src, vm.State)
+	}
+	_, ds, _, err := SourceDisk(st, src)
+	if err != nil {
+		return err
+	}
+	if d := st.Dataset(ds); d != nil && d.Locked() {
+		return refuse("%s's disk is locked; unlock %s first", src, d.EncryptionRoot)
+	}
+	return nil
+}
+
+// CanEdit is CanDefine's state-only part: the VM exists, is shut off, is not protected, and was
+// read cleanly. The editor page uses it to decide whether to offer Save at all.
+//
+// README: [VM-6, VM-8] The XML editor redefines only a shut-off VM; [vms] protected names VMs that
+// are never redefined from the UI.
+func CanEdit(st *tower.State, name string, protected []string) error {
+	cur, err := vmOrRefuse(st, name)
+	if err != nil {
+		return err
+	}
+	if IsProtectedVM(name, protected) {
+		return refuseProtected(name)
+	}
+	if err := partial(st, false, tower.VMKey(name), "datasets"); err != nil {
+		return err
+	}
+	if cur.Active() {
+		return refuse("%s is %s; shut it off before editing its definition", name, cur.State)
+	}
+	return nil
+}
+
+// CanDefine: redefine a shut-off, unprotected VM from an XML that names it, keeps its UUID and its
+// own NVRAM file, and has every disk on a known dataset, none on the replica (a disk on no known
+// dataset, such as /dev/zd32 or a /dev/disk/by-id alias, could be the replica under another
+// name), and every other path it opens placed (CanHostPaths). vm is the parsed (and
+// invariant-checked) new definition; the editor checks libvirt's reading of it again once defined.
+//
+// README: [VM-6, VM-6.4, VM-6.5] The XML editor: the name must stay, every disk is on a dataset
+// towerui knows, none on the replica, and the CD-ROM rule (CanHostPaths). (The allowlist, console,
+// disk-shape, read-alike and QEMU-namespace rules are tower.CheckDomainXML's; that the UUID stays
+// and the NVRAM file is the VM's own is this function's own, which the README does not spell out;
+// the check of libvirt's reading is the handler's.)
+func CanDefine(st *tower.State, name string, protected []string, vm tower.VM) error {
+	if err := CanEdit(st, name, protected); err != nil {
+		return err
+	}
+	cur := st.VM(name)
+	if vm.Name != name {
+		return refuse("the XML names %q, not %q", vm.Name, name)
+	}
+	// libvirt looks a definition up by UUID first: pinning it is what keeps an edit of this VM
+	// from redefining another. vm's UUID and name are the ones libvirt reads, since
+	// tower.CheckDomainXML refuses a second <name> or <uuid> and one in a namespace.
+	if cur.UUID == "" || vm.UUID != cur.UUID {
+		return refuse("the XML's <uuid> must stay %s", cur.UUID)
+	}
+	if want := tower.NVRAMPath(name); vm.NVRAM != want {
+		return refuse("the XML's <nvram> must be %s", want)
+	}
+	for _, src := range vm.DiskSources() {
+		switch ds := st.DiskDataset(src); {
+		case ds == "":
+			return refuse("the XML's disk %s is not on a known dataset", src)
+		case UnderBackups(ds):
+			return refuseReplica(ds)
+		}
+	}
+	return CanHostPaths(st, vm)
+}
+
+// CanHostPaths places what a definition towerui writes opens on Tower beyond its disks (vm, parsed
+// and checked by tower.CheckDomainXML): a CD-ROM's ISO is a file on a dataset towerui knows (the
+// replica's, read-only, included), never a /dev path; each filesystem's source is on a dataset
+// towerui knows, and
+// neither that dataset nor one mounted inside a folder it shares is in the replica, towerOS's own
+// state or the VMs' tree, since virtiofsd shares the folder as root (a share of / or of towerOS's
+// state would hand the VM Tower itself); the kernel, initrd and dtb are not on the replica, and one
+// under /mnt, /dev, /proc or /sys, or relative, is on a dataset towerui knows (tower.State.Place),
+// which one under /proc or /sys never is. It places no disk: CanDefine places those, and a new
+// VM's zvol does not exist yet. The editor runs it within CanDefine, New VM and Copy on their
+// previewed XML.
+//
+// README: [VM-6.5, VM-4, VM-5] a CD-ROM is an ISO file on a dataset towerui knows, never a /dev
+// path; New VM and Copy's XML passes the same checks. (The filesystem and boot-file placement is
+// this function's own: tower.CheckDomainXML accepts neither in a definition towerui writes, and the
+// dataset rules place those of a VM defined by hand.)
+func CanHostPaths(st *tower.State, vm tower.VM) error {
+	if err := partial(st, false, "datasets"); err != nil {
+		return err
+	}
+	for _, d := range vm.Disks {
+		switch {
+		case d.Device != "cdrom" || d.Source == "":
+		case tower.Within(d.Source, "/dev"):
+			return refuse("the XML's cdrom %s is a device: a CD-ROM is an ISO file on a dataset towerui knows", d.Source)
+		case st.DiskDataset(d.Source) == "":
+			return refuse("the XML's cdrom %s is not on a known dataset", d.Source)
+		}
+	}
+	for _, p := range vm.HostPaths() {
+		if p.Kind == "disk" {
+			continue
+		}
+		on, ok := st.Place(p)
+		if !ok {
+			return refuse("the XML's %s is not on a known dataset", p)
+		}
+		for i, ds := range on {
+			where := "is on " + ds
+			if i > 0 {
+				where = "reaches " + ds + ", mounted inside it"
+			}
+			switch {
+			case UnderBackups(ds):
+				return refuse("the XML's %s %s, which is under hdd/backups (the replica): read-only here", p, where)
+			case p.Kind != "filesystem":
+			case UnderSys(ds):
+				return refuse("the XML's %s %s, which is towerOS's own state: a VM shares no folder of it", p, where)
+			case UnderVMs(ds):
+				return refuse("the XML's %s %s, which is in the VMs' tree: a VM shares no folder of it", p, where)
+			}
+		}
+	}
+	return nil
+}
+
+// isDisk is true for a disk's path, as tower.VM.HostPaths lists it.
+func isDisk(p tower.HostPath) bool { return p.Kind == "disk" }
+
+// CanDelete: a shut-off, unprotected VM whose disks all live in its own nvme/vms/<name>, which no
+// other VM uses (a disk, a shared folder or a boot file there), nor may use: another VM with a
+// path towerui cannot place (a /dev/zd32 could be the very zvol) stops it. Everything under that
+// dataset goes, protected snapshots included.
+//
+// README: [VM-7, VM-8] Delete needs the VM shut off, every disk in its own tree (nvme/vms/<name>),
+// no other VM using that tree and none with a disk or path towerui cannot place, and removes the
+// definition, NVRAM, TPM state and everything under nvme/vms/<name>; [vms] protected names VMs that
+// are never deleted from the UI. (The typed name is the handler's, the re-check on Tower that the
+// VM is shut off is tower.ArgvDeleteTail's script; that its <nvram> and any <varstore> are its own
+// is this function's own, which the README does not spell out.)
+func CanDelete(st *tower.State, name string, protected []string) error {
+	vm, err := vmOrRefuse(st, name)
+	if err != nil {
+		return err
+	}
+	if IsProtectedVM(name, protected) {
+		return refuseProtected(name)
+	}
+	if err := partial(st, true, "vms", "datasets"); err != nil {
+		return err
+	}
+	if vm.Active() {
+		return refuse("%s is %s; shut it off before deleting it", name, vm.State)
+	}
+	// undefine --nvram removes the file <nvram> names: it must be this VM's own
+	if vm.NVRAM != "" && vm.NVRAM != tower.NVRAMPath(name) {
+		return refuse("%s's <nvram> is %s, not its own; fix it in the XML editor first", name, vm.NVRAM)
+	}
+	// and a <varstore>'s, which the XML editor does not accept
+	if vm.Varstore != "" && vm.Varstore != tower.NVRAMPath(name) {
+		return refuse("%s's <varstore> is %s, not its own (%s): undefine --nvram would delete it; change it by hand on Tower (virsh edit)",
+			name, vm.Varstore, tower.NVRAMPath(name))
+	}
+	home := tower.VMDataset(name)
+	for _, src := range vm.DiskSources() {
+		if !tower.Within(st.DiskDataset(src), home) {
+			return refuse("%s's disk %s is outside %s; remove it in the XML editor first", name, src, home)
+		}
+	}
+	for _, o := range st.DatasetOwners(home) {
+		if o == name {
+			continue
+		}
+		uses := st.Uses(st.VM(o), home)
+		if slices.ContainsFunc(uses, isDisk) {
+			return refuse("%s also has a disk under %s", o, home)
+		}
+		return refuse("%s's %s uses %s; remove it in the XML editor first", o, uses[0], home)
+	}
+	if o, p := unplaced(st, false, name); o != nil {
+		return refuseUnplaced(o, p, home)
+	}
+	return nil
+}

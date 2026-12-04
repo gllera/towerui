@@ -1,0 +1,93 @@
+{{define "content"}}{{if .State}}{{with .Data}}{{$d := .}}
+<h2>Shares{{if .Read}} <button class="link aside" popovertarget="share-new">New share</button>{{end}}</h2>
+{{with .Retry}}<section class="card retry">
+  <h3>{{if .New}}New share{{else}}Edit {{.Name}}{{end}}</h3>
+  <form method="post" action="/shares/{{if .New}}new{{else}}edit{{end}}" class="form">
+    {{- if .New}}
+    <label><span>Name</span><input name="name" value="{{.Name}}" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,79}" required></label>
+    <label><span>Folder</span><input name="path" value="{{.Folder}}" list="share-folders" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="/mnt/hdd/…" required><small>under /mnt/hdd or /mnt/nvme; created if it does not exist</small></label>
+    {{- else}}<input type="hidden" name="name" value="{{.Name}}">{{if .Folder}}
+    <p class="muted">{{.Folder}}, on {{.Holder}}</p>{{end}}{{end}}
+    {{template "sharefields" (dict "D" $d "F" .Form)}}
+    <div class="actions"><button class="primary">{{if .New}}Share{{else}}Save{{end}}</button><a class="btn" href="/shares">Cancel</a></div>
+  </form>
+</section>{{end}}
+<p class="readout servers">{{with .SMB}}<span><span class="led {{if .OK}}on{{else}}off{{end}}"></span><b>SMB</b> {{.Why}}</span>{{end}}{{with .NFS}}<span><span class="led {{if .OK}}on{{else}}off{{end}}"></span><b>NFS</b> {{.Why}}</span>{{end}}</p>
+{{if .Read}}<p class="muted">Shares on the same dataset are not walled off from each other: a share's access holds at its own entrance.</p>
+<div class="sharerows">{{range .Shares}}{{template "sharerow" (dict "D" $d "R" .)}}{{end}}</div>
+{{if not .Shares}}<p class="muted">Nothing is shared yet: New share shares a folder.</p>{{end}}
+<p class="readout samba"><span><b>Samba users</b></span>{{range .Samba}}<span>{{.Name}}: {{if .Password}}password set{{else}}none{{end}}{{if .Image}} (towerOS's){{end}}{{if .NoAccount}} (no account){{end}}</span>{{else}}<span>no login accounts on Tower</span>{{end}}{{if or .Settable .AnyRemovable}}<button class="link" popovertarget="smbpasswd">Samba passwords</button>{{end}}</p>
+{{if or .Settable .AnyRemovable}}<div class="modal narrow" id="smbpasswd" popover>
+  {{template "panelhead" (dict "ID" "smbpasswd" "Title" "Samba passwords")}}
+  {{if .Settable}}<form method="post" action="/shares/smbpasswd" class="form">
+    <label><span>Account</span><select name="user">{{range .Samba}}{{if not .NoAccount}}<option value="{{.Name}}">{{.Name}}{{if .Password}} (has one: replace it){{end}}</option>{{end}}{{end}}</select></label>
+    <label><span>Passphrase</span><input type="password" name="passphrase" autocomplete="new-password" minlength="8" required></label>
+    <label><span>Passphrase again</span><input type="password" name="passphrase2" autocomplete="new-password" required></label>
+    <p class="muted">Sets the account's password in Samba's passdb (smbpasswd), adding the account when it has none: a share's users and readers must be there. It goes to Tower on stdin; nothing keeps it.</p>
+    <div class="actions"><button class="primary">Save</button></div>
+  </form>{{end}}
+  {{range .Samba}}{{if .Removable}}<form method="post" action="/shares/smbpasswd/remove" class="row"><input type="hidden" name="user" value="{{.Name}}"><span>{{.Name}}{{if .NoAccount}} (no account){{end}}</span><button>Remove</button></form>{{end}}{{end}}
+  {{if .Kept}}<p class="muted">Kept: {{range $i, $u := .Kept}}{{if $i}}, {{end}}{{$u}}{{end}} (towerOS's own smb.conf or a share names them).</p>{{end}}
+</div>{{end}}
+<div class="modal narrow" id="share-new" popover>
+  {{template "panelhead" (dict "ID" "share-new" "Title" "New share")}}
+  <form method="post" action="/shares/new" class="form">
+    <label><span>Name</span><input name="name" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,79}" required autofocus></label>
+    <label><span>Folder</span><input name="path" list="share-folders" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="/mnt/hdd/…" required><small>under /mnt/hdd or /mnt/nvme; created if it does not exist</small></label>
+    {{with .Suggest}}<datalist id="share-folders">{{range .}}<option value="{{.}}">{{end}}</datalist>{{end}}
+    {{template "sharefields" (dict "D" $d "F" .NewForm)}}
+    <p class="muted">Shares on the same dataset are not walled off from each other: a share's access holds at its own entrance.</p>
+    <div class="actions"><button class="primary">Share</button></div>
+  </form>
+</div>{{end}}
+{{end}}
+{{end}}{{end}}
+
+{{/* sharerow: one share, like a pool's row: its light (served, or why not, in a tip), its name
+     with towerOS's mark or its flag, its folder, an icon per protocol with what a client types and
+     who may do what in a tip, then, for towerui's own, the button of its panel: Edit, with Unshare
+     in it (a share whose folder is missing too: saving makes it again), or Unshare alone for any
+     other flag. */}}
+{{define "sharerow"}}{{$r := .R}}{{$d := .D}}<section class="sharerow"><span class="led {{$r.Led}} info" tabindex="0" role="img" aria-label="{{$r.State}}"><span class="tip"><span>{{$r.State}}</span></span></span><span class="name">{{$r.Name}}{{if $r.Image}} <span class="tag">towerOS's</span>{{end}}{{with $r.Flag}} <span class="tag bad">{{.}}</span>{{end}}</span><span class="folder">{{or $r.Folder $r.Raw}}</span><span class="protos">{{range $r.Protos}}<span class="ic proto {{.Icon}}{{if .Off}} off{{end}} info" tabindex="0" role="img" aria-label="{{.Proto}} {{.Conn}}: {{.Access}}">{{icon .Icon}}<span class="tip"><span><b>{{.Proto}}</b> {{.Conn}}</span><span>{{.Access}}</span>{{with .Off}}<span>{{.}}</span>{{end}}</span></span>{{end}}</span>
+{{- with $r.ID}}{{$verb := cond $r.Editable "Edit" "Unshare"}}<button class="link ic act" popovertarget="edit-{{.}}" title="{{$verb}} {{$r.Name}}" aria-label="{{$verb}} {{$r.Name}}">{{icon (cond $r.Editable "edit" "unshare")}}</button>
+<div class="modal narrow" id="edit-{{.}}" popover>
+  {{template "panelhead" (dict "ID" (print "edit-" .) "Title" (print $verb " " $r.Name))}}
+  {{with $r.Folder}}<p class="muted">{{.}}, on {{$r.Holder}}</p>{{end}}
+  {{if $r.Editable}}{{if $r.Flag}}<p class="banner err">Not served: {{$r.Flag}}. Save makes the folder again, as the owner; Unshare takes the share away.</p>{{end}}
+  <form method="post" action="/shares/edit" class="form"><input type="hidden" name="name" value="{{$r.Name}}">
+    {{template "sharefields" (dict "D" $d "F" $r.Form)}}
+    {{with $r.Note}}<p class="banner err">This share is {{.}}; choose an owner Tower has, or unshare it.</p>{{end}}
+    <div class="actions"><button class="primary">Save</button></div>
+  </form>{{else}}<p class="banner err">Not served: {{$r.Flag}}{{with $r.Raw}} (towerui:share:{{$r.Key}} on {{$r.Holder}} reads {{.}}){{end}}. It can only be unshared here.</p>{{end}}
+  <form method="post" action="/shares/unshare" class="form"><input type="hidden" name="name" value="{{$r.Name}}">
+    <p class="muted">Unsharing stops serving it; the folder and its files stay{{with $r.KeptMode}}{{if $r.ModeLost}}; its mode from before ({{.}}) is dropped, not put back: {{$r.ModeLost}}{{else}}, and the folder gets back its mode from before ({{.}}){{end}}{{end}}.</p>
+    <div class="actions"><button>Unshare</button></div>
+  </form>
+</div>{{end}}</section>{{end}}
+
+{{/* sharefields: a share's settings in the New share and Edit panels: its owner, then an SMB part
+     and an NFS part, each behind its "on" box (a part is hidden while its box is unticked). */}}
+{{define "sharefields"}}{{$d := .D}}{{$f := .F}}
+    <label><span>Files belong to</span><select name="owner">{{range $d.OwnerOptions $f.Owner}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+    <label class="check"><input type="checkbox" name="smb_on" value="1"{{if $f.SMB}} checked{{end}}> <b>SMB</b> (Windows, macOS, Linux)</label>
+    <div class="part smb">
+      {{if not $d.SMB.OK}}<p class="muted">SMB is {{$d.SMB.Why}}; a share with SMB on is refused until towerOS serves it.</p>{{end}}
+      <label><span>Access</span><select name="access">
+        <option value="guest-ro"{{if eq $f.Access "guest-ro"}} selected{{end}}>Anyone reads; the users below write</option>
+        <option value="guest-rw"{{if eq $f.Access "guest-rw"}} selected{{end}}>Anyone reads and writes</option>
+        <option value="users"{{if eq $f.Access "users"}} selected{{end}}>Only the users below write and the readers read</option></select></label>
+      <label><span>Users{{with $d.Users}} (on Tower: {{join . ", "}}){{end}}</span><input name="users" value="{{$f.Users}}" autocomplete="off" autocapitalize="off" placeholder="studio"></label>
+      <label><span>Readers (with "Only the users below": they read, never write)</span><input name="readers" value="{{$f.Readers}}" autocomplete="off" autocapitalize="off"></label>
+      <label><span>Comment (optional)</span><input name="comment" value="{{$f.Comment}}" maxlength="64" autocomplete="off" placeholder="letters, digits, spaces and . _ , ( ) -"></label>
+      <label class="check"><input type="checkbox" name="browseable" value="1"{{if $f.Listed}} checked{{end}}> Listed when browsing Tower (unticked, it is reached by its name only)</label>
+    </div>
+    <label class="check"><input type="checkbox" name="nfs_on" value="1"{{if $f.NFS}} checked{{end}}> <b>NFS</b> (Linux, macOS)</label>
+    <div class="part nfs">
+      {{if not $d.NFS.OK}}<p class="muted">NFS is {{$d.NFS.Why}}; a share with NFS on is refused until towerOS serves it.</p>{{end}}
+      <label><span>Clients (addresses, networks or names; * is anybody)</span><input name="clients" value="{{$f.Clients}}" autocomplete="off" autocapitalize="off"></label>
+      <label><span>Access</span><select name="nfs_access">
+        <option value="ro"{{if not $f.RW}} selected{{end}}>Read-only</option>
+        <option value="rw"{{if $f.RW}} selected{{end}}>Read-write</option></select></label>
+    </div>
+    <p class="muted">Every write lands as the owner (Samba's force user and group, NFS's all_squash). A writable share makes the folder world-writable (0777); making it read-only or unsharing it puts back the mode it had.</p>
+{{end}}

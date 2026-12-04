@@ -1,0 +1,596 @@
+// Package policy holds towerui's safety rules as pure functions over a fresh tower.State.
+// Tower does not enforce them; every towerui mutation must pass its rule first.
+package policy
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/gllera/towerui/internal/tower"
+)
+
+// Refusal is a rule saying no; its message is shown to the user as is.
+type Refusal struct{ Msg string }
+
+func (r *Refusal) Error() string { return r.Msg }
+
+func refuse(format string, a ...any) error { return &Refusal{Msg: fmt.Sprintf(format, a...)} }
+
+// Trio is the 4070, its audio function and the chipset xHCI: one VM at a time.
+var Trio = []string{"0000:01:00.0", "0000:01:00.1", "0000:00:14.0"}
+
+const startSlack = 512 << 20 // bytes kept free above a starting VM's memory
+
+var protectedSnaps = []string{"p0", "pre", "cutover", "cutover-prev"}
+
+// UsesTrio is true when vm passes through any device of the 4070 trio.
+func UsesTrio(vm *tower.VM) bool {
+	return slices.ContainsFunc(vm.Hostdevs, func(h string) bool { return slices.Contains(Trio, h) })
+}
+
+// trioUser names the first VM other than except that uses the 4070 trio and matches pred, "" when
+// none does. A VM that could not be read may hold the trio whatever it seems to be (a failed
+// dominfo leaves it "unknown" and not autostarting, a failed dumpxml leaves it without hostdevs),
+// so it is a refusal of its own.
+func trioUser(st *tower.State, except string, pred func(*tower.VM) bool) (string, error) {
+	for i := range st.VMs {
+		o := &st.VMs[i]
+		if o.Name == except {
+			continue
+		}
+		if _, bad := st.Errors[tower.VMKey(o.Name)]; bad {
+			return "", refuse("%s could not be read, so it may hold the 4070 trio; try again", o.Name)
+		}
+		if pred(o) && UsesTrio(o) {
+			return o.Name, nil
+		}
+	}
+	return "", nil
+}
+
+// partial refuses when any of the named State.Errors sections (or a VM's own key, if anyVM) was not
+// read at all, or is set: a rule must never pass on data Gather was not asked for or could not
+// read. An unread section is unknown, not empty.
+func partial(st *tower.State, anyVM bool, sections ...string) error {
+	for _, k := range sections {
+		if !st.HasRead(k) {
+			return refuse("Tower's %s were not read", tower.KeySection(k))
+		}
+		if _, bad := st.Errors[k]; bad {
+			return refuse("Tower's %s could not be read completely (%s); try again", k, st.Errors[k])
+		}
+	}
+	if anyVM {
+		if !st.HasRead("vms") {
+			return refuse("Tower's vms were not read")
+		}
+		for k, v := range st.Errors {
+			if tower.IsVMKey(k) {
+				return refuse("%s could not be read completely (%s); try again", k, v)
+			}
+		}
+	}
+	return nil
+}
+
+// refuseReplica is the one refusal for anything under hdd/backups.
+func refuseReplica(ds string) error {
+	return refuse("%s is under hdd/backups (the replica): read-only here", ds)
+}
+
+// refuseSys is the one refusal for a dataset made or deleted under nvme/sys: towerOS mounts those
+// itself (legacy) as libvirt's, the logs', Samba's and NFS's state, the VMs' vTPMs included.
+func refuseSys(st *tower.State, ds string) error {
+	if d := st.Dataset(ds); d != nil && d.MountedOn != "" {
+		return refuse("%s is towerOS's own state, mounted at %s", ds, d.MountedOn)
+	}
+	return refuse("%s is towerOS's own state", ds)
+}
+
+func vmOrRefuse(st *tower.State, name string) (*tower.VM, error) {
+	if vm := st.VM(name); vm != nil {
+		return vm, nil
+	}
+	return nil, refuse("no VM named %q", name)
+}
+
+// README: [VM-1] One VM at a time on the 4070 trio, and a VM on it is not started while another VM
+// could not be read (that one may hold it); a VM starts only if MemAvailable + (ARC − c_min) ≥ its
+// memory + 0.5 GiB. A VM whose disk is locked is not started.
+func CanStart(st *tower.State, name string) error {
+	vm, err := vmOrRefuse(st, name)
+	if err != nil {
+		return err
+	}
+	if vm.Active() {
+		return refuse("%s is %s, not shut off", name, vm.State)
+	}
+	if err := partial(st, false, "host", "vms", "datasets", tower.VMKey(name)); err != nil {
+		return err
+	}
+	if locked := st.LockedDisks(vm); len(locked) > 0 {
+		return refuse("%s's disk is locked; unlock %s first", name, strings.Join(locked, ", "))
+	}
+	if UsesTrio(vm) {
+		// Anything not shut off may hold its hostdevs (paused, crashed, pmsuspended, unknown ...).
+		o, err := trioUser(st, name, (*tower.VM).Active)
+		if err != nil {
+			return err
+		}
+		if o != "" {
+			return refuse("%s holds the 4070 trio; shut it down first", o)
+		}
+	}
+	need := vm.MemoryKiB*1024 + startSlack
+	if have := st.Host.Headroom(); have < need {
+		return refuse("not enough memory: %s free (MemAvailable + ARC above its floor), %s needs %s",
+			tower.HumanBytes(have), name, tower.HumanBytes(need))
+	}
+	return nil
+}
+
+// CanAutostart: switching autostart off is always fine (reversible, protected VMs included).
+// Switching it on is about boot, when no key is loaded and every autostarting VM starts at once:
+// a VM on an encrypted disk would fail, and two trio VMs would fight over the 4070.
+//
+// README: [VM-2] Autostart can be switched on only for a VM whose disk is not encrypted (the key is
+// never loaded at boot) and, for a VM on the 4070 trio, only while no other trio VM autostarts and
+// every other VM could be read (one that could not may autostart with the trio).
+func CanAutostart(st *tower.State, name string, on bool) error {
+	vm, err := vmOrRefuse(st, name)
+	if err != nil {
+		return err
+	}
+	if err := partial(st, false, "vms", "datasets", tower.VMKey(name)); err != nil {
+		return err
+	}
+	if !on {
+		return nil
+	}
+	if UsesTrio(vm) {
+		o, err := trioUser(st, name, func(v *tower.VM) bool { return v.Autostart })
+		if err != nil {
+			return err
+		}
+		if o != "" {
+			return refuse("%s already autostarts with the 4070 trio; one at a time", o)
+		}
+	}
+	if len(st.EncryptedDisks(vm)) > 0 {
+		return refuse("%s's disk is encrypted and its key is never loaded at boot, so autostart would fail", name)
+	}
+	return nil
+}
+
+// CanUnlock: only an encryption root takes a key, and only while it is not loaded. A filesystem,
+// which the unlock mounts, waits for every dataset above it to be unlocked: below a locked one, zfs
+// would make its mount point in the plain directory the locked one mounts over once it is
+// unlocked, hiding it there while writes to that path land in the parent. A dataset above that is
+// only not mounted (canmount=off, as nvme/vms) is no reason to wait. The one to unlock first is
+// the encryption root of the nearest locked dataset above.
+//
+// README: [DS-1] Unlock only for an encryption root whose key is not loaded, and, for a
+// filesystem, only while no dataset above it is locked. (Loading the key, mounting a filesystem
+// with those below it, and the passphrase on stdin are tower.Unlock's.)
+func CanUnlock(st *tower.State, ds string) error {
+	if err := partial(st, false, "datasets"); err != nil {
+		return err
+	}
+	d, err := encryptionRoot(st, ds)
+	if err != nil {
+		return err
+	}
+	if !d.Locked() {
+		return refuse("%s is already unlocked", ds)
+	}
+	if d.Volume {
+		return nil
+	}
+	for p := ds; strings.Contains(p, "/"); {
+		p = p[:strings.LastIndex(p, "/")]
+		if a := st.Dataset(p); a != nil && a.Locked() {
+			return refuse("%s is below %s, which is locked; unlock %s first", ds, p, a.EncryptionRoot)
+		}
+	}
+	return nil
+}
+
+// encryptionRoot is the dataset if it is a loaded or unloaded encryption root, else a refusal.
+func encryptionRoot(st *tower.State, ds string) (*tower.Dataset, error) {
+	d, err := datasetOrRefuse(st, ds)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case d.KeyStatus == "":
+		return nil, refuse("%s is not encrypted", ds)
+	case d.EncryptionRoot != ds:
+		return nil, refuse("%s takes its key from %s; lock or unlock that one", ds, d.EncryptionRoot)
+	}
+	return d, nil
+}
+
+// CanLock: lock a loaded encryption root, only while no VM that uses it (a disk, a shared folder or
+// a boot file on it, or below it, where its key is inherited) is anything but shut off, nor any VM
+// with a path towerui cannot place, which may use it; and, for a filesystem, which the lock unmounts
+// with every filesystem below it (tower.Lock), while no towerui share is on it (shareOn): the share
+// would be cut. zfs refuses while the zvol, or a file on the filesystem, is open anyway; the rule is
+// here for a clear message and so the sweep never tries. A zvol holds no share, so its lock reads
+// none.
+//
+// README: [DS-2] Lock only while every VM that uses the dataset is shut off, and every
+// VM with a disk or path towerui cannot place. The relock sweep's lock passes here too. (The
+// unmount, the unload of its key and of the keys below it, and the busy refusal are tower.Lock's.)
+// README: [SH-6] an encrypted filesystem is not locked while a towerui share is on it, on a
+// dataset below it or on one keyed on it.
+func CanLock(st *tower.State, ds string) error {
+	if err := partial(st, true, "datasets", "vms"); err != nil {
+		return err
+	}
+	d, err := encryptionRoot(st, ds)
+	if err != nil {
+		return err
+	}
+	if d.Locked() {
+		return refuse("%s is already locked", ds)
+	}
+	for _, o := range st.DatasetOwners(ds) {
+		if vm := st.VM(o); vm != nil && vm.Active() {
+			return refuse("%s is %s; shut it off before locking %s", o, vm.State, ds)
+		}
+	}
+	if vm, p := unplaced(st, true, ""); vm != nil {
+		return refuse("%s is %s and towerui cannot place its %s on a dataset, so it may use %s; shut it off before locking %s", vm.Name, vm.State, p, ds, ds)
+	}
+	if d.Volume {
+		return nil
+	}
+	if err := partial(st, false, "shares"); err != nil {
+		return err
+	}
+	if share, on := shareOn(st, ds); share != "" {
+		return refuse("the share %s is on %s; locking %s would unmount its folder, so unshare it first", share, on, ds)
+	}
+	return nil
+}
+
+// shareOn names a towerui share on the filesystem ds, and the dataset it is on; "" when none is. A
+// share is on ds when its record is on ds, on a dataset below it or on one keyed on it (a clone
+// elsewhere), or when its folder lies at or below the mountpoint property of such a filesystem,
+// the deepest: one mounted over the path to the folder, or ds's tree holding the folder's own
+// dataset mounted inside it. Locking ds unmounts the one, cutting the share, and fails busy on the
+// other.
+func shareOn(st *tower.State, ds string) (share, on string) {
+	ofRoot := func(d *tower.Dataset) bool { return d != nil && (tower.Within(d.Name, ds) || d.EncryptionRoot == ds) }
+	for _, r := range st.Shares.Records {
+		on = ""
+		if tower.Within(r.Holder, ds) || ofRoot(st.Dataset(r.Holder)) {
+			on = r.Holder
+		} else {
+			mp := ""
+			for i := range st.Datasets {
+				if d := &st.Datasets[i]; !d.Volume && ofRoot(d) && under(r.Folder, d.Mountpoint) && len(d.Mountpoint) > len(mp) {
+					on, mp = d.Name, d.Mountpoint
+				}
+			}
+		}
+		if on == "" {
+			continue
+		}
+		return r.Name(), on
+	}
+	return "", ""
+}
+
+// unplaced is the first VM but except, of those not shut off when active, with a path towerui
+// cannot place (tower.State.Unplaced), and that path, nil when there is none: a rule asking which
+// VMs use a dataset cannot tell whether it does.
+func unplaced(st *tower.State, active bool, except string) (*tower.VM, tower.HostPath) {
+	for i := range st.VMs {
+		vm := &st.VMs[i]
+		if (active && !vm.Active()) || vm.Name == except {
+			continue
+		}
+		if ps := st.Unplaced(vm); len(ps) > 0 {
+			return vm, ps[0]
+		}
+	}
+	return nil, tower.HostPath{}
+}
+
+// refuseUnplaced is the one refusal for a rule that destroys or rewrites ds while vm has the path p
+// towerui cannot place, naming the ways out: the XML editor refuses such a path, and cannot edit a
+// protected VM, so it is changed on Tower by hand.
+func refuseUnplaced(vm *tower.VM, p tower.HostPath, ds string) error {
+	return refuse("towerui cannot place %s's %s on a dataset, so %s may use %s; point it at a path on a dataset towerui knows (a zvol as /dev/zvol/<dataset>), or change it by hand on Tower (virsh edit)", vm.Name, p, vm.Name, ds)
+}
+
+// LoadedDisk is an unlocked encryption root that holds at least one VM's disk (HoldsVMDisk).
+type LoadedDisk struct {
+	Dataset string
+	InUse   bool // a VM that uses it (a disk, a shared folder or a boot file on it) is not shut off
+}
+
+// HoldsVMDisk reports whether a VM has a disk on ds, below it, or on a dataset that takes its key
+// from ds: the encryption roots the relock sweep locks again. A folder a VM shares or a file it
+// boots from ds does not count: the sweep relocks VM disks, whose key a Start needed, and a
+// folder share's filesystem stays the operator's to lock, from Storage.
+func HoldsVMDisk(st *tower.State, ds string) bool {
+	for i := range st.VMs {
+		if slices.ContainsFunc(st.Uses(&st.VMs[i], ds), isDisk) {
+			return true
+		}
+	}
+	return false
+}
+
+// LoadedRoot reports whether d is an encryption root whose key is loaded: the only datasets
+// LoadedDisks lists, so the only ones the relock sweep may lock again.
+func LoadedRoot(d tower.Dataset) bool {
+	return d.KeyStatus == "available" && d.EncryptionRoot == d.Name
+}
+
+// LoadedDisks lists the VM disks whose key is loaded, for the relock sweep. It refuses when the
+// datasets or any VM could not be read: a VM in an unknown state may be using its disk.
+func LoadedDisks(st *tower.State) ([]LoadedDisk, error) {
+	if err := partial(st, true, "datasets", "vms"); err != nil {
+		return nil, err
+	}
+	var out []LoadedDisk
+	for _, d := range st.Datasets {
+		if !LoadedRoot(d) || !HoldsVMDisk(st, d.Name) {
+			continue
+		}
+		ld := LoadedDisk{Dataset: d.Name}
+		for _, o := range st.DatasetOwners(d.Name) {
+			if vm := st.VM(o); vm != nil && vm.Active() {
+				ld.InUse = true
+			}
+		}
+		out = append(out, ld)
+	}
+	return out, nil
+}
+
+// README: no rule of its own. Shut down takes only a running VM; Force off (CanForceOff) takes any
+// VM that is not shut off.
+func CanShutdown(st *tower.State, name string) error {
+	vm, err := vmOrRefuse(st, name)
+	if err != nil {
+		return err
+	}
+	if vm.State != "running" {
+		return refuse("%s is %s, not running", name, vm.State)
+	}
+	return nil
+}
+
+// CanForceOff: anything but shut off can be forced off (virsh destroy ends any active domain), an
+// unread VM included, so a paused, pmsuspended or crashed VM, which blocks Restart and Power off
+// and which Shut down does not take, always has a way out.
+//
+// README: [VM-3] Force off (virsh destroy) takes a VM in any state but shut off. (The VM's name
+// typed back is the handler's.)
+func CanForceOff(st *tower.State, name string) error {
+	vm, err := vmOrRefuse(st, name)
+	if err != nil {
+		return err
+	}
+	if !vm.Active() {
+		return refuse("%s is already shut off", name)
+	}
+	return nil
+}
+
+// CanPower: Tower restarts or powers off through towerOS's own shutdown, which gives each running
+// VM an ACPI shutdown and up to 180 s before forcing it off. A VM that starts with Tower (gateway)
+// is left to that; one started by hand, in any state but shut off (a paused or pmsuspended guest
+// keeps its work in memory), may be in use, so it must be shut off first.
+//
+// README: [PWR-3] Restart and Power off are refused while a VM that does not
+// autostart is in any state but shut off, and while any VM could not be read. (The typed `tower`
+// is the handler's; the refusals while towerui's lock or the stick lock is held, and the lock kept
+// until Tower is down, are the power script's: tower.Power.)
+func CanPower(st *tower.State) error {
+	if err := partial(st, true, "vms"); err != nil {
+		return err
+	}
+	for i := range st.VMs {
+		if vm := &st.VMs[i]; vm.Active() && !vm.Autostart {
+			return refuse("%s is %s and does not start with Tower; shut it off first", vm.Name, vm.State)
+		}
+	}
+	return nil
+}
+
+// README: no rule of its own. A scrub is for a pool zpool list reports.
+func CanScrub(st *tower.State, pool string) error {
+	if err := partial(st, false, "pools"); err != nil {
+		return err
+	}
+	if st.Pool(pool) == nil {
+		return refuse("no pool named %q", pool)
+	}
+	return nil
+}
+
+// UnderBackups is true for hdd/backups and everything below it: the replica is read-only here.
+func UnderBackups(ds string) bool { return tower.Within(ds, "hdd/backups") }
+
+// Destroyable is true for a snapshot towerui may destroy, or let a rollback take with it: one of
+// its own (ui-*) that is not protected.
+func Destroyable(ds, snap string) bool { return tower.IsUISnapshot(snap) && !IsProtected(ds, snap) }
+
+// IsProtected marks snapshots the migration's rollback and replica depend on.
+func IsProtected(ds, snap string) bool {
+	return UnderBackups(ds) || slices.Contains(protectedSnaps, snap)
+}
+
+func datasetOrRefuse(st *tower.State, ds string) (*tower.Dataset, error) {
+	if d := st.Dataset(ds); d != nil {
+		return d, nil
+	}
+	return nil, refuse("no dataset %q", ds)
+}
+
+func needSnap(d *tower.Dataset, ds, snap string) error {
+	if snapIndex(d, snap) < 0 {
+		return refuse("no snapshot %s@%s", ds, snap)
+	}
+	return nil
+}
+
+func snapIndex(d *tower.Dataset, snap string) int {
+	return slices.IndexFunc(d.Snapshots, func(s tower.Snapshot) bool { return s.Name == snap })
+}
+
+// CanSnapshotCreate: a recursive snapshot of ds also snapshots everything below it, so it must
+// not reach the replica either (a ui-* snapshot there breaks the next incremental receive).
+//
+// README: [SNAP-1] everything under hdd/backups/ is read-only.
+func CanSnapshotCreate(st *tower.State, ds string, recursive bool) error {
+	if _, err := datasetOrRefuse(st, ds); err != nil {
+		return err
+	}
+	if UnderBackups(ds) {
+		return refuseReplica(ds)
+	}
+	if recursive {
+		if err := partial(st, false, "datasets"); err != nil {
+			return err
+		}
+		for _, d := range st.Datasets {
+			if strings.HasPrefix(d.Name, ds+"/") && UnderBackups(d.Name) {
+				return refuse("a recursive snapshot of %s would also snapshot %s, under hdd/backups (the replica)", ds, d.Name)
+			}
+		}
+	}
+	return nil
+}
+
+// README: [SNAP-1] Only ui-* snapshots can be destroyed; @p0, @pre, @cutover,
+// @cutover-prev and everything under hdd/backups/ are read-only.
+func CanSnapshotDestroy(st *tower.State, ds, snap, clones string, userrefs int) error {
+	d, err := datasetOrRefuse(st, ds)
+	if err != nil {
+		return err
+	}
+	if err := needSnap(d, ds, snap); err != nil {
+		return err
+	}
+	if UnderBackups(ds) {
+		return refuseReplica(ds)
+	}
+	if !Destroyable(ds, snap) {
+		return refuse("only ui-* snapshots can be destroyed here; %s@%s is not one", ds, snap)
+	}
+	if clones != "" {
+		return refuse("%s@%s has a clone (%s)", ds, snap, clones)
+	}
+	if userrefs != 0 {
+		return refuse("%s@%s has %d hold(s)", ds, snap, userrefs)
+	}
+	return nil
+}
+
+// RollbackOwner is the one VM whose disk ds is (a dataset under nvme/vms/ that is exactly the
+// dataset of one VM's disk), or "". The web views use it to decide whether to offer rollback.
+// zfs rollback is not recursive, so the parent of a zvol disk (nvme/vms/<vm>, which keeps the
+// frozen pre-zvol image) is not the VM's disk and is never offered.
+func RollbackOwner(st *tower.State, ds string) string {
+	if !strings.HasPrefix(ds, "nvme/vms/") {
+		return ""
+	}
+	var owners []string
+	for _, vm := range st.VMs {
+		if slices.ContainsFunc(vm.DiskSources(), func(src string) bool { return st.DiskDataset(src) == ds }) {
+			owners = append(owners, vm.Name)
+		}
+	}
+	if len(owners) == 1 {
+		return owners[0]
+	}
+	return ""
+}
+
+// CanRollback returns the VM whose dataset ds is. zfs rollback -r destroys every snapshot of ds
+// newer than snap (never its children's), so those must all be ui-* snapshots. It rewrites ds under
+// every VM with a path on it, so another VM with a lun, a floppy, a shared folder or a boot file on
+// it stops the rollback (a copy that only takes its key from ds does not), as does another VM with
+// a path towerui cannot place, which may be on it.
+//
+// README: [SNAP-2] Rollback only for a shut-off VM's own dataset, only when every
+// newer snapshot is a ui-* one, and only while no other VM has a path on the dataset or a disk or
+// path towerui cannot place. (The job's re-check on Tower is tower.ArgvRollback's script.)
+func CanRollback(st *tower.State, ds, snap string) (string, error) {
+	d, err := datasetOrRefuse(st, ds)
+	if err != nil {
+		return "", err
+	}
+	if err := needSnap(d, ds, snap); err != nil {
+		return "", err
+	}
+	if UnderBackups(ds) {
+		return "", refuseReplica(ds)
+	}
+	// DatasetOwners is only as complete as the VM and dataset reads behind it.
+	if err := partial(st, true, "datasets", "vms"); err != nil {
+		return "", err
+	}
+	owner := RollbackOwner(st, ds)
+	if owner == "" {
+		return "", refuse("%s is not the dataset of exactly one VM (owners: %s)", ds, strings.Join(st.DatasetOwners(ds), ", "))
+	}
+	if vm := st.VM(owner); vm == nil || vm.Active() {
+		state := "unknown"
+		if vm != nil {
+			state = vm.State
+		}
+		return "", refuse("%s is %s; shut it off before rolling back", owner, state)
+	}
+	// a rollback changes ds itself, not a clone that only takes its key from it
+	for i := range st.VMs {
+		if o := &st.VMs[i]; o.Name != owner {
+			if on := st.On(o, ds); len(on) > 0 {
+				return "", refuse("%s's %s uses %s; remove it in the XML editor first", o.Name, on[0], ds)
+			}
+		}
+	}
+	if vm, p := unplaced(st, false, owner); vm != nil {
+		return "", refuseUnplaced(vm, p, ds)
+	}
+	i := snapIndex(d, snap)
+	var lost []string
+	for _, s := range d.Snapshots[i+1:] {
+		if !Destroyable(ds, s.Name) {
+			lost = append(lost, s.Full())
+		}
+	}
+	if len(lost) > 0 {
+		return "", refuse("rolling back would destroy %s", strings.Join(lost, ", "))
+	}
+	return owner, nil
+}
+
+// README: [PWR-1] tower-update only for a staged version with a smoke file. (Never
+// --untested: tower.ArgvInstall passes the id alone.)
+func CanInstall(st *tower.State, ups []tower.UpdateEntry, id string) error {
+	if err := tower.ValidUpdateID(id); err != nil {
+		return refuse("%v", err)
+	}
+	if err := partial(st, false, "host"); err != nil || st.Host.TowerOSID == "" {
+		return refuse("the booted towerOS version is unknown; try again")
+	}
+	i := slices.IndexFunc(ups, func(u tower.UpdateEntry) bool { return u.ID == id })
+	if i < 0 {
+		return refuse("%s is not staged in %s", id, tower.UpdatesDir)
+	}
+	if !ups[i].Smoke {
+		return refuse("%s has no smoke file: it has not passed its smoke test", id)
+	}
+	if id == st.Host.TowerOSID {
+		return refuse("%s is already booted", id)
+	}
+	return nil
+}

@@ -1,0 +1,40 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171d24" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+{{if .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}}; url={{.Path}}">{{end}}
+<title>{{.Title}} · Tower</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="{{asset "icon.svg"}}" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{{asset "icon-180.png"}}">
+<link rel="stylesheet" href="{{asset "style.css"}}">
+</head>
+<body>
+<header>
+  <a class="brand" href="/">Tower</a>
+  {{if .User}}<nav class="tabs">{{range tabs}}
+    <a href="{{.Path}}"{{if eq .Name $.Section}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}
+  </nav>
+  <a class="refresh" href="{{.Path}}">Refresh</a>{{end}}
+</header>
+<main>
+{{if .Down}}<p class="banner err">{{.Down}}</p>{{end}}
+{{if .Msg}}<p class="banner ok">{{.Msg}}</p>{{end}}
+{{if .Err}}<p class="banner err">{{.Err}}</p>{{end}}
+{{template "content" .}}
+{{- /* What of Tower's state could not be read, one banner per part, at the end of the pages that
+     show the state; the Copy and XML pages read it too and leave its errors to these; Updates and
+     New VM read none of it. */}}
+{{- if and .State (eq pageName "overview" "storage" "shares")}}{{range $k, $v := .State.Errors}}<p class="banner err">{{$k}}: {{$v}}</p>{{end}}
+{{end}}
+</main>
+{{if .User}}<footer>
+  <span>{{.User}}</span><form method="post" action="/logout" class="inline"><button class="link">Sign out</button></form><a href="/job">Last job</a>{{with .Version}}<span>towerui {{.}}</span>{{end}}
+</footer>{{end}}
+</body>
+</html>{{end}}

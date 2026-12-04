@@ -1,0 +1,36 @@
+{{define "content"}}{{with .Data}}
+<section class="card">
+  <h2>New VM</h2>
+  {{if .Error}}<p class="banner err">{{.Error}}</p>{{end}}
+  {{if .Preview}}
+  <p class="muted">This is the definition that will be created. Edit it if you need to; the name, the disk and the NVRAM file must stay as they are. The VM is defined, not started.</p>
+  <form method="post" action="/vm/new" class="form xml">
+    <input type="hidden" name="name" value="{{.Form.Name}}">
+    <input type="hidden" name="memory" value="{{.Form.MemoryGiB}}">
+    <input type="hidden" name="vcpus" value="{{.Form.VCPUs}}">
+    <input type="hidden" name="disk" value="{{.Form.DiskGiB}}">
+    <input type="hidden" name="iso" value="{{.Form.ISO}}">
+    {{if .Form.Encrypt}}<input type="hidden" name="encrypt" value="on">{{end}}
+    <p class="readout"><span><b>{{.Form.Name}}</b></span><span>{{.Form.MemoryGiB}} GiB</span><span>{{.Form.VCPUs}} vCPU</span><span>{{.Form.DiskGiB}} GiB disk{{if .Form.Encrypt}}, encrypted{{end}}</span>{{if .Form.ISO}}<span>{{.Form.ISO}}</span>{{end}}</p>
+    <textarea name="xml" spellcheck="false">{{.XML}}</textarea>
+    {{if .Form.Encrypt}}
+    <label><span>Passphrase for the disk</span><input type="password" name="passphrase" autocomplete="new-password" required></label>
+    <label><span>Passphrase again</span><input type="password" name="passphrase2" autocomplete="new-password" required></label>
+    <p class="muted">Nothing stores it: without it the disk is unreadable after every Tower boot.</p>
+    {{end}}
+    <div class="actions"><button class="primary">Create</button><a class="btn" href="/vm/new">Back</a></div>
+  </form>
+  {{else}}
+  <form method="post" action="/vm/new/preview" class="form">
+    <label class="full"><span>Name</span><input name="name" value="{{.Form.Name}}" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" required></label>
+    <label><span>Memory (GiB)</span><input name="memory" type="number" min="1" value="{{.Form.MemoryGiB}}" required></label>
+    <label><span>vCPUs</span><input name="vcpus" type="number" min="1" value="{{.Form.VCPUs}}" required></label>
+    <label><span>Disk (GiB, sparse zvol)</span><input name="disk" type="number" min="1" value="{{.Form.DiskGiB}}" required></label>
+    <label><span>Boot ISO</span><select name="iso"><option value="">none</option>{{range .ISOs}}<option value="{{.}}"{{if eq . $.Data.Form.ISO}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+    <label class="check"><input type="checkbox" name="encrypt"{{if .Form.Encrypt}} checked{{end}}> Encrypt the disk (passphrase asked on the next step)</label>
+    <div class="actions"><button class="primary">Preview definition</button></div>
+  </form>
+  <p class="muted">A plain UEFI machine on the LAN bridge with a VGA console: no passthrough hardware, no CPU pinning. Attach the 4070 trio afterwards in the XML editor if the VM needs it.</p>
+  {{end}}
+</section>
+{{end}}{{end}}

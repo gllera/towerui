@@ -1,0 +1,19 @@
+# scripts/check.sh lints with this; the tree has no issue under it, so any new one fails the gate
+version: "2"
+linters:
+  settings:
+    errcheck:
+      # the response is written, or the client is gone and nothing is left to tell it; a write
+      # to stdout or stderr has no one else to report to
+      exclude-functions:
+        - (net/http.ResponseWriter).Write
+        - (*bytes.Buffer).WriteTo
+        - fmt.Fprintln
+  exclusions:
+    rules:
+      # a test's own setup and cleanup: what matters fails an assertion
+      - path: _test\.go
+        linters: [errcheck]
+      # a Close is the end of a connection, session or body: there is nothing left to do with its error
+      - linters: [errcheck]
+        text: "Error return value of `[^`]*\\.Close` is not checked"

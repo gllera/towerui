@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# towerui-update [TAG] — install a towerui release into ~/.local/bin and restart the user service.
+# Without TAG it installs the latest release, and refuses one older than the installed build: give
+# the TAG to go back to it.
+# towerui-update --from DIR — the same, from a directory holding towerui-linux-<arch> (and, if they
+# are there, towerui-update and towerui.service), as scripts/deploy.sh ships it from a dev box.
+# towerui-update --rollback — put back the build the last install replaced, kept as
+# ~/.local/bin/towerui.prev, with the unit file it ran under, kept as towerui.service.prev beside
+# the unit, and restart.
+set -euo pipefail
+repo=gllera/towerui
+bin=$HOME/.local/bin
+unit=$HOME/.config/systemd/user/towerui.service
+# the unit's ReadWritePaths=, which fails the unit's start when it does not exist: every install and
+# --rollback makes it (0700, as towerui does) before the unit is installed or restarted
+state=$HOME/.local/state/towerui
+restart() {
+  if systemctl --user is-enabled --quiet towerui 2>/dev/null; then
+    systemctl --user restart towerui
+    # the status is shown, not judged: a service that is not up is deploy.sh's to find and undo
+    systemctl --user --no-pager status towerui | head -5 || true
+  fi
+}
+if [ "${1:-}" = --rollback ]; then
+  [ -f "$bin/towerui.prev" ] || { echo "towerui-update: no towerui.prev to roll back to" >&2; exit 1; }
+  install -d -m 0700 "$state"
+  install -m 0755 "$bin/towerui.prev" "$bin/towerui.new"
+  mv "$bin/towerui.new" "$bin/towerui"
+  if [ -e "$unit" ] && [ -f "$unit.prev" ] && ! cmp -s "$unit.prev" "$unit"; then
+    install -m 0644 "$unit.prev" "$unit"
+    systemctl --user daemon-reload
+    echo "towerui-update: unit file restored"
+  fi
+  echo "towerui-update: rolled back to $("$bin/towerui" version)"
+  restart
+  exit 0
+fi
+case $(uname -m) in
+  aarch64) arch=arm64 ;;
+  x86_64) arch=amd64 ;;
+  *) echo "towerui-update: unsupported arch $(uname -m)" >&2; exit 1 ;;
+esac
+if [ "${1:-}" = --from ]; then
+  src=${2:?towerui-update --from DIR}
+  [ -f "$src/towerui-linux-$arch" ] || { echo "towerui-update: no towerui-linux-$arch in $src" >&2; exit 1; }
+else
+  tag=${1:-}
+  if [ -z "$tag" ]; then
+    tag=$(gh release view -R "$repo" --json tagName -q .tagName)
+    have=$("$bin/towerui" version 2>/dev/null || true)
+    echo "towerui-update: installed ${have:-nothing}, latest release $tag"
+    # v0.6.14-1-gabc1234 (a dev-box build past the tag) and v0.6.14-dirty both sort after v0.6.14
+    if [ -n "$have" ] && [ "$(printf '%s\n' "$have" "$tag" | sort -V | tail -n 1)" != "$tag" ]; then
+      echo "towerui-update: $tag is older than the installed $have; not installed (towerui-update $tag installs it)" >&2
+      exit 1
+    fi
+  fi
+  src=$(mktemp -d)
+  trap 'rm -rf "$src"' EXIT
+  gh release download "$tag" -R "$repo" -D "$src" -p "towerui-linux-$arch" -p towerui-update -p towerui.service -p SHA256SUMS
+  (cd "$src" && grep -E " (towerui-linux-$arch|towerui-update|towerui.service)\$" SHA256SUMS | sha256sum -c -)
+fi
+install -d -m 0700 "$state"
+# the build being replaced and the unit it ran under stay for --rollback; reinstalling the same
+# build keeps the pair from before it
+if [ -f "$bin/towerui" ] && ! cmp -s "$src/towerui-linux-$arch" "$bin/towerui"; then
+  install -m 0755 "$bin/towerui" "$bin/towerui.prev"
+  # no unit now: an older unit.prev would pair the build kept with a unit it never ran under
+  if [ -e "$unit" ]; then install -m 0644 "$unit" "$unit.prev"; else rm -f "$unit.prev"; fi
+fi
+install -m 0755 "$src/towerui-linux-$arch" "$bin/towerui.new"
+mv "$bin/towerui.new" "$bin/towerui"
+# deploy.sh goes by this line: a failure after it is the new build's, and --rollback undoes it
+echo "towerui-update: the new build is in place"
+[ -f "$src/towerui-update" ] && install -m 0755 "$src/towerui-update" "$bin/towerui-update"
+"$bin/towerui" version
+# the unit travels with the release (its TimeoutStopSec must cover the longest action)
+if [ -f "$src/towerui.service" ] && [ -e "$unit" ] && ! cmp -s "$src/towerui.service" "$unit"; then
+  install -m 0644 "$src/towerui.service" "$unit"
+  systemctl --user daemon-reload
+  echo "towerui-update: unit file updated"
+fi
+restart

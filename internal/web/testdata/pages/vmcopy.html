@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171d24" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+
+<title>Copy Desktop 11 · Tower</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/VERSION/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/VERSION/icon-180.png">
+<link rel="stylesheet" href="/static/VERSION/style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/">Tower</a>
+  <nav class="tabs">
+    <a href="/" aria-current="page">Overview</a>
+    <a href="/storage">Storage</a>
+    <a href="/shares">Shares</a>
+    <a href="/logs">Logs</a>
+    <a href="/updates">Updates</a>
+  </nav>
+  <a class="refresh" href="/vm/Desktop%2011/copy">Refresh</a>
+</header>
+<main>
+
+
+
+
+<section class="card">
+  <h2>Copy Desktop 11</h2>
+  
+  
+  <form method="post" action="/vm/Desktop%2011/copy/preview" class="form">
+    <label><span>Name of the copy</span><input name="name" value="" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" required></label>
+    <label><span>Boot ISO</span><select name="iso"><option value="">none (keep Desktop 11's CD-ROM as it is)</option><option value="ubuntu-26.04.1-desktop-amd64.iso">ubuntu-26.04.1-desktop-amd64.iso</option><option value="virtio-win-0.1.266-1.iso">virtio-win-0.1.266-1.iso</option></select></label>
+    <div class="actions"><button class="primary">Preview definition</button></div>
+  </form>
+  <p class="muted">Desktop 11 must be shut off (and unlocked, if its disk is encrypted). The copy's disk is a clone of a new ui-* snapshot of Desktop 11's disk: instant, no extra space until it diverges, and that snapshot stays until the copy is gone. An encrypted disk's copy shares its passphrase. Desktop 11 carries the 4070 trio, so the copy will too.</p>
+  
+</section>
+
+</main>
+<footer>
+  <span>password</span><form method="post" action="/logout" class="inline"><button class="link">Sign out</button></form><a href="/job">Last job</a><span>towerui v9.9.9-test</span>
+</footer>
+</body>
+</html>

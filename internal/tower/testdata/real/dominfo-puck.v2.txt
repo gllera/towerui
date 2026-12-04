@@ -1,0 +1,15 @@
+Id:             -
+Name:           puck.v2
+UUID:           c3babe45-e935-538a-c19c-b6502fd810c3
+OS Type:        hvm
+State:          shut off
+CPU(s):         14
+Max memory:     31457280 KiB
+Used memory:    31457280 KiB
+Persistent:     yes
+Autostart:      disable
+Autostart Once: disable
+Managed save:   no
+Security model: none
+Security DOI:   0
+

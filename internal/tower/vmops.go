@@ -1,0 +1,527 @@
+package tower
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"github.com/gllera/towerui/internal/runner"
+)
+
+// The VM lifecycle scripts run on Tower under the towerui lock (Locked wraps them). Each takes its
+// inputs as positional parameters and reads the XML (and, when encrypting, the passphrase first)
+// on stdin, so no secret and no XML is ever in argv. Every absolute path goes through R, the
+// root prefix (TOWERUI_R, empty on Tower), so the tests run them against a temp dir with stub
+// virsh/zfs/udevadm on PATH. Exit 2 = refused before any write; exit 1 = failed, with what was
+// undone on stderr; the formats mirror tools/vm-zvol.sh in the toweros repo.
+const scriptPrelude = `set -u
+R=${TOWERUI_R:-}
+PATH=$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+LOG=$R/var/log/toweros/vm-zvol.log
+umask 077
+refuse() { echo "REFUSED: $*" >&2; exit 2; }
+logl() { mkdir -p "${LOG%/*}" && printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >> "$LOG"; }
+zdev() { printf '%s/dev/zvol/%s\n' "$R" "$(printf '%s' "$1" | tr ' ' +)"; }
+RETRY=${TOWERUI_RETRY_SLEEP:-3}
+destroy_ds() { # DS: zfs destroy -r, retried while the zvol is still busy
+	_i=0
+	while ! zfs destroy -r "$1" 2>/dev/null; do
+		_i=$((_i + 1))
+		[ "$_i" -lt 10 ] || return 1
+		sleep "$RETRY"
+	done
+}
+wait_dev() { # DEV: up to 30 s for udev to make the zvol node
+	_i=0
+	while [ "$_i" -lt 30 ]; do
+		udevadm settle -t 5 >/dev/null 2>&1
+		[ -e "$1" ] && return 0
+		sleep 1
+		_i=$((_i + 1))
+	done
+	[ -e "$1" ]
+}
+`
+
+// createScript: $1 name, $2 bytes, $3 encrypt (0/1), $4 ISO path or "". stdin: [passphrase line] XML.
+const createScript = scriptPrelude + `VM=$1 BYTES=$2 ENC=$3 ISO=$4
+ds=nvme/vms/$VM
+zv=$ds/disk0
+dev=$(zdev "$zv")
+dir=$R/mnt/nvme/vms/$VM
+nv=/etc/libvirt/qemu/nvram/${VM}_VARS.fd
+TMPL=/usr/share/OVMF/OVMF_VARS.fd
+KF=$R/run/towerui.key.$$
+virsh dominfo "$VM" >/dev/null 2>&1 && refuse "a domain '$VM' exists"
+zfs list -H -o name "$ds" >/dev/null 2>&1 && refuse "$ds exists"
+[ -e "$dir" ] && refuse "$dir exists"
+[ -e "$R$nv" ] && refuse "$nv exists"
+[ -s "$R$TMPL" ] || refuse "no OVMF VARS template ($TMPL)"
+[ -z "$ISO" ] || [ -f "$R$ISO" ] || refuse "no ISO $ISO"
+KEY=
+if [ "$ENC" = 1 ]; then
+	IFS= read -r KEY || refuse "no passphrase on stdin"
+	[ -n "$KEY" ] || refuse "empty passphrase"
+fi
+XML=$(cat; echo x)
+XML=${XML%x}
+[ -n "$XML" ] || refuse "no XML on stdin"
+stage=0
+undo() {
+	trap - EXIT HUP INT TERM PIPE
+	u=
+	if [ "$stage" -ge 2 ]; then
+		# only a defined domain is undefined: libvirt fails an undefine of an unknown one
+		if virsh dominfo "$VM" >/dev/null 2>&1; then
+			virsh undefine --nvram --tpm "$VM" >/dev/null 2>&1 || u="$u; virsh undefine $VM FAILED"
+		fi
+		rm -f "$R$nv"
+	fi
+	rm -f "$KF"
+	[ "$stage" -ge 1 ] && { destroy_ds "$ds" || u="$u; zfs destroy -r $ds FAILED"; }
+	rm -rf "$dir"
+	if [ -n "$u" ]; then u=${u#; }; else u="nothing defined, $ds destroyed"; fi
+	logl "$VM CREATE FAILED $1 (undone: $u)"
+	echo "FAILED: $1; undone: $u" >&2
+	exit 1
+}
+trap 'undo interrupted' HUP INT TERM PIPE
+trap 'undo "unexpected exit"' EXIT
+zfs create -o "toweros:new=$(date -u +%F)" "$ds" || undo "zfs create $ds"
+stage=1
+if [ "$ENC" = 1 ]; then
+	mkdir -p "${KF%/*}" && printf '%s\n' "$KEY" > "$KF" || undo "cannot write the key file"
+	KEY=
+	zfs create -s -V "$BYTES" -o volblocksize=16K -o compression=lz4 -o encryption=aes-256-gcm -o keyformat=passphrase -o "keylocation=file://$KF" "$zv" || undo "zfs create $zv"
+	rm -f "$KF"
+	zfs set keylocation=prompt "$zv" || undo "zfs set keylocation=prompt"
+else
+	zfs create -s -V "$BYTES" -o volblocksize=16K -o compression=lz4 "$zv" || undo "zfs create $zv"
+fi
+wait_dev "$dev" || undo "no $dev after 30 s"
+mkdir -p "$dir" && printf '%s' "$XML" > "$dir/create.xml" || undo "cannot write $dir/create.xml"
+stage=2
+cp "$R$TMPL" "$R$nv" && chmod 0600 "$R$nv" || undo "cannot write $nv"
+e=$(virsh define "$dir/create.xml" 2>&1 >/dev/null) || undo "virsh define: $e"
+trap - EXIT HUP INT TERM PIPE
+logl "$VM CREATED size=$BYTES enc=$ENC iso=${ISO:-none}"
+echo "DONE: '$VM' defined on $zv"
+`
+
+// CreateSpec is a blank VM to make: the rendered (possibly edited) XML and the disk.
+type CreateSpec struct {
+	Name       string
+	Bytes      uint64 // the zvol's size
+	Encrypt    bool
+	ISO        string // full path or ""
+	XML        string
+	Passphrase string // only read when Encrypt
+}
+
+func boolArg(b bool) string {
+	if b {
+		return "1"
+	}
+	return "0"
+}
+
+func ArgvCreateVM(c CreateSpec) []string {
+	return []string{"sh", "-c", createScript, "towerui-create", c.Name, strconv.FormatUint(c.Bytes, 10), boolArg(c.Encrypt), c.ISO}
+}
+
+// CreateStdin is what the create script reads: the passphrase line when encrypting, then the XML.
+func CreateStdin(c CreateSpec) []byte {
+	if c.Encrypt {
+		return []byte(c.Passphrase + "\n" + c.XML)
+	}
+	return []byte(c.XML)
+}
+
+// CreateVM makes the VM under Tower's lock. Exit 2 (refused) and 1 (failed, undone) both arrive
+// as a CmdError carrying the script's stderr.
+func CreateVM(ctx context.Context, r runner.Runner, c CreateSpec) error {
+	_, err := mutateAt(ctx, r, LockPath, ArgvCreateVM(c), CreateStdin(c))
+	return err
+}
+
+// copyScript: $1 src, $2 name, $3 src dataset (the zvol, or the filesystem holding the image),
+// $4 "zvol"|"file", $5 snapshot name, $6 src uuid, $7 new uuid. stdin: the rewritten XML.
+const copyScript = scriptPrelude + `SRC=$1 VM=$2 SDS=$3 KIND=$4 SNAP=$5 SUUID=$6 UUID=$7
+ds=nvme/vms/$VM
+dir=$R/mnt/nvme/vms/$VM
+nv=/etc/libvirt/qemu/nvram/${VM}_VARS.fd
+snv=/etc/libvirt/qemu/nvram/${SRC}_VARS.fd
+TPM=$R/var/lib/libvirt/swtpm
+virsh dominfo "$SRC" >/dev/null 2>&1 || refuse "no domain '$SRC' to copy"
+zfs list -H -o name "$SDS" >/dev/null 2>&1 || refuse "no dataset $SDS"
+virsh dominfo "$VM" >/dev/null 2>&1 && refuse "a domain '$VM' exists"
+zfs list -H -o name "$ds" >/dev/null 2>&1 && refuse "$ds exists"
+[ -e "$dir" ] && refuse "$dir exists"
+[ -e "$R$nv" ] && refuse "$nv exists"
+[ -f "$R$snv" ] || refuse "no NVRAM file $snv for $SRC"
+[ -z "$SUUID" ] || [ ! -e "$TPM/$UUID" ] || refuse "$TPM/$UUID exists"
+XML=$(cat; echo x)
+XML=${XML%x}
+[ -n "$XML" ] || refuse "no XML on stdin"
+stage=0
+undo() {
+	trap - EXIT HUP INT TERM PIPE
+	u=
+	if [ "$stage" -ge 3 ]; then
+		if virsh dominfo "$VM" >/dev/null 2>&1; then
+			virsh undefine --nvram --tpm "$VM" >/dev/null 2>&1 || u="$u; virsh undefine $VM FAILED"
+		fi
+		rm -f "$R$nv"
+		[ -z "$SUUID" ] || rm -rf "${TPM:?}/$UUID"
+	fi
+	[ "$stage" -ge 2 ] && { destroy_ds "$ds" || u="$u; zfs destroy -r $ds FAILED"; }
+	[ "$stage" -ge 1 ] && { zfs destroy "$SDS@$SNAP" 2>/dev/null || u="$u; zfs destroy $SDS@$SNAP FAILED"; }
+	rm -rf "$dir"
+	if [ -n "$u" ]; then u=${u#; }; else u="nothing defined, $ds and $SDS@$SNAP destroyed"; fi
+	logl "$VM COPY FAILED $1 (undone: $u)"
+	echo "FAILED: $1; undone: $u" >&2
+	exit 1
+}
+trap 'undo interrupted' HUP INT TERM PIPE
+trap 'undo "unexpected exit"' EXIT
+zfs snapshot "$SDS@$SNAP" || undo "zfs snapshot $SDS@$SNAP"
+stage=1
+if [ "$KIND" = zvol ]; then
+	zfs create -o "toweros:new=$(date -u +%F)" "$ds" || undo "zfs create $ds"
+	stage=2
+	zfs clone "$SDS@$SNAP" "$ds/disk0" || undo "zfs clone"
+	wait_dev "$(zdev "$ds/disk0")" || undo "no zvol device after 30 s"
+else
+	stage=2
+	zfs clone "$SDS@$SNAP" "$ds" || undo "zfs clone"
+fi
+mkdir -p "$dir" && printf '%s' "$XML" > "$dir/create.xml" || undo "cannot write $dir/create.xml"
+stage=3
+cp "$R$snv" "$R$nv" && chmod 0600 "$R$nv" || undo "cannot copy $snv"
+if [ -n "$SUUID" ] && [ -d "$TPM/$SUUID" ]; then
+	cp -a "$TPM/$SUUID" "$TPM/$UUID" || undo "cannot copy the TPM state"
+fi
+e=$(virsh define "$dir/create.xml" 2>&1 >/dev/null) || undo "virsh define: $e"
+trap - EXIT HUP INT TERM PIPE
+logl "$VM COPIED like=$SRC snap=$SNAP kind=$KIND uuid=$UUID"
+echo "DONE: '$VM' defined as a copy of '$SRC'"
+`
+
+// CopyArgs is a copy to make: the source's disk dataset is snapshotted and cloned.
+type CopyArgs struct {
+	Src, Name  string
+	SrcDataset string // nvme/vms/<src>/disk0 (zvol) or nvme/vms/<src> (the image's filesystem)
+	FileDisk   bool   // SrcDataset is the filesystem: clone it whole, no zvol wait
+	Snap       string // the ui-* snapshot to take
+	SrcUUID    string // "" when the source has no <uuid> (then no TPM state is copied)
+	UUID       string // the copy's, already in XML
+	XML        string
+}
+
+func ArgvCopyVM(a CopyArgs) []string {
+	kind := "zvol"
+	if a.FileDisk {
+		kind = "file"
+	}
+	return []string{"sh", "-c", copyScript, "towerui-copy", a.Src, a.Name, a.SrcDataset, kind, a.Snap, a.SrcUUID, a.UUID}
+}
+
+func CopyVM(ctx context.Context, r runner.Runner, a CopyArgs) error {
+	_, err := mutateAt(ctx, r, LockPath, ArgvCopyVM(a), []byte(a.XML))
+	return err
+}
+
+// defineScript: $1 name, $2 stamp. stdin: the new XML. It keeps the current definition (with
+// --security-info) as /mnt/nvme/vms/<name>/towerui-<stamp>.xml, defines the new text, and on a
+// libvirt refusal defines the kept copy back. Prints the backup path on success.
+const defineScript = scriptPrelude + `VM=$1 STAMP=$2
+dir=$R/mnt/nvme/vms/$VM
+backup=/mnt/nvme/vms/$VM/towerui-$STAMP.xml
+new=$dir/towerui-$STAMP-new.xml
+virsh dominfo "$VM" >/dev/null 2>&1 || refuse "no domain '$VM'"
+[ -e "$R$backup" ] && refuse "$backup exists"
+XML=$(cat; echo x)
+XML=${XML%x}
+[ -n "$XML" ] || refuse "no XML on stdin"
+mkdir -p "$dir" || refuse "cannot make $dir"
+virsh dumpxml --inactive --security-info "$VM" > "$R$backup" || { rm -f "$R$backup"; refuse "cannot read the current definition of '$VM'"; }
+printf '%s' "$XML" > "$new" || { rm -f "$R$backup" "$new"; refuse "cannot write $new"; }
+if ! e=$(virsh define "$new" 2>&1 >/dev/null); then
+	r=restored
+	virsh define "$R$backup" >/dev/null 2>&1 || r="NOT restored: define the kept copy by hand"
+	logl "$VM DEFINE FAILED ($r) backup=$backup"
+	echo "FAILED: virsh define: $e; $r" >&2
+	exit 1
+fi
+logl "$VM DEFINED backup=$backup"
+echo "$backup"
+`
+
+func ArgvDefineVM(name, stamp string) []string {
+	return []string{"sh", "-c", defineScript, "towerui-define", name, stamp}
+}
+
+// restoreScript: $1 name, $2 the stamp of the define whose kept copy it defines again, $3 why, on
+// one line. It is the editor's undo of a definition libvirt accepted but towerui refused on
+// read-back (or could not read back): it defines /mnt/nvme/vms/<name>/towerui-<stamp>.xml again
+// and logs "<name> RESTORED backup=<file> after <why>" in vm-zvol.log, or RESTORE FAILED with
+// libvirt's error on stderr, as defineScript logs a define. Exit 1 = failed.
+const restoreScript = scriptPrelude + `VM=$1 STAMP=$2 WHY=$3
+backup=/mnt/nvme/vms/$VM/towerui-$STAMP.xml
+if ! e=$(virsh define "$R$backup" 2>&1 >/dev/null); then
+	logl "$VM RESTORE FAILED backup=$backup after $WHY"
+	echo "FAILED: virsh define: $e" >&2
+	exit 1
+fi
+logl "$VM RESTORED backup=$backup after $WHY" || : # the definition is restored either way
+`
+
+// ArgvRestoreVM defines again the copy of name's definition that the define stamped stamp kept
+// (restoreScript), with why for vm-zvol.log; a control character in why, which would split its line
+// there, becomes a space.
+func ArgvRestoreVM(name, stamp, why string) []string {
+	why = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, why)
+	return []string{"sh", "-c", restoreScript, "towerui-restore", name, stamp, why}
+}
+
+// RestoreVM runs ArgvRestoreVM under Tower's lock.
+func RestoreVM(ctx context.Context, r runner.Runner, name, stamp, why string) error {
+	_, err := Mutate(ctx, r, ArgvRestoreVM(name, stamp, why))
+	return err
+}
+
+// DefineVM redefines a VM from xml under Tower's lock and returns the backup's path on Tower.
+func DefineVM(ctx context.Context, r runner.Runner, name, stamp, xml string) (backup string, err error) {
+	res, err := mutateAt(ctx, r, LockPath, ArgvDefineVM(name, stamp), []byte(xml))
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(res.Stdout)), nil
+}
+
+// Delete: the promotes and prunes run one by one under the lock from DeleteVM, then deleteScript.
+
+func ArgvPromote(ds string) []string { return []string{"zfs", "promote", ds} }
+func ArgvDestroyRecursive(ds string) []string {
+	return []string{"zfs", "destroy", "-r", ds}
+}
+func ArgvSnapTxg(ds, snap string) []string {
+	return []string{"zfs", "get", "-Hp", "-o", "value", "createtxg", ds + "@" + snap}
+}
+func ArgvListSnapTxg(ds string) []string {
+	return []string{"zfs", "list", "-Hp", "-t", "snapshot", "-d", "1", "-o", "name,createtxg", ds}
+}
+
+// deleteScript is a delete's tail, once DeleteVM has promoted the clones and pruned what the
+// promotes moved: $1 name, $2 its dataset, $3 its directory, $4 its NVRAM file or "-" to keep it
+// (another domain names it), $5 its TPM state directory or "", all from names.go. It refuses unless
+// the domain is shut off: the policy checked that on a fresh read, but towerui's in-process lock
+// does not keep out a VM started by hand or by another towerui instance meanwhile, and undefining a
+// running domain only makes it transient. Then it undefines the domain with its NVRAM and TPM
+// state, removes what libvirt left of either (libvirt removes the state of a vTPM the definition
+// still has, not of one taken out of it), destroys the dataset, retried while the zvol is busy, and
+// removes the directory if the destroy left it. Each step is printed on stdout as it starts. There
+// is no undo: a failure stops it, with "FAILED at <step>: <why>" on stderr and "<name> DELETE
+// FAILED at <step>" in vm-zvol.log. A dropped link does not stop it: a mutation runs on after its
+// session closes, and SIGHUP and SIGPIPE are ignored, so a step printed to a closed session is lost
+// rather than fatal. Exit 2 = refused, 1 = failed.
+const deleteScript = scriptPrelude + `VM=$1 DS=$2 DIR=$3 NV=$4 TPM=$5
+trap '' HUP PIPE
+[ -n "$VM" ] && [ -n "$DS" ] && [ -n "$DIR" ] && [ -n "$NV" ] || refuse "the name, dataset, directory and NVRAM file must all be given"
+state=$(virsh domstate "$VM")
+[ "$state" = "shut off" ] || refuse "$VM is not shut off${state:+ ($state)}"
+step=
+at() { step=$1; printf '%s\n' "$1"; }
+failed() { # WHY
+	logl "$VM DELETE FAILED at $step"
+	printf 'FAILED at %s: %s\n' "$step" "$1" >&2
+	exit 1
+}
+at "virsh undefine $VM"
+e=$(virsh undefine --nvram --tpm "$VM" 2>&1 >/dev/null) || failed "$e"
+if [ "$NV" != - ] && [ -e "$R$NV" ]; then
+	at "rm -f $NV"
+	e=$(rm -f "$R$NV" 2>&1) || failed "$e"
+fi
+if [ -n "$TPM" ] && [ -e "$R$TPM" ]; then
+	at "rm -rf $TPM"
+	e=$(rm -rf "$R$TPM" 2>&1) || failed "$e"
+fi
+at "zfs destroy -r $DS"
+destroy_ds "$DS" || { e=$(zfs destroy -r "$DS" 2>&1 >/dev/null) || failed "$e"; }
+if [ -e "$R$DIR" ]; then
+	at "rm -rf $DIR"
+	e=$(rm -rf "$R$DIR" 2>&1) || failed "$e"
+fi
+logl "$VM DELETED" || : # the VM is gone either way: a log line that could not be written changes nothing
+`
+
+// ArgvDeleteTail runs deleteScript for the VM name, with its layout from names.go: uuid names its
+// TPM state, and one that is not in libvirt's form names none (libvirt's own --tpm still applies);
+// keepNVRAM leaves the NVRAM path alone whatever libvirt left there.
+func ArgvDeleteTail(name, uuid string, keepNVRAM bool) []string {
+	nv := NVRAMPath(name)
+	if keepNVRAM {
+		nv = "-"
+	}
+	return []string{"sh", "-c", deleteScript, "towerui-delete", name, VMDataset(name), VMDir(name), nv, TPMStateDir(uuid)}
+}
+
+// DeleteRefused reports whether err is the delete's tail refusing on Tower (the VM is not shut off
+// there): it touched nothing of the VM, and a delete once the VM is shut off picks up from there,
+// since a clone it promoted is no longer the VM's.
+func DeleteRefused(err error) bool {
+	var ce *CmdError
+	return errors.As(err, &ce) && ce.Exit == 2 && len(ce.Argv) > 3 && ce.Argv[3] == "towerui-delete"
+}
+
+// nvramNamedElsewhere reports whether a VM other than name has name's NVRAM path as its <nvram>, or
+// might have: while any other VM could not be read, the path is taken as named. name's own read
+// does not count: a definition towerui cannot parse is what a create's undo deletes.
+func nvramNamedElsewhere(st *State, name string) bool {
+	if !st.HasRead("vms") {
+		return true
+	}
+	for k := range st.Errors {
+		if k == "vms" || IsVMKey(k) && k != VMKey(name) {
+			return true
+		}
+	}
+	nv := NVRAMPath(name)
+	for _, vm := range st.VMs {
+		if vm.Name != name && vm.NVRAM == nv {
+			return true
+		}
+	}
+	return false
+}
+
+type SnapTxg struct {
+	Name string // the snapshot's name after the @
+	Txg  uint64
+}
+
+// ParseSnapTxg parses ArgvListSnapTxg's output: "<ds>@<snap>\t<createtxg>" per line.
+func ParseSnapTxg(b []byte) ([]SnapTxg, error) {
+	var out []SnapTxg
+	for _, l := range lines(b) {
+		name, txg, ok := strings.Cut(l, "\t")
+		if !ok {
+			return nil, fmt.Errorf("zfs list createtxg: %q", l)
+		}
+		_, snap, ok := strings.Cut(name, "@")
+		if !ok {
+			return nil, fmt.Errorf("zfs list createtxg: not a snapshot: %q", name)
+		}
+		n, err := strconv.ParseUint(strings.TrimSpace(txg), 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("zfs list createtxg %s: %w", name, err)
+		}
+		out = append(out, SnapTxg{Name: snap, Txg: n})
+	}
+	return out, nil
+}
+
+// snapTxg reads the createtxg of ds@snap.
+func snapTxg(ctx context.Context, r runner.Runner, ds, snap string) (uint64, error) {
+	out, err := read(ctx, r, ArgvSnapTxg(ds, snap)...)
+	if err != nil {
+		return 0, err
+	}
+	n, err := strconv.ParseUint(strings.TrimSpace(string(out)), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("zfs get createtxg %s@%s: %w", ds, snap, err)
+	}
+	return n, nil
+}
+
+// listSnapTxg reads the snapshots of ds with their createtxg (ParseSnapTxg).
+func listSnapTxg(ctx context.Context, r runner.Runner, ds string) ([]SnapTxg, error) {
+	out, err := read(ctx, r, ArgvListSnapTxg(ds)...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSnapTxg(out)
+}
+
+// DeleteVM removes a shut-off VM: every clone of one of its snapshots is promoted first and the
+// snapshots that the promote moved onto the clone (older than the clone's origin: the deleted
+// VM's own history, protected ones included) are destroyed there, each command under Tower's lock
+// on its own; then deleteScript, under the lock once, checks again that the VM is shut off and
+// removes the domain with its NVRAM and TPM state, its datasets and its directory; its NVRAM path
+// is kept when another VM names it, which the delete's policy checks only for the VM's own <nvram>,
+// so a VM with none would otherwise take another's UEFI variables with it. steps names
+// what ran, in words, for the failure message, the script's steps as it printed them, so the
+// failed one is last; none when nothing ran (the script refused, or another action held Tower's
+// lock, and there was no clone). A failure stops the sequence.
+func DeleteVM(ctx context.Context, r runner.Runner, st *State, name string) (steps []string, err error) {
+	ds := VMDataset(name)
+	step := func(format string, a ...any) { steps = append(steps, fmt.Sprintf(format, a...)) }
+	for _, d := range st.Datasets {
+		if !Within(d.Name, ds) {
+			continue
+		}
+		for _, s := range d.Snapshots {
+			clones, _, err := SnapInfo(ctx, r, d.Name, s.Name)
+			if err != nil {
+				step("read the clones of %s@%s", d.Name, s.Name)
+				return steps, err
+			}
+			for _, clone := range strings.Split(clones, ",") {
+				if clone = strings.TrimSpace(clone); clone == "" {
+					continue
+				}
+				step("zfs promote %s", clone)
+				if _, err := Mutate(ctx, r, ArgvPromote(clone)); err != nil {
+					return steps, err
+				}
+				origin, err := snapTxg(ctx, r, clone, s.Name)
+				if err != nil {
+					step("read the origin's createtxg on %s", clone)
+					return steps, err
+				}
+				moved, err := listSnapTxg(ctx, r, clone)
+				if err != nil {
+					step("list the snapshots of %s", clone)
+					return steps, err
+				}
+				for _, m := range moved {
+					if m.Txg >= origin {
+						continue
+					}
+					step("zfs destroy %s@%s", clone, m.Name)
+					if _, err := Mutate(ctx, r, ArgvDestroySnapshot(clone, m.Name)); err != nil {
+						return steps, err
+					}
+				}
+			}
+		}
+	}
+	uuid := ""
+	if vm := st.VM(name); vm != nil {
+		uuid = vm.UUID
+	}
+	keepNVRAM := nvramNamedElsewhere(st, name)
+	res, err := Mutate(ctx, r, ArgvDeleteTail(name, uuid, keepNVRAM))
+	steps = append(steps, lines(res.Stdout)...)
+	if errors.Is(err, runner.ErrTransport) { // the script may have run, in part or whole, unseen
+		could := []string{"virsh undefine " + name}
+		if !keepNVRAM {
+			could = append(could, "rm -f "+NVRAMPath(name))
+		}
+		if tpm := TPMStateDir(uuid); tpm != "" {
+			could = append(could, "rm -rf "+tpm)
+		}
+		could = append(could, "zfs destroy -r "+ds)
+		step("%s and rm -rf %s, some or none of them (Tower did not answer)", strings.Join(could, ", "), VMDir(name))
+	}
+	return steps, err
+}

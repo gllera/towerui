@@ -1,0 +1,30 @@
+[Unit]
+Description=towerui web UI for Tower
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/towerui serve --config %h/.config/towerui/config.toml
+EnvironmentFile=%h/.config/towerui/env
+TimeoutStopSec=200
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+# seccomp filters and a umask: a user unit has them without user namespaces
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictRealtime=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077
+# a read-only file system but for towerui's state dir, and a private /tmp: a user unit gets them
+# only where unprivileged user namespaces are allowed; a host that restricts them (stock Ubuntu's
+# kernel.apparmor_restrict_unprivileged_userns=1) may skip them silently. A
+# ReadWritePaths= path that does not exist fails the start, so towerui-update creates it.
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ReadWritePaths=%h/.local/state/towerui
+
+[Install]
+WantedBy=default.target

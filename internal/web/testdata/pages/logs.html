@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171d24" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+
+<title>Logs · Tower</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/VERSION/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/VERSION/icon-180.png">
+<link rel="stylesheet" href="/static/VERSION/style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/">Tower</a>
+  <nav class="tabs">
+    <a href="/">Overview</a>
+    <a href="/storage">Storage</a>
+    <a href="/shares">Shares</a>
+    <a href="/logs" aria-current="page">Logs</a>
+    <a href="/updates">Updates</a>
+  </nav>
+  <a class="refresh" href="/logs">Refresh</a>
+</header>
+<main>
+
+
+
+
+<h2>Logs</h2>
+<form method="get" action="/logs" class="logform">
+  <select name="src" aria-label="Log"><option value="messages" selected>messages</option><option value="qemu">qemu</option><option value="zpool-events">zpool-events</option><option value="boots">boots</option><option value="bless">bless</option><option value="stick-check">stick-check</option></select>
+  
+  <label class="lines"><span>Lines</span><input name="n" value="200" inputmode="numeric" size="4"></label>
+  <button>Show</button>
+</form>
+<p class="banner err">tail -n 200 /var/log/messages: exit 127: fake: no response for &#39;tail&#39; &#39;-n&#39; &#39;200&#39; &#39;/var/log/messages&#39;</p>
+
+
+</main>
+<footer>
+  <span>password</span><form method="post" action="/logout" class="inline"><button class="link">Sign out</button></form><a href="/job">Last job</a><span>towerui v9.9.9-test</span>
+</footer>
+</body>
+</html>

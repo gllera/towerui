@@ -1,0 +1,76 @@
+hdd	7546309455872	16299348971520	114688	1791159946	/mnt/hdd	-	-	yes
+hdd/SO	1231740928	16299348971520	1231740928	1791159963	/mnt/hdd/SO	-	-	yes
+hdd/backups	3030410412032	16299348971520	1917031092224	1791159963	/mnt/hdd/backups	-	-	yes
+hdd/backups/nvme	1113157918720	16299348971520	845201408	1791331317	none	-	-	yes
+hdd/backups/nvme@p0	11554816	-	844861440	1791331307	-	-	-	-
+hdd/backups/nvme@pre	364544	-	844890112	1791409142	-	-	-	-
+hdd/backups/nvme@cutover	0	-	845201408	1791412002	-	-	-	-
+hdd/backups/nvme/meh	98304	16299348971520	98304	1791331340	none	-	-	yes
+hdd/backups/nvme/meh@p0	0	-	98304	1791331307	-	-	-	-
+hdd/backups/nvme/meh@pre	0	-	98304	1791409142	-	-	-	-
+hdd/backups/nvme/meh@cutover	0	-	98304	1791412002	-	-	-	-
+hdd/backups/nvme/sys	491520	16299348971520	98304	1791331339	none	-	-	yes
+hdd/backups/nvme/sys@p0	0	-	98304	1791331307	-	-	-	-
+hdd/backups/nvme/sys@pre	0	-	98304	1791409142	-	-	-	-
+hdd/backups/nvme/sys@cutover	0	-	98304	1791412002	-	-	-	-
+hdd/backups/nvme/sys/libvirt	98304	16299348971520	98304	1791331340	none	-	-	yes
+hdd/backups/nvme/sys/libvirt@p0	0	-	98304	1791331307	-	-	-	-
+hdd/backups/nvme/sys/libvirt@pre	0	-	98304	1791409142	-	-	-	-
+hdd/backups/nvme/sys/libvirt@cutover	0	-	98304	1791412002	-	-	-	-
+hdd/backups/nvme/sys/log	98304	16299348971520	98304	1791331339	none	-	-	yes
+hdd/backups/nvme/sys/log@p0	0	-	98304	1791331307	-	-	-	-
+hdd/backups/nvme/sys/log@pre	0	-	98304	1791409142	-	-	-	-
+hdd/backups/nvme/sys/log@cutover	0	-	98304	1791412002	-	-	-	-
+hdd/backups/nvme/sys/qemu	98304	16299348971520	98304	1791331340	none	-	-	yes
+hdd/backups/nvme/sys/qemu@p0	0	-	98304	1791331307	-	-	-	-
+hdd/backups/nvme/sys/qemu@pre	0	-	98304	1791409142	-	-	-	-
+hdd/backups/nvme/sys/qemu@cutover	0	-	98304	1791412002	-	-	-	-
+hdd/backups/nvme/sys/samba	98304	16299348971520	98304	1791331340	none	-	-	yes
+hdd/backups/nvme/sys/samba@p0	0	-	98304	1791331307	-	-	-	-
+hdd/backups/nvme/sys/samba@pre	0	-	98304	1791409142	-	-	-	-
+hdd/backups/nvme/sys/samba@cutover	0	-	98304	1791412002	-	-	-	-
+hdd/backups/nvme/tank	98304	16299348971520	98304	1791331339	none	-	-	yes
+hdd/backups/nvme/tank@p0	0	-	98304	1791331307	-	-	-	-
+hdd/backups/nvme/tank@pre	0	-	98304	1791409142	-	-	-	-
+hdd/backups/nvme/tank@cutover	0	-	98304	1791412002	-	-	-	-
+hdd/backups/nvme/vms	1112299937792	16299348971520	98304	1791331340	none	-	-	yes
+hdd/backups/nvme/vms@p0	0	-	98304	1791331307	-	-	-	-
+hdd/backups/nvme/vms@pre	0	-	98304	1791409142	-	-	-	-
+hdd/backups/nvme/vms@cutover	0	-	98304	1791412002	-	-	-	-
+hdd/backups/nvme/vms/Desktop 11	248637145088	16299348971520	248637145088	1791331341	none	-	-	yes
+hdd/backups/nvme/vms/Desktop 11@p0	0	-	248637145088	1791331307	-	-	-	-
+hdd/backups/nvme/vms/Desktop 11@pre	0	-	248637145088	1791409142	-	-	-	-
+hdd/backups/nvme/vms/Desktop 11@cutover	0	-	248637145088	1791412002	-	-	-	-
+hdd/backups/nvme/vms/gateway	317483716608	16299348971520	286570106880	1791332282	none	-	-	yes
+hdd/backups/nvme/vms/gateway@p0	30878965760	-	249414762496	1791331307	-	-	-	-
+hdd/backups/nvme/vms/gateway@pre	34328576	-	286580379648	1791409142	-	-	-	-
+hdd/backups/nvme/vms/gateway@cutover	0	-	286570106880	1791412002	-	-	-	-
+hdd/backups/nvme/vms/puck.v2	546178977792	16299348971520	533765361664	1791333325	none	-	-	yes
+hdd/backups/nvme/vms/puck.v2@p0	12413616128	-	533656465408	1791331307	-	-	-	-
+hdd/backups/nvme/vms/puck.v2@pre	0	-	533765361664	1791409142	-	-	-	-
+hdd/backups/nvme/vms/puck.v2@cutover	0	-	533765361664	1791412002	-	-	-	-
+hdd/backups/nvme/vpn.win.10	98304	16299348971520	98304	1791335470	none	-	-	yes
+hdd/backups/nvme/vpn.win.10@p0	0	-	98304	1791331307	-	-	-	-
+hdd/backups/nvme/vpn.win.10@pre	0	-	98304	1791409142	-	-	-	-
+hdd/backups/nvme/vpn.win.10@cutover	0	-	98304	1791412002	-	-	-	-
+hdd/backups/toweros	221401088	16299348971520	221401088	1791191866	/mnt/hdd/backups/toweros	-	-	yes
+hdd/isos	117617393664	16299348971520	117617393664	1791159963	/mnt/hdd/isos	-	-	yes
+hdd/studio	51108282368	16299348971520	51108282368	1791159963	/mnt/hdd/studio	-	-	yes
+hdd/tank	4345894350848	16299348971520	4345894350848	1791159963	/mnt/hdd/tank	-	-	yes
+nvme	1315379767152	2553467213968	2460606896	1733504891	/mnt/nvme	-	-	yes
+nvme/meh	130944	2553467213968	130944	1739133694	/mnt/nvme/meh	-	-	yes
+nvme/sys	17682896	2553467213968	130944	1791191865	legacy	-	-	yes
+nvme/sys/libvirt	272800	2553467213968	272800	1791191865	legacy	-	-	yes
+nvme/sys/log	10906544	2553467213968	10906544	1791191866	legacy	-	-	yes
+nvme/sys/qemu	5401440	2553467213968	5401440	1791191865	legacy	-	-	yes
+nvme/sys/samba	971168	2553467213968	971168	1791191866	legacy	-	-	yes
+nvme/tank	130944	2553467213968	130944	1746265800	/mnt/nvme/tank	-	-	yes
+nvme/vms	1312579076864	2553467213968	130944	1791328473	/mnt/nvme/vms	-	-	yes
+nvme/vms/Desktop 11	300010834288	2553467213968	130944	1791329449	/mnt/nvme/vms/Desktop 11	-	-	yes
+nvme/vms/Desktop 11/disk0	300010703344	2553467213968	300010703344	1791728026	-	-	-	-
+nvme/vms/gateway	327701223696	2553467213968	130944	1791331103	/mnt/nvme/vms/gateway	-	-	yes
+nvme/vms/gateway/disk0	327701092752	2553467213968	327701092752	1791748818	-	-	-	-
+nvme/vms/puck	151473389408	2553467213968	163680	1791733958	/mnt/nvme/vms/puck	-	-	yes
+nvme/vms/puck.v2	533393498528	2553467213968	533393498528	1791330233	/mnt/nvme/vms/puck.v2	-	-	yes
+nvme/vms/puck/disk0	151473225728	2553467213968	151473225728	1791733958	-	unavailable	nvme/vms/puck/disk0	-
+nvme/vpn.win.10	130944	2553467213968	130944	1734129023	/mnt/nvme/vpn.win.10	-	-	yes

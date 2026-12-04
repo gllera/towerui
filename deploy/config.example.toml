@@ -1,0 +1,34 @@
+# ~/.config/towerui/config.toml — secrets go in ~/.config/towerui/env (TOWERUI_COOKIE_SECRET).
+listen = "127.0.0.1:8095"
+mode = "ssh"                        # "local" when started on Tower itself
+
+[ssh]
+host = "tower:22"                   # Tower's SSH address (default)
+user = "root"
+key = "~/.ssh/tower"
+known_hosts = "~/.ssh/known_hosts"  # Tower's host key must already be in it
+
+[access]
+enabled = true
+team = "TEAM"                       # TEAM.cloudflareaccess.com
+aud = "AUD_TAG"                     # the Access application's audience tag
+emails = ["you@example.com"]
+
+[password]
+enabled = true
+hash = "PASTE THE OUTPUT OF: towerui hash-password"
+
+[health]
+report = "~/.local/state/srv-watchdog/tower-health.report"
+
+[zfs]
+auto_lock = true                   # relock a VM's encrypted disk once the VM has stopped (default)
+
+[vms]
+protected = ["gateway"]            # never deleted or redefined from the UI (default; an explicit [] unprotects all)
+isos = "/mnt/hdd/isos"             # the ISO directory on Tower listed on the New VM form (default)
+
+[shares]
+smb_conf = "/var/lib/samba/towerui-shares.conf"   # the Samba include towerui renders the folder shares' SMB part into (default)
+nfs_exports = "/var/lib/nfs/towerui.exports"       # the NFS exports file it renders the folder shares' NFS part into, on nvme/sys/nfs, linked from /etc/exports.d by towerOS (default)
+repair = true                      # the sweep rewrites a file that drifted from the properties: a hand edit, a deleted dataset, a missing folder, an exportfs that rejected the last render (default)

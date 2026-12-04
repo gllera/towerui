@@ -1,0 +1,11 @@
+{{define "content"}}{{with .Data}}
+{{if .None}}<p class="muted">No job has run since Tower booted.</p>{{else}}
+<section class="card">
+  <div class="vmhead">
+  <h2>Last job</h2>
+  <p class="readout"><span>{{if .Done}}{{if eq .RC 0}}<b>Finished OK</b>{{else if .Refused}}<b>Refused</b>: another action was running{{else}}<b>Failed</b> (exit {{.RC}}){{end}}{{else}}<b>Running</b>, this page refreshes every 3 s{{end}}</span></p>
+  </div>
+  <p class="muted">{{.Cmd}}</p>
+  <pre>{{.Log}}</pre>
+</section>
+{{end}}{{end}}{{end}}

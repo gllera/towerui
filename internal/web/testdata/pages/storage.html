@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171d24" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+
+<title>Storage · Tower</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/VERSION/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/VERSION/icon-180.png">
+<link rel="stylesheet" href="/static/VERSION/style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/">Tower</a>
+  <nav class="tabs">
+    <a href="/">Overview</a>
+    <a href="/storage" aria-current="page">Storage</a>
+    <a href="/shares">Shares</a>
+    <a href="/logs">Logs</a>
+    <a href="/updates">Updates</a>
+  </nav>
+  <a class="refresh" href="/storage">Refresh</a>
+</header>
+<main>
+
+
+
+
+<h2>Pools</h2>
+<div class="poolrows">
+<section class="pool" id="pool-hdd"><span class="led on info" tabindex="0" role="img" aria-label="ONLINE"><span class="tip"><span>ONLINE</span><span>No known data errors</span></span></span><span class="name">hdd</span><span class="gauge"><i class="p31"></i></span><span class="pct">31%</span><span class="size">6.9 TiB of 21.8 TiB</span><button class="scan ok" popovertarget="scrub-hdd" title="Scrub hdd" aria-label="Scrub hdd: Last scrub 2026-10-06 09:36, took 7h 32m, 0 errors"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg></button>
+<div class="modal narrow" id="scrub-hdd" popover>
+  <div class="head"><h3>Scrub hdd</h3><button class="link" popovertarget="scrub-hdd" popovertargetaction="hide">Close</button></div>
+  <p class="scanlines"><span>Last scrub 2026-10-06 09:36</span><span>took 7h 32m</span><span>0 errors</span></p>
+  <div class="actions"><form method="post" action="/pool/hdd/scrub/start"><button>Start scrub</button></form></div>
+</div></section>
+<section class="pool" id="pool-nvme"><span class="led on info" tabindex="0" role="img" aria-label="ONLINE"><span class="tip"><span>ONLINE</span><span>No known data errors</span></span></span><span class="name">nvme</span><span class="gauge"><i class="p32"></i></span><span class="pct">32%</span><span class="size">1.8 TiB of 5.5 TiB</span><button class="scan idle" popovertarget="scrub-nvme" title="Scrub nvme" aria-label="Scrub nvme: Scrub running since 2026-10-10 10:00, 33% done, 00:40:46 to go"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
+<div class="modal narrow" id="scrub-nvme" popover>
+  <div class="head"><h3>Scrub nvme</h3><button class="link" popovertarget="scrub-nvme" popovertargetaction="hide">Close</button></div>
+  <p class="scanlines"><span>Scrub running since 2026-10-10 10:00</span><span>33% done</span><span>00:40:46 to go</span></p>
+  <div class="actions"><form method="post" action="/pool/nvme/scrub/pause"><button>Pause scrub</button></form><form method="post" action="/pool/nvme/scrub/cancel"><button>Cancel scrub</button></form></div>
+</div></section></div>
+<h2>Datasets <button class="link aside" popovertarget="ds-new">New dataset</button></h2>
+<div class="modal narrow" id="ds-new" popover>
+  <div class="head"><h3>New dataset</h3><button class="link" popovertarget="ds-new" popovertargetaction="hide">Close</button></div>
+  <form method="post" action="/dataset/create" class="form">
+    <label><span>Under</span><select name="parent"><option>hdd</option><option>hdd/studio</option><option>hdd/tank</option><option>nvme</option><option>nvme/data</option></select></label>
+    <label><span>Name</span><input name="name" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" required autofocus></label>
+    <label><span>Passphrase (optional)</span><input type="password" name="passphrase" autocomplete="new-password" minlength="8"></label>
+    <label><span>Passphrase again</span><input type="password" name="passphrase2" autocomplete="new-password"></label>
+    <p class="muted">A passphrase makes it an encrypted dataset with its own key; nothing stores the passphrase. Empty makes a plain one that inherits its parent's settings.</p>
+    <div class="actions"><button class="primary">Create</button></div>
+  </form>
+</div>
+
+<section class="card dense">
+  <h3><span class="kind info" tabindex="0" role="img" aria-label="filesystem, mounted at /mnt/nvme/data"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg><span class="tip"><span>filesystem, mounted at /mnt/nvme/data</span></span></span>nvme/data</h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">1.0 KiB<span class="tip"><span>1.0 KiB referenced</span><span>2.3 TiB available</span></span></span>
+    <button class="link ic snaps" popovertarget="snaps-nvme%2Fdata" title="1 snapshot" aria-label="1 snapshot"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9.5 5h5L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>1</button>
+    <button class="link ic del" popovertarget="del-nvme%2Fdata" title="Delete" aria-label="Delete nvme/data"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M9.5 7V4h5v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg></button>
+  </div>
+  
+  <div class="modal narrow" id="del-nvme%2Fdata" popover>
+    <div class="head"><h3>Delete nvme/data</h3><button class="link" popovertarget="del-nvme%2Fdata" popovertargetaction="hide">Close</button></div>
+    <form method="post" action="/dataset/delete" class="form">
+      <input type="hidden" name="dataset" value="nvme/data">
+      <p class="muted">Destroys the dataset and its 1 snapshot. There is no undo.</p>
+      <label class="check"><input type="checkbox" name="keep"> Keep its files: they are moved into nvme (/mnt/nvme/data stays a plain directory) before the dataset goes</label>
+      <label><span>Type <b>nvme/data</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required autofocus></label>
+      <div class="actions"><button class="red">Delete</button></div>
+    </form>
+  </div>
+  
+  
+  
+  <div class="modal" id="snaps-nvme%2Fdata" popover>
+    <div class="head"><h3>Snapshots of nvme/data</h3><button class="link" popovertarget="snaps-nvme%2Fdata" popovertargetaction="hide">Close</button></div>
+    <form method="post" action="/snapshot/create" class="row">
+      <input type="hidden" name="dataset" value="nvme/data">
+      <button title="Take a ui-* snapshot now">Snapshot</button>
+      <label class="check"><input type="checkbox" name="recursive"> recursive</label></form>
+    
+    
+  <div class="snap">
+    <div class="head"><span class="name">@ui-20261010-1100</span><span class="readout"><span>0 B</span><span>2026-10-11 15:52</span></span></div>
+    <div class="actions small">
+    
+    <details class="danger"><summary>Destroy</summary>
+      <form method="post" action="/snapshot/destroy">
+        <input type="hidden" name="dataset" value="nvme/data"><input type="hidden" name="snap" value="ui-20261010-1100">
+        <label><span>Type <b>ui-20261010-1100</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required></label>
+        <button class="red">Destroy</button></form>
+    </details>
+    
+    
+    </div>
+  </div>
+    
+  </div>
+</section>
+<section class="card dense">
+  <h3><span class="kind info" tabindex="0" role="img" aria-label="filesystem, mounted at /mnt/nvme/vms/Desktop 11"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg><span class="tip"><span>filesystem, mounted at /mnt/nvme/vms/Desktop 11</span></span></span>nvme/vms/Desktop 11 <span class="tagic info" tabindex="0" role="img" aria-label="The disk Desktop 11 boots from"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg><span class="tip"><span>The disk Desktop 11 boots from</span></span></span></h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">301.8 GiB<span class="tip"><span>301.8 GiB referenced</span><span>2.3 TiB available</span></span></span>
+    <button class="link ic snaps" popovertarget="snaps-nvme%2Fvms%2FDesktop%2011" title="2 snapshots" aria-label="2 snapshots"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9.5 5h5L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>2</button>
+    
+  </div>
+  
+  
+  
+  <div class="modal" id="snaps-nvme%2Fvms%2FDesktop%2011" popover>
+    <div class="head"><h3>Snapshots of nvme/vms/Desktop 11</h3><button class="link" popovertarget="snaps-nvme%2Fvms%2FDesktop%2011" popovertargetaction="hide">Close</button></div>
+    <form method="post" action="/snapshot/create" class="row">
+      <input type="hidden" name="dataset" value="nvme/vms/Desktop 11">
+      <button title="Take a ui-* snapshot now">Snapshot</button>
+      <label class="check"><input type="checkbox" name="recursive"> recursive</label></form>
+    
+    
+  <div class="snap">
+    <div class="head"><span class="name">@ui-20261010-1200</span><span class="readout"><span>0 B</span><span>2026-10-10 12:00</span></span></div>
+    <div class="actions small">
+    
+    <details class="danger"><summary>Destroy</summary>
+      <form method="post" action="/snapshot/destroy">
+        <input type="hidden" name="dataset" value="nvme/vms/Desktop 11"><input type="hidden" name="snap" value="ui-20261010-1200">
+        <label><span>Type <b>ui-20261010-1200</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required></label>
+        <button class="red">Destroy</button></form>
+    </details>
+    
+    
+    <details class="danger"><summary>Roll back</summary>
+      <form method="post" action="/snapshot/rollback">
+        <input type="hidden" name="dataset" value="nvme/vms/Desktop 11"><input type="hidden" name="snap" value="ui-20261010-1200">
+        <p>Desktop 11 must be shut off. Every newer snapshot of nvme/vms/Desktop 11 is destroyed. The vTPM and nvram state are not rolled back.</p>
+        <label><span>Type <b>Desktop 11</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required></label>
+        <button class="red">Roll back</button></form>
+    </details>
+    
+    </div>
+  </div>
+    <p class="sub">Made elsewhere</p>
+    
+  <div class="snap">
+    <div class="head"><span class="name">@cutover</span><span class="tag">protected</span><span class="readout"><span>0 B</span><span>2026-10-07 22:26</span></span></div>
+    <div class="actions small">
+    
+    
+    <details class="danger"><summary>Roll back</summary>
+      <form method="post" action="/snapshot/rollback">
+        <input type="hidden" name="dataset" value="nvme/vms/Desktop 11"><input type="hidden" name="snap" value="cutover">
+        <p>Desktop 11 must be shut off. Every newer snapshot of nvme/vms/Desktop 11 is destroyed. The vTPM and nvram state are not rolled back.</p>
+        <label><span>Type <b>Desktop 11</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required></label>
+        <button class="red">Roll back</button></form>
+    </details>
+    
+    </div>
+  </div>
+  </div>
+</section>
+<section class="card dense">
+  <h3><span class="kind info" tabindex="0" role="img" aria-label="filesystem, mounted at /mnt/nvme/vms/gateway"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg><span class="tip"><span>filesystem, mounted at /mnt/nvme/vms/gateway</span></span></span>nvme/vms/gateway <span class="tagic info" tabindex="0" role="img" aria-label="The disk gateway boots from"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg><span class="tip"><span>The disk gateway boots from</span></span></span></h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">389.0 GiB<span class="tip"><span>386.6 GiB referenced</span><span>2.3 TiB available</span></span></span>
+    <button class="link ic snaps" popovertarget="snaps-nvme%2Fvms%2Fgateway" title="1 snapshot" aria-label="1 snapshot"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9.5 5h5L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>1</button>
+    
+  </div>
+  
+  
+  
+  <div class="modal" id="snaps-nvme%2Fvms%2Fgateway" popover>
+    <div class="head"><h3>Snapshots of nvme/vms/gateway</h3><button class="link" popovertarget="snaps-nvme%2Fvms%2Fgateway" popovertargetaction="hide">Close</button></div>
+    <form method="post" action="/snapshot/create" class="row">
+      <input type="hidden" name="dataset" value="nvme/vms/gateway">
+      <button title="Take a ui-* snapshot now">Snapshot</button>
+      <label class="check"><input type="checkbox" name="recursive"> recursive</label></form>
+    
+    
+    <p class="sub">Made elsewhere</p>
+    
+  <div class="snap">
+    <div class="head"><span class="name">@cutover</span><span class="tag">protected</span><span class="readout"><span>2.4 GiB</span><span>2026-10-07 22:26</span></span></div>
+    <div class="actions small">
+    
+    
+    <details class="danger"><summary>Roll back</summary>
+      <form method="post" action="/snapshot/rollback">
+        <input type="hidden" name="dataset" value="nvme/vms/gateway"><input type="hidden" name="snap" value="cutover">
+        <p>gateway must be shut off. Every newer snapshot of nvme/vms/gateway is destroyed. The vTPM and nvram state are not rolled back.</p>
+        <label><span>Type <b>gateway</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required></label>
+        <button class="red">Roll back</button></form>
+    </details>
+    
+    </div>
+  </div>
+  </div>
+</section>
+<section class="card dense">
+  <h3><span class="kind info" tabindex="0" role="img" aria-label="filesystem, mounted at /mnt/nvme/vms/puck.v2"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg><span class="tip"><span>filesystem, mounted at /mnt/nvme/vms/puck.v2</span></span></span>nvme/vms/puck.v2 <span class="tagic info" tabindex="0" role="img" aria-label="The disk puck.v2 boots from"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg><span class="tip"><span>The disk puck.v2 boots from</span></span></span></h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">528.0 GiB<span class="tip"><span>496.8 GiB referenced</span><span>2.3 TiB available</span></span></span>
+    <button class="link ic snaps" popovertarget="snaps-nvme%2Fvms%2Fpuck.v2" title="1 snapshot" aria-label="1 snapshot"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9.5 5h5L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>1</button>
+    
+  </div>
+  
+  
+  
+  <div class="modal" id="snaps-nvme%2Fvms%2Fpuck.v2" popover>
+    <div class="head"><h3>Snapshots of nvme/vms/puck.v2</h3><button class="link" popovertarget="snaps-nvme%2Fvms%2Fpuck.v2" popovertargetaction="hide">Close</button></div>
+    <form method="post" action="/snapshot/create" class="row">
+      <input type="hidden" name="dataset" value="nvme/vms/puck.v2">
+      <button title="Take a ui-* snapshot now">Snapshot</button>
+      <label class="check"><input type="checkbox" name="recursive"> recursive</label></form>
+    
+    
+    <p class="sub">Made elsewhere</p>
+    
+  <div class="snap">
+    <div class="head"><span class="name">@cutover</span><span class="tag">protected</span><span class="readout"><span>31.2 GiB</span><span>2026-10-07 22:26</span></span></div>
+    <div class="actions small">
+    
+    
+    <details class="danger"><summary>Roll back</summary>
+      <form method="post" action="/snapshot/rollback">
+        <input type="hidden" name="dataset" value="nvme/vms/puck.v2"><input type="hidden" name="snap" value="cutover">
+        <p>puck.v2 must be shut off. Every newer snapshot of nvme/vms/puck.v2 is destroyed. The vTPM and nvram state are not rolled back.</p>
+        <label><span>Type <b>puck.v2</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required></label>
+        <button class="red">Roll back</button></form>
+    </details>
+    
+    </div>
+  </div>
+  </div>
+</section>
+<section class="card dense">
+  <h3><span class="kind info" tabindex="0" role="img" aria-label="volume (zvol)"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span class="tip"><span>volume (zvol)</span></span></span>nvme/vms/puck/disk0 <span class="tagic info" tabindex="0" role="img" aria-label="The disk puck boots from"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg><span class="tip"><span>The disk puck boots from</span></span></span> <button class="tagic info" popovertarget="unlock-nvme%2Fvms%2Fpuck%2Fdisk0" aria-label="encrypted, locked: click to unlock it"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span class="tip"><span>encrypted, locked: its key is not loaded</span><span>Click to unlock it</span></span></button></h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">141.1 GiB<span class="tip"><span>141.1 GiB referenced</span><span>2.3 TiB available</span></span></span>
+    <button class="link ic snaps" popovertarget="snaps-nvme%2Fvms%2Fpuck%2Fdisk0" title="No snapshots" aria-label="No snapshots"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9.5 5h5L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>0</button>
+    
+  </div>
+  
+  
+  <div class="modal narrow" id="unlock-nvme%2Fvms%2Fpuck%2Fdisk0" popover>
+    <div class="head"><h3>Unlock nvme/vms/puck/disk0</h3><button class="link" popovertarget="unlock-nvme%2Fvms%2Fpuck%2Fdisk0" popovertargetaction="hide">Close</button></div>
+    <form method="post" action="/dataset/unlock" class="form">
+      <input type="hidden" name="dataset" value="nvme/vms/puck/disk0">
+      <label><span>Passphrase</span><input type="password" name="passphrase" autocomplete="off" required autofocus></label>
+      <p class="muted">Loads the disk's key on Tower; it locks again on its own once puck has stopped.</p>
+      <div class="actions"><button class="primary">Unlock</button></div>
+    </form>
+  </div>
+  
+  
+  <div class="modal" id="snaps-nvme%2Fvms%2Fpuck%2Fdisk0" popover>
+    <div class="head"><h3>Snapshots of nvme/vms/puck/disk0</h3><button class="link" popovertarget="snaps-nvme%2Fvms%2Fpuck%2Fdisk0" popovertargetaction="hide">Close</button></div>
+    <form method="post" action="/snapshot/create" class="row">
+      <input type="hidden" name="dataset" value="nvme/vms/puck/disk0">
+      <button title="Take a ui-* snapshot now">Snapshot</button>
+      <label class="check"><input type="checkbox" name="recursive"> recursive</label></form>
+    <p class="muted">None yet.</p>
+    
+    
+  </div>
+</section>
+<details class="card"><summary>Other datasets (8)</summary>
+
+<section class="card dense">
+  <h3><span class="kind info" tabindex="0" role="img" aria-label="filesystem, mounted at /mnt/nvme"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg><span class="tip"><span>filesystem, mounted at /mnt/nvme</span></span></span>nvme</h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">1.2 TiB<span class="tip"><span>2.3 GiB referenced</span><span>2.3 TiB available</span></span></span>
+    <button class="link ic snaps" popovertarget="snaps-nvme" title="1 snapshot" aria-label="1 snapshot"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9.5 5h5L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>1</button>
+    
+  </div>
+  
+  
+  
+  <div class="modal" id="snaps-nvme" popover>
+    <div class="head"><h3>Snapshots of nvme</h3><button class="link" popovertarget="snaps-nvme" popovertargetaction="hide">Close</button></div>
+    <form method="post" action="/snapshot/create" class="row">
+      <input type="hidden" name="dataset" value="nvme">
+      <button title="Take a ui-* snapshot now">Snapshot</button>
+      <label class="check"><input type="checkbox" name="recursive"> recursive</label></form>
+    
+    
+    <p class="sub">Made elsewhere</p>
+    
+  <div class="snap">
+    <div class="head"><span class="name">@cutover</span><span class="tag">protected</span><span class="readout"><span>138.5 KiB</span><span>2026-10-07 22:26</span></span></div>
+    
+    
+    
+    
+  </div>
+  </div>
+</section>
+<section class="card dense">
+  <h3><span class="kind info off" tabindex="0" role="img" aria-label="filesystem, not mounted"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg><span class="tip"><span>filesystem, not mounted</span></span></span>nvme/sys</h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">399.6 KiB<span class="tip"><span>127.9 KiB referenced</span><span>2.3 TiB available</span></span></span>
+    <button class="link ic snaps" popovertarget="snaps-nvme%2Fsys" title="No snapshots" aria-label="No snapshots"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9.5 5h5L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>0</button>
+    
+  </div>
+  
+  
+  
+  <div class="modal" id="snaps-nvme%2Fsys" popover>
+    <div class="head"><h3>Snapshots of nvme/sys</h3><button class="link" popovertarget="snaps-nvme%2Fsys" popovertargetaction="hide">Close</button></div>
+    <form method="post" action="/snapshot/create" class="row">
+      <input type="hidden" name="dataset" value="nvme/sys">
+      <button title="Take a ui-* snapshot now">Snapshot</button>
+      <label class="check"><input type="checkbox" name="recursive"> recursive</label></form>
+    <p class="muted">None yet.</p>
+    
+    
+  </div>
+</section>
+<section class="card dense">
+  <h3><span class="kind info" tabindex="0" role="img" aria-label="filesystem, mounted at /var/lib/libvirt"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg><span class="tip"><span>filesystem, mounted at /var/lib/libvirt</span></span></span>nvme/sys/libvirt</h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">271.7 KiB<span class="tip"><span>271.7 KiB referenced</span><span>2.3 TiB available</span></span></span>
+    <button class="link ic snaps" popovertarget="snaps-nvme%2Fsys%2Flibvirt" title="No snapshots" aria-label="No snapshots"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9.5 5h5L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>0</button>
+    
+  </div>
+  
+  
+  
+  <div class="modal" id="snaps-nvme%2Fsys%2Flibvirt" popover>
+    <div class="head"><h3>Snapshots of nvme/sys/libvirt</h3><button class="link" popovertarget="snaps-nvme%2Fsys%2Flibvirt" popovertargetaction="hide">Close</button></div>
+    <form method="post" action="/snapshot/create" class="row">
+      <input type="hidden" name="dataset" value="nvme/sys/libvirt">
+      <button title="Take a ui-* snapshot now">Snapshot</button>
+      <label class="check"><input type="checkbox" name="recursive"> recursive</label></form>
+    <p class="muted">None yet.</p>
+    
+    
+  </div>
+</section>
+<section class="card dense">
+  <h3><span class="kind info off" tabindex="0" role="img" aria-label="filesystem, not mounted"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg><span class="tip"><span>filesystem, not mounted</span></span></span>nvme/vms</h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">1.2 TiB<span class="tip"><span>127.9 KiB referenced</span><span>2.3 TiB available</span></span></span>
+    <button class="link ic snaps" popovertarget="snaps-nvme%2Fvms" title="1 snapshot" aria-label="1 snapshot"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9.5 5h5L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>1</button>
+    
+  </div>
+  
+  
+  
+  <div class="modal" id="snaps-nvme%2Fvms" popover>
+    <div class="head"><h3>Snapshots of nvme/vms</h3><button class="link" popovertarget="snaps-nvme%2Fvms" popovertargetaction="hide">Close</button></div>
+    <form method="post" action="/snapshot/create" class="row">
+      <input type="hidden" name="dataset" value="nvme/vms">
+      <button title="Take a ui-* snapshot now">Snapshot</button>
+      <label class="check"><input type="checkbox" name="recursive"> recursive</label></form>
+    
+    
+    <p class="sub">Made elsewhere</p>
+    
+  <div class="snap">
+    <div class="head"><span class="name">@cutover</span><span class="tag">protected</span><span class="readout"><span>0 B</span><span>2026-10-07 22:26</span></span></div>
+    
+    
+    
+    
+  </div>
+  </div>
+</section>
+<section class="card dense">
+  <h3><span class="kind info" tabindex="0" role="img" aria-label="filesystem, mounted at /mnt/nvme/vms/puck"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg><span class="tip"><span>filesystem, mounted at /mnt/nvme/vms/puck</span></span></span>nvme/vms/puck</h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">141.1 GiB<span class="tip"><span>159.8 KiB referenced</span><span>2.3 TiB available</span></span></span>
+    <button class="link ic snaps" popovertarget="snaps-nvme%2Fvms%2Fpuck" title="No snapshots" aria-label="No snapshots"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9.5 5h5L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>0</button>
+    
+  </div>
+  
+  
+  
+  <div class="modal" id="snaps-nvme%2Fvms%2Fpuck" popover>
+    <div class="head"><h3>Snapshots of nvme/vms/puck</h3><button class="link" popovertarget="snaps-nvme%2Fvms%2Fpuck" popovertargetaction="hide">Close</button></div>
+    <form method="post" action="/snapshot/create" class="row">
+      <input type="hidden" name="dataset" value="nvme/vms/puck">
+      <button title="Take a ui-* snapshot now">Snapshot</button>
+      <label class="check"><input type="checkbox" name="recursive"> recursive</label></form>
+    <p class="muted">None yet.</p>
+    
+    
+  </div>
+</section>
+<section class="card dense">
+  <h3><span class="kind info" tabindex="0" role="img" aria-label="filesystem, mounted at /mnt/hdd"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg><span class="tip"><span>filesystem, mounted at /mnt/hdd</span></span></span>hdd</h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">6.9 TiB<span class="tip"><span>112.0 KiB referenced</span><span>14.8 TiB available</span></span></span>
+    <button class="link ic snaps" popovertarget="snaps-hdd" title="No snapshots" aria-label="No snapshots"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9.5 5h5L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>0</button>
+    
+  </div>
+  
+  
+  
+  <div class="modal" id="snaps-hdd" popover>
+    <div class="head"><h3>Snapshots of hdd</h3><button class="link" popovertarget="snaps-hdd" popovertargetaction="hide">Close</button></div>
+    <form method="post" action="/snapshot/create" class="row">
+      <input type="hidden" name="dataset" value="hdd">
+      <button title="Take a ui-* snapshot now">Snapshot</button>
+      </form>
+    <p class="muted">None yet.</p>
+    
+    
+  </div>
+</section>
+<section class="card dense">
+  <h3><span class="kind info" tabindex="0" role="img" aria-label="filesystem, mounted at /mnt/hdd/studio"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg><span class="tip"><span>filesystem, mounted at /mnt/hdd/studio</span></span></span>hdd/studio</h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">1.8 TiB<span class="tip"><span>1.8 TiB referenced</span><span>14.8 TiB available</span></span></span>
+    <button class="link ic snaps" popovertarget="snaps-hdd%2Fstudio" title="No snapshots" aria-label="No snapshots"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9.5 5h5L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>0</button>
+    
+  </div>
+  
+  
+  
+  <div class="modal" id="snaps-hdd%2Fstudio" popover>
+    <div class="head"><h3>Snapshots of hdd/studio</h3><button class="link" popovertarget="snaps-hdd%2Fstudio" popovertargetaction="hide">Close</button></div>
+    <form method="post" action="/snapshot/create" class="row">
+      <input type="hidden" name="dataset" value="hdd/studio">
+      <button title="Take a ui-* snapshot now">Snapshot</button>
+      <label class="check"><input type="checkbox" name="recursive"> recursive</label></form>
+    <p class="muted">None yet.</p>
+    
+    
+  </div>
+</section>
+<section class="card dense">
+  <h3><span class="kind info" tabindex="0" role="img" aria-label="filesystem, mounted at /mnt/hdd/tank"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg><span class="tip"><span>filesystem, mounted at /mnt/hdd/tank</span></span></span>hdd/tank</h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">465.7 GiB<span class="tip"><span>465.7 GiB referenced</span><span>14.8 TiB available</span></span></span>
+    <button class="link ic snaps" popovertarget="snaps-hdd%2Ftank" title="No snapshots" aria-label="No snapshots"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9.5 5h5L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>0</button>
+    
+  </div>
+  
+  
+  
+  <div class="modal" id="snaps-hdd%2Ftank" popover>
+    <div class="head"><h3>Snapshots of hdd/tank</h3><button class="link" popovertarget="snaps-hdd%2Ftank" popovertargetaction="hide">Close</button></div>
+    <form method="post" action="/snapshot/create" class="row">
+      <input type="hidden" name="dataset" value="hdd/tank">
+      <button title="Take a ui-* snapshot now">Snapshot</button>
+      <label class="check"><input type="checkbox" name="recursive"> recursive</label></form>
+    <p class="muted">None yet.</p>
+    
+    
+  </div>
+</section>
+</details>
+<details class="card"><summary>Backups (read-only)</summary>
+
+<section class="card dense">
+  <h3><span class="kind info" tabindex="0" role="img" aria-label="filesystem, mounted at /mnt/hdd/backups"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg><span class="tip"><span>filesystem, mounted at /mnt/hdd/backups</span></span></span>hdd/backups</h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">2.8 TiB<span class="tip"><span>1.7 TiB referenced</span><span>14.8 TiB available</span></span></span>
+    <span class="ic snaps" title="No snapshots, and none can be taken: hdd/backups is read-only" role="img" aria-label="No snapshots, and none can be taken: hdd/backups is read-only"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9.5 5h5L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>0</span>
+    
+  </div>
+  
+  
+  
+  
+</section>
+<section class="card dense">
+  <h3><span class="kind info off" tabindex="0" role="img" aria-label="filesystem, not mounted"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg><span class="tip"><span>filesystem, not mounted</span></span></span>hdd/backups/nvme</h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">1.0 TiB<span class="tip"><span>806.0 MiB referenced</span><span>14.8 TiB available</span></span></span>
+    <button class="link ic snaps" popovertarget="snaps-hdd%2Fbackups%2Fnvme" title="3 snapshots" aria-label="3 snapshots"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9.5 5h5L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>3</button>
+    
+  </div>
+  
+  
+  
+  <div class="modal" id="snaps-hdd%2Fbackups%2Fnvme" popover>
+    <div class="head"><h3>Snapshots of hdd/backups/nvme</h3><button class="link" popovertarget="snaps-hdd%2Fbackups%2Fnvme" popovertargetaction="hide">Close</button></div>
+    
+    
+    
+  <div class="snap">
+    <div class="head"><span class="name">@ui-20261001-0000</span><span class="tag">protected</span><span class="readout"><span>0 B</span><span>2026-10-07 22:26</span></span></div>
+    
+    
+    
+    
+  </div>
+    <p class="sub">Made elsewhere</p>
+    
+  <div class="snap">
+    <div class="head"><span class="name">@p0</span><span class="tag">protected</span><span class="readout"><span>11.0 MiB</span><span>2026-10-07 00:01</span></span></div>
+    
+    
+    
+    
+  </div>
+  <div class="snap">
+    <div class="head"><span class="name">@cutover</span><span class="tag">protected</span><span class="readout"><span>0 B</span><span>2026-10-07 22:26</span></span></div>
+    
+    
+    
+    
+  </div>
+  </div>
+</section>
+</details>
+
+
+</main>
+<footer>
+  <span>password</span><form method="post" action="/logout" class="inline"><button class="link">Sign out</button></form><a href="/job">Last job</a><span>towerui v9.9.9-test</span>
+</footer>
+</body>
+</html>

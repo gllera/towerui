@@ -1,0 +1,13 @@
+{{define "content"}}
+<section class="card narrow">
+  <h2>Sign in</h2>
+  {{if .Data.Password}}
+  <form method="post" action="/login">
+    <label>Password<input type="password" name="password" autocomplete="current-password" required autofocus></label>
+    <button class="primary">Sign in</button>
+  </form>
+  {{else}}
+  <p>Open Tower through its Cloudflare Access address to sign in.</p>
+  {{end}}
+</section>
+{{end}}

@@ -1,0 +1,951 @@
+package tower_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/gllera/towerui/internal/runner"
+	"github.com/gllera/towerui/internal/tower"
+)
+
+// stubRoot sets up a fake Tower under a temp dir: stub virsh/zfs/udevadm on PATH, TOWERUI_R as the
+// path root, STUB_LOG for the call log, the pools and hdd/tank and hdd/studio as the only mount
+// points. It returns the root and a reader of the log.
+func stubRoot(t *testing.T) (root string, calls func() string) {
+	t.Helper()
+	root = t.TempDir()
+	stubs, err := filepath.Abs("testdata/stubs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", stubs+":"+os.Getenv("PATH"))
+	t.Setenv("TOWERUI_R", root)
+	t.Setenv("TOWERUI_RETRY_SLEEP", "0")
+	log := filepath.Join(root, "calls.log")
+	t.Setenv("STUB_LOG", log)
+	t.Setenv("STUB_DOMAINS", "")
+	t.Setenv("STUB_DATASETS", "")
+	t.Setenv("STUB_FAIL", "")
+	t.Setenv("STUB_FAIL_ONCE", "")
+	t.Setenv("STUB_XML", "")
+	t.Setenv("STUB_MOUNTPOINTS", "/mnt/hdd|/mnt/nvme|/mnt/hdd/tank|/mnt/hdd/studio") // the pools and the holders the share tests use
+	t.Setenv("STUB_HOOK", "")
+	mustWrite(t, filepath.Join(root, "usr/share/OVMF/OVMF_VARS.fd"), "VARS-TEMPLATE")
+	if err := os.MkdirAll(filepath.Join(root, "etc/libvirt/qemu/nvram"), 0o700); err != nil { // libvirt's, exists on Tower
+		t.Fatal(err)
+	}
+	return root, func() string { b, _ := os.ReadFile(log); return string(b) }
+}
+
+func mustWrite(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readFile(t *testing.T, path string) (string, os.FileMode) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	fi, _ := os.Stat(path)
+	return string(b), fi.Mode().Perm()
+}
+
+// inOrder checks that each needle occurs in hay after the previous one.
+func inOrder(t *testing.T, hay string, needles ...string) {
+	t.Helper()
+	pos := 0
+	for _, n := range needles {
+		i := strings.Index(hay[pos:], n)
+		if i < 0 {
+			t.Fatalf("missing %q after position %d in:\n%s", n, pos, hay)
+		}
+		pos += i + len(n)
+	}
+}
+
+const blankXML = "<domain type='kvm'>\n  <name>ui-test</name>\n  <memory unit='GiB'>1</memory>\n</domain>\n"
+
+func TestArgvCreateVMShape(t *testing.T) {
+	c := tower.CreateSpec{Name: "ui-test", Bytes: 1 << 30, Encrypt: true, ISO: "/mnt/hdd/isos/u.iso", XML: blankXML, Passphrase: "pw"}
+	argv := tower.ArgvCreateVM(c)
+	if argv[0] != "sh" || argv[1] != "-c" || argv[3] != "towerui-create" || !slices.Equal(argv[4:], []string{"ui-test", "1073741824", "1", "/mnt/hdd/isos/u.iso"}) {
+		t.Fatalf("argv %q", argv)
+	}
+	for _, a := range argv {
+		if strings.Contains(a, "pw") || strings.Contains(a, "<domain") {
+			t.Fatalf("secret or XML in argv: %q", a)
+		}
+	}
+	if got := string(tower.CreateStdin(c)); got != "pw\n"+blankXML {
+		t.Fatalf("stdin %q", got)
+	}
+	c.Encrypt = false
+	if got := string(tower.CreateStdin(c)); got != blankXML || tower.ArgvCreateVM(c)[6] != "0" {
+		t.Fatalf("plain stdin %q argv %q", got, tower.ArgvCreateVM(c))
+	}
+}
+
+func runCreate(t *testing.T, root string, c tower.CreateSpec) (runner.Result, error) {
+	t.Helper()
+	mustWrite(t, filepath.Join(root, "dev/zvol/nvme/vms", c.Name, "disk0"), "")
+	return runner.Local{}.Run(context.Background(), tower.ArgvCreateVM(c), tower.CreateStdin(c))
+}
+
+func TestCreateScriptLocally(t *testing.T) {
+	root, calls := stubRoot(t)
+	res, err := runCreate(t, root, tower.CreateSpec{Name: "ui-test", Bytes: 1 << 30, XML: blankXML})
+	if err != nil || res.Exit != 0 {
+		t.Fatalf("exit %d err %v stderr %s", res.Exit, err, res.Stderr)
+	}
+	inOrder(t, calls(),
+		"virsh dominfo ui-test", "zfs list -H -o name nvme/vms/ui-test",
+		"zfs create -o toweros:new=", " nvme/vms/ui-test\n",
+		"zfs create -s -V 1073741824 -o volblocksize=16K -o compression=lz4 nvme/vms/ui-test/disk0\n",
+		"udevadm settle", "virsh define "+root+"/mnt/nvme/vms/ui-test/create.xml\n")
+	if xml, mode := readFile(t, filepath.Join(root, "mnt/nvme/vms/ui-test/create.xml")); xml != blankXML || mode != 0o600 {
+		t.Fatalf("create.xml %q %o", xml, mode)
+	}
+	if nv, mode := readFile(t, filepath.Join(root, "etc/libvirt/qemu/nvram/ui-test_VARS.fd")); nv != "VARS-TEMPLATE" || mode != 0o600 {
+		t.Fatalf("nvram %q %o", nv, mode)
+	}
+	log, _ := readFile(t, filepath.Join(root, "var/log/toweros/vm-zvol.log"))
+	if !strings.Contains(log, " ui-test CREATED ") || !strings.Contains(log, "enc=0") || strings.Count(log, "\n") != 1 {
+		t.Fatalf("log %q", log)
+	}
+}
+
+func TestCreateScriptEncrypted(t *testing.T) {
+	root, calls := stubRoot(t)
+	res, err := runCreate(t, root, tower.CreateSpec{Name: "ui-test", Bytes: 1 << 30, Encrypt: true, XML: blankXML, Passphrase: "pw"})
+	if err != nil || res.Exit != 0 {
+		t.Fatalf("exit %d err %v stderr %s", res.Exit, err, res.Stderr)
+	}
+	c := calls()
+	inOrder(t, c, "-o compression=lz4 -o encryption=aes-256-gcm -o keyformat=passphrase -o keylocation=file://"+root+"/run/towerui.key.",
+		" nvme/vms/ui-test/disk0\n", "zfs set keylocation=prompt nvme/vms/ui-test/disk0\n", "virsh define")
+	if left, _ := filepath.Glob(filepath.Join(root, "run", "towerui.key.*")); len(left) != 0 {
+		t.Fatalf("key file left: %v", left)
+	}
+	if strings.Contains(c, "pw") {
+		t.Fatalf("passphrase in a command line:\n%s", c)
+	}
+}
+
+func TestCreateScriptRefuses(t *testing.T) {
+	root, calls := stubRoot(t)
+	spec := tower.CreateSpec{Name: "ui-test", Bytes: 1 << 30, XML: blankXML}
+	t.Setenv("STUB_DOMAINS", "puck|ui-test")
+	res, _ := runCreate(t, root, spec)
+	if res.Exit != 2 || !strings.Contains(string(res.Stderr), "REFUSED: a domain 'ui-test' exists") || strings.Contains(calls(), "zfs create") {
+		t.Fatalf("domain exists: exit %d stderr %s calls %s", res.Exit, res.Stderr, calls())
+	}
+	t.Setenv("STUB_DOMAINS", "")
+	t.Setenv("STUB_DATASETS", "nvme/vms/ui-test")
+	if res, _ = runCreate(t, root, spec); res.Exit != 2 || !strings.Contains(string(res.Stderr), "nvme/vms/ui-test exists") {
+		t.Fatalf("dataset exists: exit %d stderr %s", res.Exit, res.Stderr)
+	}
+	t.Setenv("STUB_DATASETS", "")
+	spec.ISO = "/mnt/hdd/isos/missing.iso"
+	if res, _ = runCreate(t, root, spec); res.Exit != 2 || !strings.Contains(string(res.Stderr), "no ISO /mnt/hdd/isos/missing.iso") {
+		t.Fatalf("missing iso: exit %d stderr %s", res.Exit, res.Stderr)
+	}
+	if strings.Contains(calls(), "zfs create") {
+		t.Fatalf("a refusal wrote something: %s", calls())
+	}
+}
+
+func TestCreateScriptUndo(t *testing.T) {
+	root, calls := stubRoot(t)
+	spec := tower.CreateSpec{Name: "ui-test", Bytes: 1 << 30, XML: blankXML}
+	t.Setenv("STUB_FAIL", "virsh:define")
+	res, _ := runCreate(t, root, spec)
+	// as with real libvirt, the domain was never defined: no undefine is attempted, and the report says what was undone
+	if res.Exit != 1 || strings.TrimSpace(string(res.Stderr)) != "FAILED: virsh define: stub: virsh define failed; undone: nothing defined, nvme/vms/ui-test destroyed" {
+		t.Fatalf("exit %d stderr %q", res.Exit, res.Stderr)
+	}
+	inOrder(t, calls(), "virsh define", "zfs destroy -r nvme/vms/ui-test\n")
+	if strings.Contains(calls(), "undefine") {
+		t.Fatalf("undefine of a never-defined domain:\n%s", calls())
+	}
+	if _, err := os.Stat(filepath.Join(root, "etc/libvirt/qemu/nvram/ui-test_VARS.fd")); err == nil {
+		t.Fatal("nvram file left behind")
+	}
+	log, _ := readFile(t, filepath.Join(root, "var/log/toweros/vm-zvol.log"))
+	if !strings.Contains(log, "ui-test CREATE FAILED virsh define") {
+		t.Fatalf("log %q", log)
+	}
+
+	root, calls = stubRoot(t)
+	t.Setenv("STUB_FAIL", "zfs:create")
+	res, _ = runCreate(t, root, spec)
+	c := calls()
+	if res.Exit != 1 || strings.Contains(c, "virsh define") || strings.Contains(c, "zfs destroy") {
+		t.Fatalf("first create failing: exit %d calls %s", res.Exit, c)
+	}
+
+	// an undo step failing is reported once, not twice
+	root, _ = stubRoot(t)
+	t.Setenv("STUB_FAIL", "virsh:define zfs:destroy")
+	res, _ = runCreate(t, root, spec)
+	if got := strings.TrimSpace(string(res.Stderr)); got != "FAILED: virsh define: stub: virsh define failed; undone: zfs destroy -r nvme/vms/ui-test FAILED" {
+		t.Fatalf("stderr %q", got)
+	}
+}
+
+const copyXML = "<domain type='kvm'>\n  <name>puck-next</name>\n</domain>\n"
+
+func copyArgs(file bool) tower.CopyArgs {
+	a := tower.CopyArgs{Src: "puck", Name: "puck-next", SrcDataset: "nvme/vms/puck/disk0", Snap: "ui-20261018-1200",
+		SrcUUID: "81efe34f-ffc2-47b3-acab-d6e3a5ab0430", UUID: "11111111-2222-4333-8444-555555555555", XML: copyXML}
+	if file {
+		a.Src, a.SrcDataset, a.FileDisk = "puck.v2", "nvme/vms/puck.v2", true
+	}
+	return a
+}
+
+func runCopy(t *testing.T, root string, a tower.CopyArgs) (runner.Result, error) {
+	t.Helper()
+	if !a.FileDisk {
+		mustWrite(t, filepath.Join(root, "dev/zvol/nvme/vms", a.Name, "disk0"), "")
+	}
+	return runner.Local{}.Run(context.Background(), tower.ArgvCopyVM(a), []byte(a.XML))
+}
+
+func TestArgvCopyVMShape(t *testing.T) {
+	argv := tower.ArgvCopyVM(copyArgs(false))
+	if argv[0] != "sh" || argv[3] != "towerui-copy" || !slices.Equal(argv[4:], []string{"puck", "puck-next", "nvme/vms/puck/disk0", "zvol", "ui-20261018-1200",
+		"81efe34f-ffc2-47b3-acab-d6e3a5ab0430", "11111111-2222-4333-8444-555555555555"}) {
+		t.Fatalf("argv %q", argv)
+	}
+	if tower.ArgvCopyVM(copyArgs(true))[7] != "file" {
+		t.Fatal("file flag")
+	}
+}
+
+func TestCopyScriptZvol(t *testing.T) {
+	root, calls := stubRoot(t)
+	a := copyArgs(false)
+	mustWrite(t, filepath.Join(root, "etc/libvirt/qemu/nvram/puck_VARS.fd"), "PUCK-VARS")
+	mustWrite(t, filepath.Join(root, "var/lib/libvirt/swtpm", a.SrcUUID, "tpm2/tpm2-00.permall"), "TPM")
+	t.Setenv("STUB_DOMAINS", "puck")
+	t.Setenv("STUB_DATASETS", "nvme/vms/puck/disk0")
+	res, err := runCopy(t, root, a)
+	if err != nil || res.Exit != 0 {
+		t.Fatalf("exit %d err %v stderr %s\n%s", res.Exit, err, res.Stderr, calls())
+	}
+	inOrder(t, calls(),
+		"zfs snapshot nvme/vms/puck/disk0@ui-20261018-1200\n",
+		"zfs create -o toweros:new=", " nvme/vms/puck-next\n",
+		"zfs clone nvme/vms/puck/disk0@ui-20261018-1200 nvme/vms/puck-next/disk0\n",
+		"udevadm settle", "virsh define "+root+"/mnt/nvme/vms/puck-next/create.xml\n")
+	if nv, mode := readFile(t, filepath.Join(root, "etc/libvirt/qemu/nvram/puck-next_VARS.fd")); nv != "PUCK-VARS" || mode != 0o600 {
+		t.Fatalf("nvram %q %o", nv, mode)
+	}
+	if tpm, _ := readFile(t, filepath.Join(root, "var/lib/libvirt/swtpm", a.UUID, "tpm2/tpm2-00.permall")); tpm != "TPM" {
+		t.Fatalf("tpm state %q", tpm)
+	}
+	if x, mode := readFile(t, filepath.Join(root, "mnt/nvme/vms/puck-next/create.xml")); x != copyXML || mode != 0o600 {
+		t.Fatalf("create.xml %q %o", x, mode)
+	}
+	log, _ := readFile(t, filepath.Join(root, "var/log/toweros/vm-zvol.log"))
+	if !strings.Contains(log, " puck-next COPIED like=puck snap=ui-20261018-1200") {
+		t.Fatalf("log %q", log)
+	}
+}
+
+func TestCopyScriptFileDisk(t *testing.T) {
+	root, calls := stubRoot(t)
+	a := copyArgs(true)
+	mustWrite(t, filepath.Join(root, "etc/libvirt/qemu/nvram/puck.v2_VARS.fd"), "V2-VARS")
+	t.Setenv("STUB_DOMAINS", "puck.v2")
+	t.Setenv("STUB_DATASETS", "nvme/vms/puck.v2")
+	res, err := runCopy(t, root, a)
+	if err != nil || res.Exit != 0 {
+		t.Fatalf("exit %d err %v stderr %s", res.Exit, err, res.Stderr)
+	}
+	c := calls()
+	inOrder(t, c, "zfs snapshot nvme/vms/puck.v2@ui-20261018-1200\n", "zfs clone nvme/vms/puck.v2@ui-20261018-1200 nvme/vms/puck-next\n", "virsh define")
+	if strings.Contains(c, "zfs create") || strings.Contains(c, "udevadm") {
+		t.Fatalf("file copy made a dataset or waited for a zvol:\n%s", c)
+	}
+}
+
+func TestCopyScriptNoTPMState(t *testing.T) {
+	root, calls := stubRoot(t)
+	a := copyArgs(false)
+	mustWrite(t, filepath.Join(root, "etc/libvirt/qemu/nvram/puck_VARS.fd"), "PUCK-VARS")
+	t.Setenv("STUB_DOMAINS", "puck")
+	t.Setenv("STUB_DATASETS", "nvme/vms/puck/disk0")
+	if res, _ := runCopy(t, root, a); res.Exit != 0 || !strings.Contains(calls(), "virsh define") {
+		t.Fatalf("exit %d stderr %s", res.Exit, res.Stderr)
+	}
+	if _, err := os.Stat(filepath.Join(root, "var/lib/libvirt/swtpm", a.UUID)); err == nil {
+		t.Fatal("a swtpm dir was made from nothing")
+	}
+}
+
+func TestCopyScriptUndo(t *testing.T) {
+	root, calls := stubRoot(t)
+	a := copyArgs(false)
+	mustWrite(t, filepath.Join(root, "etc/libvirt/qemu/nvram/puck_VARS.fd"), "PUCK-VARS")
+	mustWrite(t, filepath.Join(root, "var/lib/libvirt/swtpm", a.SrcUUID, "tpm2/x"), "TPM")
+	t.Setenv("STUB_DOMAINS", "puck")
+	t.Setenv("STUB_DATASETS", "nvme/vms/puck/disk0")
+	t.Setenv("STUB_FAIL", "virsh:define")
+	res, _ := runCopy(t, root, a)
+	if res.Exit != 1 || !strings.HasPrefix(string(res.Stderr), "FAILED: virsh define") {
+		t.Fatalf("exit %d stderr %q", res.Exit, res.Stderr)
+	}
+	inOrder(t, calls(), "virsh define", "zfs destroy -r nvme/vms/puck-next\n", "zfs destroy nvme/vms/puck/disk0@ui-20261018-1200\n")
+	if strings.Contains(calls(), "undefine") || !strings.HasSuffix(strings.TrimSpace(string(res.Stderr)), "undone: nothing defined, nvme/vms/puck-next and nvme/vms/puck/disk0@ui-20261018-1200 destroyed") {
+		t.Fatalf("calls %s stderr %q", calls(), res.Stderr)
+	}
+	for _, left := range []string{"etc/libvirt/qemu/nvram/puck-next_VARS.fd", filepath.Join("var/lib/libvirt/swtpm", a.UUID)} {
+		if _, err := os.Stat(filepath.Join(root, left)); err == nil {
+			t.Fatalf("%s left behind", left)
+		}
+	}
+}
+
+func TestCopyScriptRefuses(t *testing.T) {
+	root, calls := stubRoot(t)
+	t.Setenv("STUB_DOMAINS", "puck|puck-next")
+	t.Setenv("STUB_DATASETS", "nvme/vms/puck/disk0")
+	res, _ := runCopy(t, root, copyArgs(false))
+	if res.Exit != 2 || !strings.Contains(string(res.Stderr), "REFUSED: a domain 'puck-next' exists") || strings.Contains(calls(), "zfs snapshot") {
+		t.Fatalf("exit %d stderr %s calls %s", res.Exit, res.Stderr, calls())
+	}
+	t.Setenv("STUB_DOMAINS", "puck")
+	t.Setenv("STUB_DATASETS", "")
+	if res, _ = runCopy(t, root, copyArgs(false)); res.Exit != 2 || !strings.Contains(string(res.Stderr), "no dataset nvme/vms/puck/disk0") {
+		t.Fatalf("missing source dataset: exit %d stderr %s", res.Exit, res.Stderr)
+	}
+}
+
+func TestDefineScript(t *testing.T) {
+	root, calls := stubRoot(t)
+	old := "<domain><name>puck</name><old/></domain>"
+	t.Setenv("STUB_XML", old)
+	t.Setenv("STUB_DOMAINS", "puck")
+	argv := tower.ArgvDefineVM("puck", "20261018-1200")
+	if argv[3] != "towerui-define" || !slices.Equal(argv[4:], []string{"puck", "20261018-1200"}) {
+		t.Fatalf("argv %q", argv)
+	}
+	res, err := runner.Local{}.Run(context.Background(), argv, []byte(copyXML))
+	if err != nil || res.Exit != 0 {
+		t.Fatalf("exit %d err %v stderr %s", res.Exit, err, res.Stderr)
+	}
+	backup := filepath.Join(root, "mnt/nvme/vms/puck/towerui-20261018-1200.xml")
+	if strings.TrimSpace(string(res.Stdout)) != "/mnt/nvme/vms/puck/towerui-20261018-1200.xml" {
+		t.Fatalf("stdout %q", res.Stdout)
+	}
+	inOrder(t, calls(), "virsh dumpxml --inactive --security-info puck\n", "virsh define "+root+"/mnt/nvme/vms/puck/towerui-20261018-1200-new.xml\n")
+	if b, mode := readFile(t, backup); b != old+"\n" || mode != 0o600 {
+		t.Fatalf("backup %q %o", b, mode)
+	}
+	if n, _ := readFile(t, backup[:len(backup)-4]+"-new.xml"); n != copyXML {
+		t.Fatalf("new %q", n)
+	}
+}
+
+// The editor's restore of a definition libvirt accepted but towerui refused on read-back defines
+// the define's kept copy again and logs it in vm-zvol.log with why, as a define logs; a restore
+// that fails is logged too. The reason stays on its one line.
+func TestRestoreScript(t *testing.T) {
+	root, calls := stubRoot(t)
+	t.Setenv("STUB_DOMAINS", "puck")
+	argv := tower.ArgvRestoreVM("puck", "20261018-1200", "a refused\nread-back")
+	if argv[0] != "sh" || argv[1] != "-c" || argv[3] != "towerui-restore" || !slices.Equal(argv[4:], []string{"puck", "20261018-1200", "a refused read-back"}) {
+		t.Fatalf("argv %q", argv)
+	}
+	mustWrite(t, filepath.Join(root, "mnt/nvme/vms/puck/towerui-20261018-1200.xml"), "<domain><name>puck</name><old/></domain>")
+	res, err := runner.Local{}.Run(context.Background(), argv, nil)
+	if err != nil || res.Exit != 0 {
+		t.Fatalf("exit %d err %v stderr %s", res.Exit, err, res.Stderr)
+	}
+	if c := calls(); c != "virsh define "+root+"/mnt/nvme/vms/puck/towerui-20261018-1200.xml\n" {
+		t.Fatalf("calls %q", c)
+	}
+	logf := filepath.Join(root, "var/log/toweros/vm-zvol.log")
+	log, _ := readFile(t, logf)
+	if !strings.HasSuffix(log, " puck RESTORED backup=/mnt/nvme/vms/puck/towerui-20261018-1200.xml after a refused read-back\n") || strings.Count(log, "\n") != 1 {
+		t.Fatalf("vm-zvol.log %q", log)
+	}
+
+	t.Setenv("STUB_FAIL", "virsh:define")
+	res, _ = runner.Local{}.Run(context.Background(), tower.ArgvRestoreVM("puck", "20261018-1200", "an unparseable read-back"), nil)
+	if res.Exit != 1 || strings.TrimSpace(string(res.Stderr)) != "FAILED: virsh define: stub: virsh define failed" {
+		t.Fatalf("failed restore: exit %d stderr %q", res.Exit, res.Stderr)
+	}
+	log, _ = readFile(t, logf)
+	if !strings.HasSuffix(log, " puck RESTORE FAILED backup=/mnt/nvme/vms/puck/towerui-20261018-1200.xml after an unparseable read-back\n") || strings.Count(log, "\n") != 2 {
+		t.Fatalf("vm-zvol.log %q", log)
+	}
+}
+
+// RestoreVM runs the restore under Tower's lock.
+func TestRestoreVMRunsUnderTowersLock(t *testing.T) {
+	f := &runner.Fake{}
+	argv := tower.Locked(tower.ArgvRestoreVM("puck", "s", "a failed read-back"))
+	f.Set(runner.Result{}, argv...)
+	if err := tower.RestoreVM(context.Background(), f, "puck", "s", "a failed read-back"); err != nil || len(f.Calls()) != 1 {
+		t.Fatalf("%v %q", err, f.Calls())
+	}
+	f.Set(runner.Result{Exit: 1, Stderr: []byte("FAILED: virsh define: e\n")}, argv...)
+	if err := tower.RestoreVM(context.Background(), f, "puck", "s", "a failed read-back"); err == nil || !strings.Contains(err.Error(), "FAILED: virsh define: e") {
+		t.Fatalf("failure: %v", err)
+	}
+}
+
+func TestDefineScriptRestores(t *testing.T) {
+	root, calls := stubRoot(t)
+	t.Setenv("STUB_XML", "<old/>")
+	t.Setenv("STUB_DOMAINS", "puck")
+	t.Setenv("STUB_FAIL_ONCE", "virsh:define")
+	res, _ := runner.Local{}.Run(context.Background(), tower.ArgvDefineVM("puck", "s"), []byte(copyXML))
+	if res.Exit != 1 || !strings.HasPrefix(string(res.Stderr), "FAILED: virsh define: stub: virsh define failed once; restored") {
+		t.Fatalf("exit %d stderr %q", res.Exit, res.Stderr)
+	}
+	inOrder(t, calls(), "virsh define "+root+"/mnt/nvme/vms/puck/towerui-s-new.xml\n", "virsh define "+root+"/mnt/nvme/vms/puck/towerui-s.xml\n")
+}
+
+func TestDefineScriptRefusesUnknownVM(t *testing.T) {
+	_, calls := stubRoot(t)
+	res, _ := runner.Local{}.Run(context.Background(), tower.ArgvDefineVM("nope", "s"), []byte(copyXML))
+	if res.Exit != 2 || !strings.Contains(string(res.Stderr), "REFUSED: no domain 'nope'") || strings.Contains(calls(), "define") {
+		t.Fatalf("exit %d stderr %s calls %s", res.Exit, res.Stderr, calls())
+	}
+}
+
+func TestParseSnapTxg(t *testing.T) {
+	got, err := tower.ParseSnapTxg([]byte("nvme/vms/new@p0\t10\nnvme/vms/new@ui-1\t100\n"))
+	if err != nil || !slices.Equal(got, []tower.SnapTxg{{Name: "p0", Txg: 10}, {Name: "ui-1", Txg: 100}}) {
+		t.Fatalf("%v %+v", err, got)
+	}
+	if _, err := tower.ParseSnapTxg([]byte("nvme/vms/new@p0\tx\n")); err == nil {
+		t.Fatal("bad txg accepted")
+	}
+	if argv := tower.ArgvListSnapTxg("nvme/vms/new"); !slices.Equal(argv, []string{"zfs", "list", "-Hp", "-t", "snapshot", "-d", "1", "-o", "name,createtxg", "nvme/vms/new"}) {
+		t.Fatalf("argv %q", argv)
+	}
+	if argv := tower.ArgvSnapTxg("nvme/vms/new", "ui-1"); !slices.Equal(argv, []string{"zfs", "get", "-Hp", "-o", "value", "createtxg", "nvme/vms/new@ui-1"}) {
+		t.Fatalf("argv %q", argv)
+	}
+}
+
+func TestDeleteArgvs(t *testing.T) {
+	if argv := tower.ArgvPromote("nvme/vms/new/disk0"); !slices.Equal(argv, []string{"zfs", "promote", "nvme/vms/new/disk0"}) {
+		t.Errorf("promote %q", argv)
+	}
+	if argv := tower.ArgvDestroyRecursive("nvme/vms/old"); !slices.Equal(argv, []string{"zfs", "destroy", "-r", "nvme/vms/old"}) {
+		t.Errorf("destroy %q", argv)
+	}
+	// the layout comes from names.go, the TPM state's directory from a UUID in libvirt's form only
+	argv := tower.ArgvDeleteTail("Desktop 11", oldUUID, false)
+	if argv[0] != "sh" || argv[1] != "-c" || argv[3] != "towerui-delete" || !slices.Equal(argv[4:], []string{"Desktop 11", tower.VMDataset("Desktop 11"),
+		tower.VMDir("Desktop 11"), tower.NVRAMPath("Desktop 11"), "/var/lib/libvirt/swtpm/" + oldUUID}) {
+		t.Fatalf("tail %q", argv)
+	}
+	for _, uuid := range []string{"", "../../..", "81EFE34F-FFC2-47B3-ACAB-D6E3A5AB0430", oldUUID + "/x"} {
+		if tpm := tower.ArgvDeleteTail("old", uuid, false)[8]; tpm != "" {
+			t.Errorf("uuid %q: TPM state %q", uuid, tpm)
+		}
+	}
+	if nv := tower.ArgvDeleteTail("old", oldUUID, true)[7]; nv != "-" {
+		t.Errorf("a kept NVRAM file is passed as %q", nv)
+	}
+	if !tower.UUIDRe.MatchString(oldUUID) || tower.UUIDRe.MatchString("81EFE34F-FFC2-47B3-ACAB-D6E3A5AB0430") || !tower.UUIDRe.MatchString(tower.NewUUID()) {
+		t.Error("UUIDRe is not libvirt's form")
+	}
+}
+
+// oldUUID is the deleted VM's in the delete tests.
+const oldUUID = "11111111-2222-4333-8444-555555555555"
+
+// deleteTailRoot is a fake Tower holding the shut-off VM old: its domain, its dataset, its NVRAM
+// file, its TPM state and its directory, none of which the stub virsh or zfs removes.
+func deleteTailRoot(t *testing.T) (root string, calls func() string) {
+	t.Helper()
+	root, calls = stubRoot(t)
+	t.Setenv("STUB_DOMAINS", "old")
+	t.Setenv("STUB_DATASETS", "nvme/vms/old")
+	t.Setenv("STUB_DOMSTATE", "")
+	t.Setenv("STUB_DESTROY_RM", "")
+	mustWrite(t, filepath.Join(root, "etc/libvirt/qemu/nvram/old_VARS.fd"), "VARS")
+	mustWrite(t, filepath.Join(root, "var/lib/libvirt/swtpm", oldUUID, "tpm2/tpm2-00.permall"), "TPM")
+	mustWrite(t, filepath.Join(root, "mnt/nvme/vms/old/create.xml"), "<domain/>")
+	return root, calls
+}
+
+// stubRm puts the stub first on PATH as rm too: it runs the real rm unless STUB_FAIL names the call.
+func stubRm(t *testing.T) {
+	t.Helper()
+	stub, err := filepath.Abs("testdata/stubs/stub.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.Symlink(stub, filepath.Join(bin, "rm")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+}
+
+func runDeleteTail(t *testing.T) runner.Result {
+	t.Helper()
+	res, err := runner.Local{}.Run(context.Background(), tower.ArgvDeleteTail("old", oldUUID, false), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func vmLog(t *testing.T, root string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(root, "var/log/toweros/vm-zvol.log"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func gone(t *testing.T, root string, paths ...string) {
+	t.Helper()
+	for _, p := range paths {
+		if _, err := os.Lstat(filepath.Join(root, p)); !os.IsNotExist(err) {
+			t.Errorf("%s is still there (%v)", p, err)
+		}
+	}
+}
+
+func still(t *testing.T, root string, paths ...string) {
+	t.Helper()
+	for _, p := range paths {
+		if _, err := os.Lstat(filepath.Join(root, p)); err != nil {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+}
+
+var (
+	oldNV  = "etc/libvirt/qemu/nvram/old_VARS.fd"
+	oldTPM = "var/lib/libvirt/swtpm/" + oldUUID
+	oldDir = "mnt/nvme/vms/old"
+)
+
+// The tail checks on Tower that the VM is shut off, undefines it, removes what libvirt left of its
+// NVRAM and TPM state, destroys its dataset and removes its directory, printing each step as it
+// starts, and logs the delete in vm-zvol.log.
+func TestDeleteTailScript(t *testing.T) {
+	root, calls := deleteTailRoot(t)
+	res := runDeleteTail(t)
+	if res.Exit != 0 {
+		t.Fatalf("exit %d stderr %s\n%s", res.Exit, res.Stderr, calls())
+	}
+	inOrder(t, calls(), "virsh domstate old\n", "virsh undefine --nvram --tpm old\n", "zfs destroy -r nvme/vms/old\n")
+	if want := "virsh undefine old\nrm -f /" + oldNV + "\nrm -rf /" + oldTPM + "\nzfs destroy -r nvme/vms/old\nrm -rf /" + oldDir + "\n"; string(res.Stdout) != want {
+		t.Fatalf("steps %q, want %q", res.Stdout, want)
+	}
+	gone(t, root, oldNV, oldTPM, oldDir)
+	if log := vmLog(t, root); !strings.HasSuffix(log, " old DELETED\n") || strings.Count(log, "\n") != 1 {
+		t.Fatalf("vm-zvol.log %q", log)
+	}
+}
+
+// What libvirt and zfs removed themselves (the NVRAM file and TPM state with the undefine, the
+// mount point with the destroy) is not a step.
+func TestDeleteTailOnlyRemovesLeftovers(t *testing.T) {
+	root, _ := deleteTailRoot(t)
+	t.Setenv("STUB_HOOK", "virsh:undefine")
+	t.Setenv("STUB_HOOK_CMD", "rm -rf '"+filepath.Join(root, oldNV)+"' '"+filepath.Join(root, oldTPM)+"'")
+	t.Setenv("STUB_DESTROY_RM", filepath.Join(root, oldDir))
+	res := runDeleteTail(t)
+	if res.Exit != 0 || string(res.Stdout) != "virsh undefine old\nzfs destroy -r nvme/vms/old\n" {
+		t.Fatalf("exit %d stdout %q stderr %s", res.Exit, res.Stdout, res.Stderr)
+	}
+}
+
+// An NVRAM file the tail is told to keep ("-": another domain names it) stays, whoever else's it is.
+func TestDeleteTailKeepsASharedNVRAM(t *testing.T) {
+	root, calls := deleteTailRoot(t)
+	res, err := runner.Local{}.Run(context.Background(), tower.ArgvDeleteTail("old", oldUUID, true), nil)
+	if err != nil || res.Exit != 0 {
+		t.Fatalf("exit %d err %v stderr %s\n%s", res.Exit, err, res.Stderr, calls())
+	}
+	if strings.Contains(string(res.Stdout), "rm -f") {
+		t.Fatalf("steps %q", res.Stdout)
+	}
+	still(t, root, oldNV)
+	gone(t, root, oldTPM, oldDir)
+}
+
+// A VM started since the policy's check (by hand, or by another towerui instance) is refused before
+// anything is undefined or destroyed, as is one whose state cannot be read.
+func TestDeleteTailRefusesAVMNotShutOff(t *testing.T) {
+	root, calls := deleteTailRoot(t)
+	for _, state := range []string{"running", "paused", "in shutdown", "crashed"} {
+		t.Setenv("STUB_DOMSTATE", state)
+		res := runDeleteTail(t)
+		if res.Exit != 2 || !strings.Contains(string(res.Stderr), "REFUSED: old is not shut off") {
+			t.Fatalf("%q: exit %d stderr %s", state, res.Exit, res.Stderr)
+		}
+	}
+	t.Setenv("STUB_DOMSTATE", "")
+	t.Setenv("STUB_FAIL", "virsh:domstate")
+	if res := runDeleteTail(t); res.Exit != 2 || !strings.Contains(string(res.Stderr), "REFUSED: old is not shut off") {
+		t.Fatalf("domstate failed: exit %d stderr %s", res.Exit, res.Stderr)
+	}
+	if c := calls(); strings.Contains(c, "undefine") || strings.Contains(c, "zfs") {
+		t.Fatalf("calls %s", c)
+	}
+	still(t, root, oldNV, oldTPM, oldDir)
+	if log := vmLog(t, root); log != "" {
+		t.Fatalf("a refusal was logged as a delete: %q", log)
+	}
+}
+
+// Each step's failure stops the tail there: the step is named on stderr with its command's own
+// words and in vm-zvol.log, the steps before it are done and the ones after it are not run.
+func TestDeleteTailStopsAtEachStep(t *testing.T) {
+	for _, c := range []struct {
+		fail string // STUB_FAIL, with ROOT for the fake Tower's root
+		step string
+		why  string
+		done []string // what is gone
+		left []string // what is still there
+		ran  string   // the last command that ran
+		not  string   // a command that must not run, if any
+	}{
+		{"virsh:undefine", "virsh undefine old", "stub: virsh undefine failed", nil, []string{oldNV, oldTPM, oldDir}, "virsh undefine", "zfs destroy"},
+		{"rm:-f:ROOT/" + oldNV, "rm -f /" + oldNV, "stub: rm -f failed", nil, []string{oldNV, oldTPM, oldDir}, "rm -f", "zfs destroy"},
+		{"rm:-rf:ROOT/" + oldTPM, "rm -rf /" + oldTPM, "stub: rm -rf failed", []string{oldNV}, []string{oldTPM, oldDir}, "rm -rf ROOT/" + oldTPM, "zfs destroy"},
+		{"zfs:destroy", "zfs destroy -r nvme/vms/old", "stub: zfs destroy failed", []string{oldNV, oldTPM}, []string{oldDir}, "zfs destroy", "rm -rf ROOT/" + oldDir},
+		{"rm:-rf:ROOT/" + oldDir, "rm -rf /" + oldDir, "stub: rm -rf failed", []string{oldNV, oldTPM}, []string{oldDir}, "rm -rf ROOT/" + oldDir, ""},
+	} {
+		t.Run(c.step, func(t *testing.T) {
+			root, calls := deleteTailRoot(t)
+			stubRm(t)
+			t.Setenv("STUB_FAIL", strings.ReplaceAll(c.fail, "ROOT", root))
+			res := runDeleteTail(t)
+			if want := "FAILED at " + c.step + ": " + c.why; res.Exit != 1 || strings.TrimSpace(string(res.Stderr)) != want {
+				t.Fatalf("exit %d stderr %q, want %q", res.Exit, res.Stderr, want)
+			}
+			if steps := lines(res.Stdout); len(steps) == 0 || steps[len(steps)-1] != c.step {
+				t.Fatalf("steps %q end before %q", steps, c.step)
+			}
+			cl := calls()
+			if !strings.Contains(cl, strings.ReplaceAll(c.ran, "ROOT", root)) || c.not != "" && strings.Contains(cl, strings.ReplaceAll(c.not, "ROOT", root)) {
+				t.Fatalf("calls:\n%s", cl)
+			}
+			gone(t, root, c.done...)
+			still(t, root, c.left...)
+			if log := vmLog(t, root); !strings.HasSuffix(log, " old DELETE FAILED at "+c.step+"\n") || strings.Count(log, "\n") != 1 {
+				t.Fatalf("vm-zvol.log %q", log)
+			}
+		})
+	}
+}
+
+// The dataset's destroy is retried while the zvol is still busy (the prelude's destroy_ds), ten
+// times; a last attempt after those says why it still fails.
+func TestDeleteTailRetriesTheDestroy(t *testing.T) {
+	root, calls := deleteTailRoot(t)
+	t.Setenv("STUB_FAIL_ONCE", "zfs:destroy")
+	if res := runDeleteTail(t); res.Exit != 0 {
+		t.Fatalf("exit %d stderr %s", res.Exit, res.Stderr)
+	}
+	if n := strings.Count(calls(), "zfs destroy -r nvme/vms/old\n"); n != 2 {
+		t.Fatalf("%d attempts:\n%s", n, calls())
+	}
+	gone(t, root, oldDir)
+
+	_, calls = deleteTailRoot(t)
+	t.Setenv("STUB_FAIL_ONCE", "")
+	t.Setenv("STUB_FAIL", "zfs:destroy")
+	if res := runDeleteTail(t); res.Exit != 1 {
+		t.Fatalf("exit %d stderr %s", res.Exit, res.Stderr)
+	}
+	if n := strings.Count(calls(), "zfs destroy -r nvme/vms/old\n"); n != 11 {
+		t.Fatalf("%d attempts, want 10 and the one that says why:\n%s", n, calls())
+	}
+}
+
+// A link that drops does not stop the tail half way: once its session is gone, a step it prints
+// meets a pipe nobody reads, and it carries on to the end as if it had been read.
+func TestDeleteTailOutlivesItsLink(t *testing.T) {
+	root, calls := deleteTailRoot(t)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+	argv := tower.ArgvDeleteTail("old", oldUUID, false)
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Stdout, cmd.Stderr = w, w
+	err = cmd.Run()
+	w.Close()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, calls())
+	}
+	gone(t, root, oldNV, oldTPM, oldDir)
+	if log := vmLog(t, root); !strings.HasSuffix(log, " old DELETED\n") {
+		t.Fatalf("vm-zvol.log %q", log)
+	}
+}
+
+// An empty parameter is refused before anything runs: the tail removes directories by them.
+func TestDeleteTailRefusesAnEmptyPath(t *testing.T) {
+	root, calls := deleteTailRoot(t)
+	argv := tower.ArgvDeleteTail("old", oldUUID, false)
+	for i := 4; i < 8; i++ {
+		a := slices.Clone(argv)
+		a[i] = ""
+		res, err := runner.Local{}.Run(context.Background(), a, nil)
+		if err != nil || res.Exit != 2 || !strings.HasPrefix(string(res.Stderr), "REFUSED: ") {
+			t.Fatalf("parameter %d empty: exit %d err %v stderr %s", i-3, res.Exit, err, res.Stderr)
+		}
+	}
+	if c := calls(); c != "" {
+		t.Fatalf("calls %s", c)
+	}
+	still(t, root, oldNV, oldTPM, oldDir)
+}
+
+// lines are b's non-empty lines.
+func lines(b []byte) []string {
+	var out []string
+	for _, l := range strings.Split(string(b), "\n") {
+		if l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// deleteScene: nvme/vms/old (shut off) with @p0, @cutover and @ui-1, and nvme/vms/new cloned from @ui-1.
+func deleteScene() *tower.State {
+	return &tower.State{
+		Errors: map[string]string{},
+		VMs: []tower.VM{
+			{Name: "old", UUID: oldUUID, State: "shut off", Disks: []tower.Disk{{Device: "disk", Source: "/mnt/nvme/vms/old/vdisk1.img"}}},
+			{Name: "new", State: "shut off", Disks: []tower.Disk{{Device: "disk", Source: "/mnt/nvme/vms/new/vdisk1.img"}}},
+		},
+		Datasets: []tower.Dataset{
+			{Name: "nvme/vms/old", Mountpoint: "/mnt/nvme/vms/old", Snapshots: []tower.Snapshot{
+				{Dataset: "nvme/vms/old", Name: "p0"}, {Dataset: "nvme/vms/old", Name: "cutover"}, {Dataset: "nvme/vms/old", Name: "ui-1"}}},
+			{Name: "nvme/vms/new", Mountpoint: "/mnt/nvme/vms/new"},
+		},
+	}
+}
+
+func lockedCalls(f *runner.Fake) []string {
+	var out []string
+	for _, c := range f.Calls() {
+		if len(c) > 4 && c[3] == "towerui-lock" {
+			out = append(out, strings.Join(c[4:], " "))
+		}
+	}
+	return out
+}
+
+// isTail is a locked run of the delete's tail script.
+func isTail(argv []string) bool {
+	return len(argv) > 7 && argv[3] == "towerui-lock" && argv[7] == "towerui-delete"
+}
+
+// deleteFake answers the reads of deleteScene's delete, every command under the lock, and the tail
+// with the steps it would print.
+func deleteFake(t *testing.T) *runner.Fake {
+	t.Helper()
+	f := &runner.Fake{}
+	f.Set(runner.Result{Stdout: []byte("-\n0\n")}, tower.ArgvSnapInfo("nvme/vms/old", "p0")...)
+	f.Set(runner.Result{Stdout: []byte("-\n0\n")}, tower.ArgvSnapInfo("nvme/vms/old", "cutover")...)
+	f.Set(runner.Result{Stdout: []byte("nvme/vms/new\n0\n")}, tower.ArgvSnapInfo("nvme/vms/old", "ui-1")...)
+	f.Set(runner.Result{Stdout: []byte("100\n")}, tower.ArgvSnapTxg("nvme/vms/new", "ui-1")...)
+	f.Set(runner.Result{Stdout: []byte("nvme/vms/new@p0\t10\nnvme/vms/new@cutover\t50\nnvme/vms/new@ui-1\t100\nnvme/vms/new@ui-2\t200\n")}, tower.ArgvListSnapTxg("nvme/vms/new")...)
+	f.Func = func(_ context.Context, argv []string) (runner.Result, bool, error) {
+		if isTail(argv) {
+			return runner.Result{Stdout: []byte("virsh undefine old\nzfs destroy -r nvme/vms/old\n")}, true, nil
+		}
+		if len(argv) > 3 && argv[3] == "towerui-lock" {
+			return runner.Result{}, true, nil
+		}
+		return runner.Result{}, false, nil
+	}
+	return f
+}
+
+// The promotes and the prunes run from Go, each under the lock on its own; then the tail, once,
+// with the deleted VM's layout and its UUID's TPM state. steps lists both, the tail's as it printed them.
+func TestDeleteVMPromotesAndPrunes(t *testing.T) {
+	f := deleteFake(t)
+	steps, err := tower.DeleteVM(context.Background(), f, deleteScene(), "old")
+	if err != nil {
+		t.Fatalf("%v (steps %q)", err, steps)
+	}
+	want := []string{
+		"zfs promote nvme/vms/new",
+		"zfs destroy nvme/vms/new@p0",
+		"zfs destroy nvme/vms/new@cutover",
+		strings.Join(tower.ArgvDeleteTail("old", oldUUID, false), " "),
+	}
+	if got := lockedCalls(f); !slices.Equal(got, want) {
+		t.Fatalf("locked calls %q", got)
+	}
+	if !slices.Equal(steps, []string{"zfs promote nvme/vms/new", "zfs destroy nvme/vms/new@p0", "zfs destroy nvme/vms/new@cutover",
+		"virsh undefine old", "zfs destroy -r nvme/vms/old"}) {
+		t.Fatalf("steps %q", steps)
+	}
+}
+
+// The deleted VM's NVRAM path is removed only when no other VM names it as its own <nvram> (the case
+// the delete's policy does not cover: a deleted VM with no <nvram> of its own), and only when every
+// other VM was read; otherwise the tail is told to keep it. The deleted VM's own read does not count:
+// a definition towerui cannot parse is exactly what a create's undo deletes.
+func TestDeleteVMKeepsAnNVRAMAnotherVMNames(t *testing.T) {
+	nvParam := func(st *tower.State) string {
+		t.Helper()
+		f := deleteFake(t)
+		if _, err := tower.DeleteVM(context.Background(), f, st, "old"); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range f.Calls() {
+			if isTail(c) {
+				return c[11]
+			}
+		}
+		t.Fatal("no tail")
+		return ""
+	}
+	if nv := nvParam(deleteScene()); nv != tower.NVRAMPath("old") {
+		t.Fatalf("own file: %q", nv)
+	}
+	st := deleteScene()
+	st.VMs[1].NVRAM = tower.NVRAMPath("old")
+	if nv := nvParam(st); nv != "-" {
+		t.Fatalf("named by new: %q", nv)
+	}
+	st = deleteScene()
+	st.Errors["vm new"] = "libvirt down"
+	if nv := nvParam(st); nv != "-" {
+		t.Fatalf("new unread: %q", nv)
+	}
+	st = deleteScene()
+	st.Errors["vms"] = "libvirt down"
+	if nv := nvParam(st); nv != "-" {
+		t.Fatalf("the VMs unread: %q", nv)
+	}
+	st = deleteScene()
+	st.Errors["vm old"] = "unparseable definition"
+	if nv := nvParam(st); nv != tower.NVRAMPath("old") {
+		t.Fatalf("old itself unread: %q", nv)
+	}
+}
+
+// The tail's own refusal (the VM is not shut off on Tower) is told apart: nothing of the VM itself
+// was touched, so a delete once it is shut off picks up where this one stopped.
+func TestDeleteRefused(t *testing.T) {
+	f := deleteFake(t)
+	prev := f.Func
+	f.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
+		if isTail(argv) {
+			return runner.Result{Exit: 2, Stderr: []byte("REFUSED: old is not shut off (running)\n")}, true, nil
+		}
+		return prev(ctx, argv)
+	}
+	if _, err := tower.DeleteVM(context.Background(), f, deleteScene(), "old"); !tower.DeleteRefused(err) {
+		t.Fatalf("err %v", err)
+	}
+	for _, err := range []error{
+		nil, tower.ErrBusy, errors.New("REFUSED"),
+		&tower.CmdError{Argv: tower.ArgvDeleteTail("old", "", false), Exit: 1, Stderr: "FAILED at virsh undefine old: x"},
+		&tower.CmdError{Argv: tower.ArgvPromote("nvme/vms/new"), Exit: 2, Stderr: "usage"},
+	} {
+		if tower.DeleteRefused(err) {
+			t.Errorf("%v reads as the tail's refusal", err)
+		}
+	}
+}
+
+// A failure stops the sequence: a promote that fails leaves the tail unrun, and a tail that fails
+// is reported with its own error and the steps it printed, the failed one last.
+func TestDeleteVMStopsAtFailure(t *testing.T) {
+	f := deleteFake(t)
+	f.Func = func(_ context.Context, argv []string) (runner.Result, bool, error) {
+		if isTail(argv) {
+			return runner.Result{Exit: 1, Stdout: []byte("virsh undefine old\n"), Stderr: []byte("FAILED at virsh undefine old: error: no such domain\n")}, true, nil
+		}
+		if len(argv) > 3 && argv[3] == "towerui-lock" {
+			return runner.Result{}, true, nil
+		}
+		return runner.Result{}, false, nil
+	}
+	steps, err := tower.DeleteVM(context.Background(), f, deleteScene(), "old")
+	var ce *tower.CmdError
+	if !errors.As(err, &ce) || !strings.Contains(err.Error(), "FAILED at virsh undefine old: error: no such domain") || steps[len(steps)-1] != "virsh undefine old" {
+		t.Fatalf("err %v steps %q", err, steps)
+	}
+
+	f = deleteFake(t)
+	prev := f.Func
+	f.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
+		if len(argv) > 5 && argv[3] == "towerui-lock" && argv[4] == "zfs" && argv[5] == "promote" {
+			return runner.Result{Exit: 1, Stderr: []byte("cannot promote")}, true, nil
+		}
+		return prev(ctx, argv)
+	}
+	steps, err = tower.DeleteVM(context.Background(), f, deleteScene(), "old")
+	if !errors.As(err, &ce) || !slices.Equal(steps, []string{"zfs promote nvme/vms/new"}) || slices.ContainsFunc(f.Calls(), isTail) {
+		t.Fatalf("err %v steps %q calls %q", err, steps, lockedCalls(f))
+	}
+}
+
+// Another action holding Tower's lock refuses the tail as busy before any of it runs, and nothing
+// is retried from Go.
+func TestDeleteVMTailBusy(t *testing.T) {
+	f := deleteFake(t)
+	prev := f.Func
+	f.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
+		if isTail(argv) {
+			return runner.Result{Exit: tower.BusyExit}, true, nil
+		}
+		return prev(ctx, argv)
+	}
+	steps, err := tower.DeleteVM(context.Background(), f, deleteScene(), "old")
+	if !errors.Is(err, tower.ErrBusy) || steps[len(steps)-1] != "zfs destroy nvme/vms/new@cutover" {
+		t.Fatalf("err %v steps %q", err, steps)
+	}
+	if n := len(slices.DeleteFunc(f.Calls(), func(c []string) bool { return !isTail(c) })); n != 1 {
+		t.Fatalf("%d tails", n)
+	}
+}
+
+// A tail that Tower never answered (the link failed or the budget ran out) may have run in part:
+// steps says so rather than leave it out.
+func TestDeleteVMTailUnanswered(t *testing.T) {
+	f := deleteFake(t)
+	prev := f.Func
+	f.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
+		if isTail(argv) {
+			return runner.Result{}, true, runner.ErrTransport
+		}
+		return prev(ctx, argv)
+	}
+	steps, err := tower.DeleteVM(context.Background(), f, deleteScene(), "old")
+	if !errors.Is(err, runner.ErrTransport) || !strings.Contains(steps[len(steps)-1], "virsh undefine old, rm -f /etc/libvirt/qemu/nvram/old_VARS.fd, rm -rf /var/lib/libvirt/swtpm/"+oldUUID+", zfs destroy -r nvme/vms/old and rm -rf /mnt/nvme/vms/old, some or none of them (Tower did not answer)") {
+		t.Fatalf("err %v steps %q", err, steps)
+	}
+}

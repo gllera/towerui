@@ -1,0 +1,13 @@
+{{define "content"}}
+<h2>Logs</h2>
+<form method="get" action="/logs" class="logform">
+  <select name="src" aria-label="Log">{{range .Data.Sources}}<option value="{{.}}"{{if eq . $.Data.Src}} selected{{end}}>{{.}}</option>{{end}}</select>
+  {{if or (eq .Data.Src "qemu") .Data.VM}}<input name="vm" value="{{.Data.VM}}" placeholder="VM" aria-label="VM" autocapitalize="off">{{end}}
+  <label class="lines"><span>Lines</span><input name="n" value="{{.Data.N}}" inputmode="numeric" size="4"></label>
+  <button>Show</button>
+</form>
+{{if .Data.Error}}<p class="banner err">{{.Data.Error}}</p>{{end}}
+{{if .Data.Text}}<p class="muted"><a href="#latest">Jump to the latest line</a></p>
+<pre>{{.Data.Text}}</pre>
+<p id="latest" class="muted">End of the last {{.Data.N}} lines. <a href="#top">Back to top</a></p>{{end}}
+{{end}}

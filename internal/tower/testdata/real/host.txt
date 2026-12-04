@@ -1,0 +1,435 @@
+MemTotal:       65580872 kB
+MemFree:        34943972 kB
+MemAvailable:   34749288 kB
+Buffers:            1376 kB
+Cached:           551108 kB
+SwapCached:            0 kB
+Active:         21333476 kB
+Inactive:         261488 kB
+Active(anon):   21329792 kB
+Inactive(anon):        0 kB
+Active(file):       3684 kB
+Inactive(file):   261488 kB
+Unevictable:        3072 kB
+Mlocked:               0 kB
+SwapTotal:             0 kB
+SwapFree:              0 kB
+Zswap:                 0 kB
+Zswapped:              0 kB
+Dirty:                 0 kB
+Writeback:             0 kB
+AnonPages:      21044856 kB
+Mapped:            70108 kB
+Shmem:            286912 kB
+KReclaimable:     269012 kB
+Slab:             611156 kB
+SReclaimable:     269012 kB
+SUnreclaim:       342144 kB
+KernelStack:       12028 kB
+PageTables:        39392 kB
+SecPageTables:     12748 kB
+NFS_Unstable:          0 kB
+Bounce:                0 kB
+WritebackTmp:          0 kB
+CommitLimit:    32790436 kB
+Committed_AS:   21713292 kB
+VmallocTotal:   34359738367 kB
+VmallocUsed:      386196 kB
+VmallocChunk:          0 kB
+Percpu:            11136 kB
+HardwareCorrupted:     0 kB
+AnonHugePages:  20985856 kB
+ShmemHugePages:        0 kB
+ShmemPmdMapped:        0 kB
+FileHugePages:         0 kB
+FilePmdMapped:         0 kB
+Unaccepted:            0 kB
+Balloon:               0 kB
+HugePages_Total:       0
+HugePages_Free:        0
+HugePages_Rsvd:        0
+HugePages_Surp:        0
+Hugepagesize:       2048 kB
+Hugetlb:               0 kB
+DirectMap4k:      115868 kB
+DirectMap2M:     5910528 kB
+DirectMap1G:    60817408 kB
+24 1 0x01 148 40256 7385653925 2960316269124
+name                            type data
+hits                            4    11316093
+iohits                          4    2582
+misses                          4    667241
+demand_data_hits                4    2444626
+demand_data_iohits              4    769
+demand_data_misses              4    476491
+demand_metadata_hits            4    8810975
+demand_metadata_iohits          4    1692
+demand_metadata_misses          4    7062
+prefetch_data_hits              4    53608
+prefetch_data_iohits            4    9
+prefetch_data_misses            4    180177
+prefetch_metadata_hits          4    6884
+prefetch_metadata_iohits        4    112
+prefetch_metadata_misses        4    3511
+mru_hits                        4    4726539
+mru_ghost_hits                  4    38297
+mfu_hits                        4    6434387
+mfu_ghost_hits                  4    14531
+uncached_hits                   4    155167
+deleted                         4    3935811
+mutex_miss                      4    8077
+access_skip                     4    0
+evict_skip                      4    35165
+evict_not_enough                4    2061
+evict_l2_cached                 4    0
+evict_l2_eligible               4    71329819136
+evict_l2_eligible_mfu           4    13081395200
+evict_l2_eligible_mru           4    58248423936
+evict_l2_ineligible             4    284827648
+evict_l2_skip                   4    0
+hash_elements                   4    771428
+hash_elements_max               4    771428
+hash_collisions                 4    334731
+hash_chains                     4    33181
+hash_chain_max                  4    4
+meta                            4    1016989158
+pd                              4    2371430089
+pm                              4    2147483648
+c                               4    8395767808
+c_min                           4    1073741824
+c_max                           4    8395767808
+size                            4    8393202040
+compressed_size                 4    7908648448
+uncompressed_size               4    9404360704
+overhead_size                   4    291277824
+hdr_size                        4    185546816
+data_size                       4    7692619776
+metadata_size                   4    507306496
+dbuf_size                       4    5014368
+dnode_size                      4    2155608
+bonus_size                      4    482688
+anon_size                       4    270336
+anon_data                       4    270336
+anon_metadata                   4    0
+anon_evictable_data             4    0
+anon_evictable_metadata         4    0
+mru_size                        4    4605229056
+mru_data                        4    4260036608
+mru_metadata                    4    345192448
+mru_evictable_data              4    3971862528
+mru_evictable_metadata          4    253449728
+mru_ghost_size                  4    1959149568
+mru_ghost_data                  4    1959149568
+mru_ghost_metadata              4    0
+mru_ghost_evictable_data        4    1959149568
+mru_ghost_evictable_metadata    4    0
+mfu_size                        4    3579451904
+mfu_data                        4    3417337856
+mfu_metadata                    4    162114048
+mfu_evictable_data              4    3415801856
+mfu_evictable_metadata          4    116257792
+mfu_ghost_size                  4    2386427904
+mfu_ghost_data                  4    2386427904
+mfu_ghost_metadata              4    0
+mfu_ghost_evictable_data        4    2386427904
+mfu_ghost_evictable_metadata    4    0
+uncached_size                   4    14974976
+uncached_data                   4    14974976
+uncached_metadata               4    0
+uncached_evictable_data         4    0
+uncached_evictable_metadata     4    0
+l2_ndev                         4    0
+l2_hits                         4    0
+l2_misses                       4    0
+l2_prefetch_asize               4    0
+l2_mru_asize                    4    0
+l2_mfu_asize                    4    0
+l2_bufc_data_asize              4    0
+l2_bufc_metadata_asize          4    0
+l2_feeds                        4    0
+l2_rw_clash                     4    0
+l2_read_bytes                   4    0
+l2_write_bytes                  4    0
+l2_writes_sent                  4    0
+l2_writes_done                  4    0
+l2_writes_error                 4    0
+l2_writes_lock_retry            4    0
+l2_evict_lock_retry             4    0
+l2_evict_reading                4    0
+l2_evict_l1cached               4    0
+l2_free_on_write                4    0
+l2_abort_lowmem                 4    0
+l2_cksum_bad                    4    0
+l2_io_error                     4    0
+l2_size                         4    0
+l2_asize                        4    0
+l2_hdr_size                     4    0
+l2_log_blk_writes               4    0
+l2_log_blk_avg_asize            4    0
+l2_log_blk_asize                4    0
+l2_log_blk_count                4    0
+l2_data_to_meta_ratio           4    0
+l2_rebuild_success              4    0
+l2_rebuild_unsupported          4    0
+l2_rebuild_io_errors            4    0
+l2_rebuild_dh_errors            4    0
+l2_rebuild_cksum_lb_errors      4    0
+l2_rebuild_lowmem               4    0
+l2_rebuild_size                 4    0
+l2_rebuild_asize                4    0
+l2_rebuild_bufs                 4    0
+l2_rebuild_bufs_precached       4    0
+l2_rebuild_log_blks             4    0
+memory_throttle_count           4    0
+memory_direct_count             4    0
+memory_indirect_count           4    0
+memory_all_bytes                4    67154812928
+memory_free_bytes               4    36050391040
+memory_available_bytes          3    33703032576
+arc_no_grow                     4    0
+arc_tempreserve                 4    0
+arc_loaned_bytes                4    0
+arc_prune                       4    0
+arc_meta_used                   4    700505976
+arc_dnode_limit                 4    839576780
+async_upgrade_sync              4    985
+predictive_prefetch             4    138396
+demand_hit_predictive_prefetch  4    104130
+demand_iohit_predictive_prefetch 4    846
+prescient_prefetch              4    105905
+demand_hit_prescient_prefetch   4    104676
+demand_iohit_prescient_prefetch 4    1227
+arc_need_free                   4    0
+arc_sys_free                    4    2347358464
+arc_raw_size                    4    16384
+cached_only_in_progress         4    0
+abd_chunk_waste_size            4    76288
+TOWEROS_ID=toweros-20261015.1
+TOWEROS_BUILD_DATE=2026-10-15T16:48:23Z
+TOWEROS_INPUTS_DATE=2026-10-15T16:48:25Z
+TOWEROS_GIT_REV=9ae10e30962e8accd0ef030f34acc6b69385a608
+TOWEROS_KVER=6.18.56-0-lts
+TOWEROS_ALPINE=3.24.2
+TOWEROS_FEATURES=samba
+TOWEROS_PROFILE=release
+TOWEROS_MODLOOP_SHA256=da5b28f576c3da7698f1de9b1ec7a48c2ebd0e3c2d4d2341a3371ccc4b5e01bb
+# index main v3.24.2-130-g852d1a447f6 c9d417f416062cd03aae7f5e4807034af9dd05ef607e096a499b4cb63ab6bb46
+# index community v3.24.2-123-gee0e55516c1 e20d61dd6be88e5c4765a127374961eceb65bef7c755fe56224a540e063dbb2b
+# pkg acl-2.3.2-r1 x86_64 {acl} (LGPL-2.1-or-later AND GPL-2.0-or-later) [installed]
+# pkg acl-libs-2.3.2-r1 x86_64 {acl} (LGPL-2.1-or-later AND GPL-2.0-or-later) [installed]
+# pkg alpine-baselayout-3.7.2-r1 x86_64 {alpine-baselayout} (GPL-2.0-only) [installed]
+# pkg alpine-baselayout-data-3.7.2-r1 x86_64 {alpine-baselayout} (GPL-2.0-only) [installed]
+# pkg augeas-libs-1.14.1-r0 x86_64 {augeas} (LGPL-2.1-or-later) [installed]
+# pkg avahi-libs-0.9_rc4-r0 x86_64 {avahi} (LGPL-2.1-or-later) [installed]
+# pkg bash-5.3.9-r1 x86_64 {bash} (GPL-3.0-or-later) [installed]
+# pkg blkid-2.42.3-r1 x86_64 {util-linux} (LGPL-1.0-only) [installed]
+# pkg boost1.84-iostreams-1.84.0-r6 x86_64 {boost1.84} (BSL-1.0) [installed]
+# pkg boost1.84-thread-1.84.0-r6 x86_64 {boost1.84} (BSL-1.0) [installed]
+# pkg bridge-1.5-r5 x86_64 {bridge} (GPL-2.0-or-later) [installed]
+# pkg bridge-utils-1.7.1-r2 x86_64 {bridge-utils} (GPL-2.0-or-later) [installed]
+# pkg brotli-libs-1.2.0-r1 x86_64 {brotli} (MIT) [installed]
+# pkg busybox-1.37.0-r31 x86_64 {busybox} (GPL-2.0-only) [installed]
+# pkg busybox-binsh-1.37.0-r31 x86_64 {busybox} (GPL-2.0-only) [installed]
+# pkg busybox-openrc-1.37.0-r31 x86_64 {busybox} (GPL-2.0-only) [installed]
+# pkg c-ares-1.34.8-r0 x86_64 {c-ares} (MIT) [installed]
+# pkg ca-certificates-bundle-20260909-r0 x86_64 {ca-certificates} (MPL-2.0 AND MIT) [installed]
+# pkg capstone-5.0.9-r0 x86_64 {capstone} (BSD-3-Clause-Clear) [installed]
+# pkg chrony-4.8-r7 x86_64 {chrony} (GPL-2.0-or-later) [installed]
+# pkg chrony-common-4.8-r7 x86_64 {chrony} (GPL-2.0-or-later) [installed]
+# pkg chrony-openrc-4.8-r7 x86_64 {chrony} (GPL-2.0-or-later) [installed]
+# pkg coreutils-9.11-r0 x86_64 {coreutils} (GPL-3.0-or-later) [installed]
+# pkg coreutils-env-9.11-r0 x86_64 {coreutils} (GPL-3.0-or-later) [installed]
+# pkg coreutils-fmt-9.11-r0 x86_64 {coreutils} (GPL-3.0-or-later) [installed]
+# pkg coreutils-sha512sum-9.11-r0 x86_64 {coreutils} (GPL-3.0-or-later) [installed]
+# pkg cryptsetup-libs-2.8.6-r0 x86_64 {cryptsetup} (GPL-2.0-or-later WITH cryptsetup-OpenSSL-exception) [installed]
+# pkg cups-libs-2.4.19-r0 x86_64 {cups} (Apache-2.0) [installed]
+# pkg dbus-libs-1.16.2-r2 x86_64 {dbus} (AFL-2.1 OR GPL-2.0-or-later) [installed]
+# pkg device-mapper-2.03.35-r3 x86_64 {device-mapper} (GPL-2.0-or-later AND LGPL-2.1-or-later) [installed]
+# pkg device-mapper-event-libs-2.03.35-r3 x86_64 {device-mapper} (GPL-2.0-or-later AND LGPL-2.1-or-later) [installed]
+# pkg device-mapper-libs-2.03.35-r3 x86_64 {device-mapper} (GPL-2.0-or-later AND LGPL-2.1-or-later) [installed]
+# pkg device-mapper-udev-2.03.35-r3 x86_64 {device-mapper} (GPL-2.0-or-later AND LGPL-2.1-or-later) [installed]
+# pkg dmidecode-3.7-r0 x86_64 {dmidecode} (GPL-2.0-or-later) [installed]
+# pkg dnsmasq-2.92_p2-r0 x86_64 {dnsmasq} (GPL-2.0-or-later) [installed]
+# pkg dnsmasq-common-2.92_p2-r0 x86_64 {dnsmasq} (GPL-2.0-or-later) [installed]
+# pkg dnsmasq-openrc-2.92_p2-r0 x86_64 {dnsmasq} (GPL-2.0-or-later) [installed]
+# pkg e2fsprogs-libs-1.47.4-r0 x86_64 {e2fsprogs} (GPL-2.0-or-later AND LGPL-2.0-or-later AND BSD-3-Clause AND MIT) [installed]
+# pkg eudev-3.2.14-r6 x86_64 {eudev} (GPL-2.0-or-later) [installed]
+# pkg eudev-libs-3.2.14-r6 x86_64 {eudev} (GPL-2.0-or-later) [installed]
+# pkg eudev-openrc-3.2.14-r6 x86_64 {eudev} (GPL-2.0-or-later) [installed]
+# pkg gdbm-1.26-r0 x86_64 {gdbm} (GPL-3.0-or-later) [installed]
+# pkg glib-2.88.1-r1 x86_64 {glib} (LGPL-2.1-or-later) [installed]
+# pkg gmp-6.3.0-r4 x86_64 {gmp} (LGPL-3.0-or-later OR GPL-2.0-or-later) [installed]
+# pkg gnutls-3.8.13-r0 x86_64 {gnutls} (LGPL-2.1-or-later) [installed]
+# pkg gnutls-utils-3.8.13-r0 x86_64 {gnutls} (GPL-3.0-or-later) [installed]
+# pkg hwdata-pci-0.408-r0 x86_64 {hwdata} (GPL-2.0-or-later OR XFree86-1.1) [installed]
+# pkg icu-data-en-78.1-r0 x86_64 {icu} (ICU) [installed]
+# pkg icu-libs-78.1-r0 x86_64 {icu} (ICU) [installed]
+# pkg ifupdown-ng-0.13.0-r0 x86_64 {ifupdown-ng} (ISC) [installed]
+# pkg ifupdown-ng-iproute2-0.13.0-r0 x86_64 {ifupdown-ng} (ISC) [installed]
+# pkg iproute2-7.0.0-r0 x86_64 {iproute2} (GPL-2.0-or-later) [installed]
+# pkg iproute2-minimal-7.0.0-r0 x86_64 {iproute2} (GPL-2.0-or-later) [installed]
+# pkg iproute2-ss-7.0.0-r0 x86_64 {iproute2} (GPL-2.0-or-later) [installed]
+# pkg iproute2-tc-7.0.0-r0 x86_64 {iproute2} (GPL-2.0-or-later) [installed]
+# pkg iptables-1.8.13-r0 x86_64 {iptables} (GPL-2.0-or-later) [installed]
+# pkg iptables-openrc-1.8.13-r0 x86_64 {iptables} (GPL-2.0-or-later) [installed]
+# pkg isa-l-2.31.0-r1 x86_64 {isa-l} (BSD-3-Clause) [installed]
+# pkg jansson-2.15.0-r0 x86_64 {jansson} (MIT) [installed]
+# pkg json-c-0.18-r1 x86_64 {json-c} (MIT) [installed]
+# pkg json-glib-1.10.8-r0 x86_64 {json-glib} (LGPL-2.1-or-later) [installed]
+# pkg kbd-2.8.0-r0 x86_64 {kbd} (GPL-2.0-or-later) [installed]
+# pkg kbd-misc-2.8.0-r0 x86_64 {kbd} (GPL-2.0-or-later) [installed]
+# pkg kbd-openrc-2.8.0-r0 x86_64 {kbd} (GPL-2.0-or-later) [installed]
+# pkg keyutils-libs-1.6.3-r4 x86_64 {keyutils} (GPL-2.0-or-later AND LGPL-2.0-or-later) [installed]
+# pkg kmod-34.2-r1 x86_64 {kmod} (GPL-2.0-or-later) [installed]
+# pkg kmod-libs-34.2-r1 x86_64 {kmod} (LGPL-2.1-or-later) [installed]
+# pkg krb5-conf-1.0-r2 x86_64 {krb5-conf} (MIT) [installed]
+# pkg krb5-libs-1.22.2-r1 x86_64 {krb5} (MIT) [installed]
+# pkg ldb-4.23.8-r0 x86_64 {samba} (GPL-3.0-or-later AND LGPL-3.0-or-later) [installed]
+# pkg libaio-0.3.113-r2 x86_64 {libaio} (LGPL-2.1-or-later) [installed]
+# pkg libattr-2.5.2-r2 x86_64 {attr} (LGPL-2.1-or-later) [installed]
+# pkg libauth-samba-4.23.8-r0 x86_64 {samba} (GPL-3.0-or-later AND LGPL-3.0-or-later) [installed]
+# pkg libblkid-2.42.3-r1 x86_64 {util-linux} (LGPL-2.1-or-later) [installed]
+# pkg libbpf-1.7.0-r1 x86_64 {libbpf} (LGPL-2.1-only OR BSD-2-Clause) [installed]
+# pkg libbsd-0.12.2-r0 x86_64 {libbsd} (BSD-3-Clause) [installed]
+# pkg libbz2-1.0.8-r6 x86_64 {bzip2} (bzip2-1.0.6) [installed]
+# pkg libcap-ng-0.8.5-r2 x86_64 {libcap-ng} (GPL-2.0-or-later AND LGPL-2.1-or-later) [installed]
+# pkg libcap2-2.78-r0 x86_64 {libcap} (BSD-3-Clause OR GPL-2.0-only) [installed]
+# pkg libcom_err-1.47.4-r0 x86_64 {e2fsprogs} (GPL-2.0-or-later AND LGPL-2.0-or-later AND BSD-3-Clause AND MIT) [installed]
+# pkg libcrypto3-3.5.9-r0 x86_64 {openssl} (Apache-2.0) [installed]
+# pkg libcurl-8.22.0-r0 x86_64 {curl} (curl) [installed]
+# pkg libdw-0.195-r0 x86_64 {elfutils} (GPL-3.0-or-later AND ( GPL-2.0-or-later OR LGPL-3.0-or-later )) [installed]
+# pkg libeconf-0.8.3-r0 x86_64 {libeconf} (MIT) [installed]
+# pkg libelf-0.195-r0 x86_64 {elfutils} (GPL-3.0-or-later AND ( GPL-2.0-or-later OR LGPL-3.0-or-later )) [installed]
+# pkg libexpat-2.8.5-r0 x86_64 {expat} (MIT) [installed]
+# pkg libfdisk-2.42.3-r1 x86_64 {util-linux} (LGPL-2.1-or-later) [installed]
+# pkg libfdt-1.7.2-r1 x86_64 {dtc} (GPL-2.0-or-later OR BSD-2-Clause) [installed]
+# pkg libffi-3.5.2-r1 x86_64 {libffi} (MIT) [installed]
+# pkg libgcc-15.2.0-r5 x86_64 {gcc} (GPL-2.0-or-later AND LGPL-2.1-or-later) [installed]
+# pkg libidn2-2.3.8-r0 x86_64 {libidn2} (GPL-2.0-or-later OR LGPL-3.0-or-later) [installed]
+# pkg libintl-1.0-r0 x86_64 {gettext} (LGPL-2.1-or-later) [installed]
+# pkg libjpeg-turbo-3.1.3-r0 x86_64 {libjpeg-turbo} (BSD-3-Clause AND IJG AND Zlib) [installed]
+# pkg libldap-2.6.15-r0 x86_64 {openldap} (OLDAP-2.8) [installed]
+# pkg libmd-1.2.0-r0 x86_64 {libmd} (BSD-3-Clause AND BSD-2-Clause AND ISC AND Beerware AND Public Domain) [installed]
+# pkg libmnl-1.0.5-r2 x86_64 {libmnl} (LGPL-2.1-or-later) [installed]
+# pkg libmount-2.42.3-r1 x86_64 {util-linux} (LGPL-2.1-or-later) [installed]
+# pkg libnbd-1.24.1-r1 x86_64 {libnbd} (LGPL-2.0-or-later) [installed]
+# pkg libncursesw-6.6_p20260516-r0 x86_64 {ncurses} (X11) [installed]
+# pkg libnftnl-1.3.1-r0 x86_64 {libnftnl} (GPL-2.0-or-later) [installed]
+# pkg libnl3-3.11.0-r0 x86_64 {libnl3} (LGPL-2.1-or-later) [installed]
+# pkg libpanelw-6.6_p20260516-r0 x86_64 {ncurses} (X11) [installed]
+# pkg libpcap-1.10.7-r0 x86_64 {libpcap} (BSD-3-Clause) [installed]
+# pkg libpciaccess-0.19-r0 x86_64 {libpciaccess} (X11) [installed]
+# pkg libpng-1.6.59-r0 x86_64 {libpng} (Libpng) [installed]
+# pkg libpsl-0.21.5-r3 x86_64 {libpsl} (MIT) [installed]
+# pkg librados19-19.2.4-r1 x86_64 {ceph19} (LGPL-2.1-only AND BSD-3-Clause AND CC-BY-SA-3.0 AND BSL-1.0 AND Apache-2.0 AND MIT AND CC0-1.0) [installed]
+# pkg librbd19-19.2.4-r1 x86_64 {ceph19} (LGPL-2.1-only AND BSD-3-Clause AND CC-BY-SA-3.0 AND BSL-1.0 AND Apache-2.0 AND MIT AND CC0-1.0) [installed]
+# pkg libsasl-2.1.28-r9 x86_64 {cyrus-sasl} (BSD-3-Clause-Attribution AND BSD-4-Clause) [installed]
+# pkg libseccomp-2.6.1-r0 x86_64 {libseccomp} (LGPL-2.1-or-later) [installed]
+# pkg libslirp-4.9.1-r0 x86_64 {libslirp} (BSD-3-Clause) [installed]
+# pkg libsmartcols-2.42.3-r1 x86_64 {util-linux} (LGPL-2.1-or-later) [installed]
+# pkg libssh2-1.11.1-r3 x86_64 {libssh2} (BSD-3-Clause) [installed]
+# pkg libssl3-3.5.9-r0 x86_64 {openssl} (Apache-2.0) [installed]
+# pkg libstdc++-15.2.0-r5 x86_64 {gcc} (GPL-2.0-or-later AND LGPL-2.1-or-later) [installed]
+# pkg libtasn1-4.21.0-r0 x86_64 {libtasn1} (LGPL-2.1-or-later) [installed]
+# pkg libtirpc-1.3.5-r1 x86_64 {libtirpc} (BSD-3-Clause) [installed]
+# pkg libtirpc-conf-1.3.5-r1 x86_64 {libtirpc} (BSD-3-Clause) [installed]
+# pkg libtpms-0.10.2-r0 x86_64 {libtpms} (BSD-3-Clause) [installed]
+# pkg libunistring-1.4.2-r0 x86_64 {libunistring} (GPL-2.0-or-later OR LGPL-3.0-or-later) [installed]
+# pkg liburing-2.14-r0 x86_64 {liburing} (LGPL-2.1-or-later OR MIT) [installed]
+# pkg libuuid-2.42.3-r1 x86_64 {util-linux} (BSD-3-Clause) [installed]
+# pkg libverto-0.3.2-r2 x86_64 {libverto} (MIT) [installed]
+# pkg libvirt-12.3.0-r0 x86_64 {libvirt} (LGPL-2.1-or-later) [installed]
+# pkg libvirt-client-12.3.0-r0 x86_64 {libvirt} (LGPL-2.1-or-later) [installed]
+# pkg libvirt-common-drivers-12.3.0-r0 x86_64 {libvirt} (LGPL-2.1-or-later) [installed]
+# pkg libvirt-daemon-12.3.0-r0 x86_64 {libvirt} (LGPL-2.1-or-later) [installed]
+# pkg libvirt-daemon-openrc-12.3.0-r0 x86_64 {libvirt} (LGPL-2.1-or-later) [installed]
+# pkg libvirt-libs-12.3.0-r0 x86_64 {libvirt} (LGPL-2.1-or-later) [installed]
+# pkg libvirt-qemu-12.3.0-r0 x86_64 {libvirt} (LGPL-2.1-or-later) [installed]
+# pkg libwbclient-4.23.8-r0 x86_64 {samba} (GPL-3.0-or-later AND LGPL-3.0-or-later) [installed]
+# pkg libxml2-2.13.9-r2 x86_64 {libxml2} (MIT) [installed]
+# pkg libxslt-1.1.43-r3 x86_64 {libxslt} (X11) [installed]
+# pkg libxtables-1.8.13-r0 x86_64 {iptables} (GPL-2.0-or-later) [installed]
+# pkg linux-pam-1.7.1-r2 x86_64 {linux-pam} (BSD-3-Clause) [installed]
+# pkg lmdb-0.9.35-r0 x86_64 {lmdb} (OLDAP-2.8) [installed]
+# pkg lvm2-2.03.35-r2 x86_64 {lvm2} (GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-2-Clause) [installed]
+# pkg lvm2-libs-2.03.35-r2 x86_64 {lvm2} (GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-2-Clause) [installed]
+# pkg lvm2-openrc-2.03.35-r2 x86_64 {lvm2} (GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-2-Clause) [installed]
+# pkg lvm2-udev-2.03.35-r2 x86_64 {lvm2} (GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-2-Clause) [installed]
+# pkg lzo-2.10-r5 x86_64 {lzo} (GPL-2.0-or-later) [installed]
+# pkg mpdecimal-4.0.1-r0 x86_64 {mpdecimal} (BSD-2-Clause) [installed]
+# pkg musl-1.2.6-r2 x86_64 {musl} (MIT) [installed]
+# pkg musl-fts-1.2.7-r7 x86_64 {musl-fts} (BSD-3-Clause) [installed]
+# pkg ncurses-terminfo-base-6.6_p20260516-r0 x86_64 {ncurses} (X11) [installed]
+# pkg netcat-openbsd-1.234.1-r0 x86_64 {netcat-openbsd} (BSD-3-Clause) [installed]
+# pkg netcf-libs-0.2.8-r14 x86_64 {netcf} (LGPL-2.1-or-later) [installed]
+# pkg nettle-3.10.2-r0 x86_64 {nettle} (GPL-2.0-or-later OR LGPL-3.0-or-later) [installed]
+# pkg nghttp2-libs-1.70.0-r0 x86_64 {nghttp2} (MIT) [installed]
+# pkg numactl-2.0.19-r0 x86_64 {numactl} (LGPL-2.1-only) [installed]
+# pkg openrc-0.63.2-r0 x86_64 {openrc} (BSD-2-Clause) [installed]
+# pkg openrc-user-0.63.2-r0 x86_64 {openrc} (BSD-2-Clause) [installed]
+# pkg openssh-keygen-10.3_p1-r1 x86_64 {openssh} (SSH-OpenSSH) [installed]
+# pkg openssh-server-10.3_p1-r1 x86_64 {openssh} (SSH-OpenSSH) [installed]
+# pkg openssh-server-common-10.3_p1-r1 x86_64 {openssh} (SSH-OpenSSH) [installed]
+# pkg openssh-server-common-openrc-10.3_p1-r1 x86_64 {openssh} (SSH-OpenSSH) [installed]
+# pkg ovmf-0.0.202605-r0 x86_64 {edk2} (BSD MIT) [installed]
+# pkg p11-kit-0.26.2-r0 x86_64 {p11-kit} (BSD-3-Clause) [installed]
+# pkg parted-3.7-r0 x86_64 {parted} (GPL-3.0-or-later) [installed]
+# pkg pcre2-10.49-r0 x86_64 {pcre2} (BSD-3-Clause) [installed]
+# pkg pixman-0.46.4-r0 x86_64 {pixman} (MIT) [installed]
+# pkg pm-utils-1.4.1-r5 x86_64 {pm-utils} (GPL-2.0-only) [installed]
+# pkg popt-1.19-r4 x86_64 {popt} (MIT) [installed]
+# pkg python3-3.14.8-r0 x86_64 {python3} (PSF-2.0) [installed]
+# pkg qemu-11.0.3-r0 x86_64 {qemu} (GPL-2.0-only AND LGPL-2.1-only) [installed]
+# pkg qemu-bridge-helper-11.0.3-r0 x86_64 {qemu} (GPL-2.0-only AND LGPL-2.1-only) [installed]
+# pkg qemu-edk2-i386-vars-11.0.3-r0 x86_64 {qemu} (GPL-2.0-only AND LGPL-2.1-only) [installed]
+# pkg qemu-img-11.0.3-r0 x86_64 {qemu} (GPL-2.0-only AND LGPL-2.1-only) [installed]
+# pkg qemu-system-x86_64-11.0.3-r0 x86_64 {qemu} (GPL-2.0-only AND LGPL-2.1-only) [installed]
+# pkg readline-8.3.3-r1 x86_64 {readline} (GPL-3.0-or-later) [installed]
+# pkg samba-client-libs-4.23.8-r0 x86_64 {samba} (GPL-3.0-or-later AND LGPL-3.0-or-later) [installed]
+# pkg samba-common-4.23.8-r0 x86_64 {samba} (GPL-3.0-or-later AND LGPL-3.0-or-later) [installed]
+# pkg samba-common-server-libs-4.23.8-r0 x86_64 {samba} (GPL-3.0-or-later AND LGPL-3.0-or-later) [installed]
+# pkg samba-common-tools-4.23.8-r0 x86_64 {samba} (GPL-3.0-or-later AND LGPL-3.0-or-later) [installed]
+# pkg samba-libs-4.23.8-r0 x86_64 {samba} (GPL-3.0-or-later AND LGPL-3.0-or-later) [installed]
+# pkg samba-server-4.23.8-r0 x86_64 {samba} (GPL-3.0-or-later AND LGPL-3.0-or-later) [installed]
+# pkg samba-server-openrc-4.23.8-r0 x86_64 {samba} (GPL-3.0-or-later AND LGPL-3.0-or-later) [installed]
+# pkg samba-util-libs-4.23.8-r0 x86_64 {samba} (GPL-3.0-or-later AND LGPL-3.0-or-later) [installed]
+# pkg setarch-2.42.3-r1 x86_64 {util-linux} (GPL-3.0-or-later AND GPL-2.0-or-later AND GPL-2.0-only AND GPL-1.0-only AND LGPL-2.1-or-later AND BSD-1-Clause AND BSD-3-Clause AND BSD-4-Clause-UC AND MIT AND Public-Domain) [installed]
+# pkg skalibs-libs-2.15.0.0-r0 x86_64 {skalibs} (ISC) [installed]
+# pkg smartmontools-7.5-r0 x86_64 {smartmontools} (GPL-2.0-or-later) [installed]
+# pkg smartmontools-openrc-7.5-r0 x86_64 {smartmontools} (GPL-2.0-or-later) [installed]
+# pkg snappy-1.2.2-r0 x86_64 {snappy} (BSD-3-Clause) [installed]
+# pkg sqlite-libs-3.53.4-r0 x86_64 {sqlite} (blessing) [installed]
+# pkg ssl_client-1.37.0-r31 x86_64 {busybox} (GPL-2.0-only) [installed]
+# pkg swtpm-0.10.2-r0 x86_64 {swtpm} (BSD-3-Clause) [installed]
+# pkg talloc-2.4.4-r1 x86_64 {talloc} (LGPL-3.0-or-later) [installed]
+# pkg tdb-libs-1.4.15-r1 x86_64 {tdb} (LGPL-3.0-or-later) [installed]
+# pkg tevent-0.17.1-r1 x86_64 {tevent} (LGPL-3.0-or-later) [installed]
+# pkg tzdata-2026e-r0 x86_64 {tzdata} (Public-Domain) [installed]
+# pkg udev-init-scripts-35-r1 x86_64 {udev-init-scripts} (GPL-2.0-only) [installed]
+# pkg udev-init-scripts-openrc-35-r1 x86_64 {udev-init-scripts} (GPL-2.0-only) [installed]
+# pkg util-linux-misc-2.42.3-r1 x86_64 {util-linux} (GPL-3.0-or-later AND GPL-2.0-or-later AND GPL-2.0-only AND GPL-1.0-only AND LGPL-2.1-or-later AND BSD-1-Clause AND BSD-3-Clause AND BSD-4-Clause-UC AND MIT AND Public-Domain) [installed]
+# pkg utmps-libs-0.1.3.3-r0 x86_64 {utmps} (ISC) [installed]
+# pkg vde2-libs-2.3.3-r6 x86_64 {vde2} (GPL) [installed]
+# pkg xen-libs-4.21.2-r2 x86_64 {xen} (GPL-2.0-only) [installed]
+# pkg xz-libs-5.8.4-r0 x86_64 {xz} (GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later) [installed]
+# pkg yajl-2.1.0-r9 x86_64 {yajl} (MIT) [installed]
+# pkg zfs-2.4.4-r0 x86_64 {zfs} (CDDL-1.0) [installed]
+# pkg zfs-libs-2.4.4-r0 x86_64 {zfs} (CDDL-1.0) [installed]
+# pkg zfs-openrc-2.4.4-r0 x86_64 {zfs} (CDDL-1.0) [installed]
+# pkg zfs-udev-2.4.4-r0 x86_64 {zfs} (CDDL-1.0) [installed]
+# pkg zlib-1.3.2-r1 x86_64 {zlib} (Zlib) [installed]
+# pkg zstd-libs-1.5.7-r2 x86_64 {zstd} (BSD-3-Clause OR GPL-2.0-or-later) [installed]
+# input linux-lts-6.18.56-r0 b0d8cc4d7e031b5619221e7978920d051bf1dd1e335f6d05d03964b2285fc3b4
+# input zfs-lts-6.18.56-r0 d589e19a0640ff1680786c21b3fb95a8c0fcf67c3245d5432cecca6fa765f19d
+# input intel-ucode-20260812-r0 45ab56a58e9df40dede697bbe5de138db461edbd1446e0b723b56f60e5a599bd
+# input systemd-boot-260.2-r0 eeef3a0919785d1993dc699f2ca455ad1a84dded86050d7ddfdabdaf954406ce
+# input zfs-scripts-2.4.4-r0 e1072302b36a5e43c600b8ae06e901cc8c8cf184980673167eed377a9519c9d0
+# efi systemd-bootx64.efi 981b183d659e2a8456017a552ab88f2063506b62e2c0d11ae82d29b96aae3302
+# upstream beszel-agent 0.20.0 binary=7a028120c4c647a46c9df75871c27a83f330e1644e9e49de32be6eaeb86e4094 tarball=f03b8ec7349a8133a0329ef50619bc3a97a7bb0a0e423866416ecc818cebc43c
+# file /usr/share/qemu/ovmf-x64/OVMF_CODE-pure-efi.fd ff09b0b0471d4e64f555f706cb36e2c21e93fecd475fd441c026d30939f23be0
+# file /usr/share/qemu/ovmf-x64/OVMF_CODE-pure-efi-tpm.fd 304a1be979b47bd9973c94015c8b800acd2ea9aac2c5dccf6ef68ed5c0a89a97
+# file /usr/share/qemu/ovmf-x64/OVMF_VARS-pure-efi.fd 6ed987af3a3c155be71665f510eae3e007eda9b8b94afd59d45e91c4a11565cc
+# file /usr/share/qemu/ovmf-x64/OVMF_VARS-pure-efi-tpm.fd 5d2ac383371b408398accee7ec27c8c09ea5b74a0de0ceea6513388b15be5d1e
+# builder toweros-builder:bf5a99debd60 image=sha256:44f1ffd0ffe66b4a01d617f60de6c8e8d66eb4639d44d93e8ca0ad4380e4bd39 tools=5b1574fb053971c23d451868fbd344da862ded81375cb3e2bf77c62775977b71
+2960.52 88588.28
+0-19

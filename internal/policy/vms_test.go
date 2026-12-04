@@ -1,0 +1,205 @@
+package policy
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/gllera/towerui/internal/tower"
+)
+
+var protectedVMs = []string{"gateway"}
+
+// withCopy adds a shut-off VM "copy" on a clone of puck's disk (sharing its key) to the scene.
+func withCopy(st *tower.State) *tower.State {
+	st.VMs = append(st.VMs, tower.VM{Name: "copy", State: "shut off", MemoryKiB: 1 << 20,
+		Disks: []tower.Disk{{Device: "disk", Source: "/dev/zvol/nvme/vms/copy/disk0"}}})
+	st.Datasets = append(st.Datasets,
+		tower.Dataset{Name: "nvme/vms/copy", Mountpoint: "/mnt/nvme/vms/copy"},
+		tower.Dataset{Name: "nvme/vms/copy/disk0", KeyStatus: "available", EncryptionRoot: "nvme/vms/puck/disk0"})
+	st.Dataset("nvme/vms/puck/disk0").KeyStatus = "available"
+	return st
+}
+
+func TestCanCreate(t *testing.T) {
+	st := scene()
+	if err := CanCreate(st, "ui-test"); err != nil {
+		t.Fatalf("ui-test: %v", err)
+	}
+	refused(t, CanCreate(st, "Desktop 12"), "invalid VM name")
+	refused(t, CanCreate(st, "puck"), `a VM named "puck" exists`)
+	st.Datasets = append(st.Datasets, tower.Dataset{Name: "nvme/vms/ui-test"})
+	refused(t, CanCreate(st, "ui-test"), "dataset nvme/vms/ui-test exists")
+	st = scene()
+	st.Datasets = append(st.Datasets, tower.Dataset{Name: "nvme/vms/ui-test/disk0"})
+	refused(t, CanCreate(st, "ui-test"), "dataset nvme/vms/ui-test/disk0 exists")
+	st = scene()
+	st.Errors = map[string]string{"vms": "boom"}
+	refused(t, CanCreate(st, "ui-test"), "could not be read")
+}
+
+func TestSourceDisk(t *testing.T) {
+	st := scene()
+	src, ds, file, err := SourceDisk(st, "puck")
+	if err != nil || src != "/dev/zvol/nvme/vms/puck/disk0" || ds != "nvme/vms/puck/disk0" || file {
+		t.Fatalf("puck: %q %q %v %v", src, ds, file, err)
+	}
+	src, ds, file, err = SourceDisk(st, "puck.v2")
+	if err != nil || src != "/mnt/nvme/vms/puck.v2/vdisk1.img" || ds != "nvme/vms/puck.v2" || !file {
+		t.Fatalf("puck.v2: %q %q %v %v", src, ds, file, err)
+	}
+	_, _, _, err = SourceDisk(st, "small")
+	refused(t, err, "small has 0 disks")
+	st.VM("puck").Disks = append(st.VM("puck").Disks, tower.Disk{Device: "disk", Source: "/mnt/hdd/x.img"})
+	_, _, _, err = SourceDisk(st, "puck")
+	refused(t, err, "puck has 2 disks")
+	st.VM("Desktop 11").Disks[0].Source = "/mnt/hdd/backups/nvme/vms/Desktop 11/vdisk1.img"
+	st.Datasets = append(st.Datasets, tower.Dataset{Name: "hdd/backups/nvme/vms/Desktop 11", Mountpoint: "/mnt/hdd/backups/nvme/vms/Desktop 11"})
+	_, _, _, err = SourceDisk(st, "Desktop 11")
+	refused(t, err, "hdd/backups")
+}
+
+func TestCanCopy(t *testing.T) {
+	st := scene()
+	if err := CanCopy(st, "Desktop 11", "win-next"); err != nil {
+		t.Fatalf("Desktop 11: %v", err)
+	}
+	refused(t, CanCopy(st, "gateway", "gw-next"), "gateway is running")
+	refused(t, CanCopy(st, "Desktop 11", "puck"), "exists")
+	refused(t, CanCopy(st, "nope", "x"), "no VM named")
+	refused(t, CanCopy(st, "puck", "puck-next"), "puck's disk is locked; unlock nvme/vms/puck/disk0 first")
+	st.Dataset("nvme/vms/puck/disk0").KeyStatus = "available"
+	if err := CanCopy(st, "puck", "puck-next"); err != nil {
+		t.Fatalf("puck unlocked: %v", err)
+	}
+	st.Errors = map[string]string{"vm puck": "boom"}
+	refused(t, CanCopy(st, "puck", "puck-next"), "could not be read")
+}
+
+const winUUID = "c3babe45-e935-538a-c19c-b6502fd810c3"
+
+func TestCanDefineRefusesRenamedXML(t *testing.T) {
+	st := scene()
+	st.VM("Desktop 11").UUID, st.VM("Desktop 11").NVRAM = winUUID, "/etc/libvirt/qemu/nvram/Desktop 11_VARS.fd"
+	vm := tower.VM{Name: "Desktop 11", UUID: winUUID, NVRAM: "/etc/libvirt/qemu/nvram/Desktop 11_VARS.fd", MemoryKiB: 1 << 20,
+		Disks: []tower.Disk{{Device: "disk", Source: "/mnt/nvme/vms/Desktop 11/vdisk1.img"}}}
+	if err := CanDefine(st, "Desktop 11", protectedVMs, vm); err != nil {
+		t.Fatalf("ok case: %v", err)
+	}
+	renamed := vm
+	renamed.Name = "Desktop 12"
+	refused(t, CanDefine(st, "Desktop 11", protectedVMs, renamed), `the XML names "Desktop 12", not "Desktop 11"`)
+	other := vm
+	other.UUID = "00000000-0000-4000-8000-000000000000"
+	refused(t, CanDefine(st, "Desktop 11", protectedVMs, other), "the XML's <uuid> must stay "+winUUID)
+	noUUID := vm
+	noUUID.UUID = ""
+	refused(t, CanDefine(st, "Desktop 11", protectedVMs, noUUID), "<uuid> must stay")
+	nvram := vm
+	nvram.NVRAM = "/etc/libvirt/qemu/nvram/gateway_VARS.fd"
+	refused(t, CanDefine(st, "Desktop 11", protectedVMs, nvram), "the XML's <nvram> must be /etc/libvirt/qemu/nvram/Desktop 11_VARS.fd")
+	refused(t, CanDefine(st, "gateway", protectedVMs, tower.VM{Name: "gateway", MemoryKiB: 1}), "gateway is protected")
+	refused(t, CanDefine(st, "puck.v2", protectedVMs, tower.VM{Name: "puck.v2", MemoryKiB: 1}), "puck.v2 is running")
+	onReplica := vm
+	onReplica.Disks = []tower.Disk{{Device: "disk", Source: "/mnt/hdd/backups/nvme/x.img"}}
+	st.Datasets = append(st.Datasets, tower.Dataset{Name: "hdd/backups/nvme", Mountpoint: "/mnt/hdd/backups/nvme"})
+	refused(t, CanDefine(st, "Desktop 11", protectedVMs, onReplica), "hdd/backups")
+	refused(t, CanDefine(st, "nope", protectedVMs, tower.VM{Name: "nope"}), "no VM named")
+}
+
+// Delete removes the file <nvram> names, so that file must be the VM's own.
+func TestCanDeleteRefusesForeignNVRAM(t *testing.T) {
+	st := scene()
+	st.VM("Desktop 11").NVRAM = "/etc/libvirt/qemu/nvram/gateway_VARS.fd"
+	refused(t, CanDelete(st, "Desktop 11", protectedVMs), "Desktop 11's <nvram> is /etc/libvirt/qemu/nvram/gateway_VARS.fd, not its own")
+	st.VM("Desktop 11").NVRAM = ""
+	if err := CanDelete(st, "Desktop 11", protectedVMs); err != nil {
+		t.Fatalf("no nvram: %v", err)
+	}
+}
+
+func TestCanDelete(t *testing.T) {
+	st := scene()
+	if err := CanDelete(st, "Desktop 11", protectedVMs); err != nil {
+		t.Fatalf("Desktop 11: %v", err)
+	}
+	st.VM("gateway").State = "shut off"
+	refused(t, CanDelete(st, "gateway", protectedVMs), "gateway is protected")
+	refused(t, CanDelete(st, "puck.v2", protectedVMs), "puck.v2 is running")
+	refused(t, CanDelete(st, "nope", protectedVMs), "no VM named")
+	// another VM's disk inside its dataset
+	st.VMs = append(st.VMs, tower.VM{Name: "guest", State: "shut off", Disks: []tower.Disk{{Device: "disk", Source: "/mnt/nvme/vms/Desktop 11/other.img"}}})
+	refused(t, CanDelete(st, "Desktop 11", protectedVMs), "guest also has a disk under nvme/vms/Desktop 11")
+	// its own disk elsewhere
+	st = scene()
+	st.VM("Desktop 11").Disks[0].Source = "/mnt/nvme/vms/puck.v2/vdisk1.img"
+	refused(t, CanDelete(st, "Desktop 11", protectedVMs), "Desktop 11's disk /mnt/nvme/vms/puck.v2/vdisk1.img is outside nvme/vms/Desktop 11")
+	st = scene()
+	st.Errors = map[string]string{"datasets": "boom"}
+	refused(t, CanDelete(st, "Desktop 11", protectedVMs), "could not be read")
+}
+
+func TestCanLockSeesClone(t *testing.T) {
+	st := withCopy(scene())
+	if err := CanLock(st, "nvme/vms/puck/disk0"); err != nil {
+		t.Fatalf("both off: %v", err)
+	}
+	st.VM("copy").State = "running"
+	refused(t, CanLock(st, "nvme/vms/puck/disk0"), "copy is running")
+	disks, err := LoadedDisks(st)
+	if err != nil || len(disks) != 1 || !disks[0].InUse {
+		t.Fatalf("loaded: %+v %v", disks, err)
+	}
+}
+
+func TestIsProtectedVM(t *testing.T) {
+	if !IsProtectedVM("gateway", protectedVMs) || IsProtectedVM("puck", protectedVMs) || IsProtectedVM("gateway", nil) {
+		t.Fatal("protected list")
+	}
+	if !strings.HasPrefix(CanDelete(scene(), "gateway", protectedVMs).Error(), "gateway is ") {
+		t.Fatal("message")
+	}
+}
+
+// parsedVM is what ParseDomainXML reads from a minimal definition of name with these devices: the
+// VM as the state and the XML editor see it.
+func parsedVM(t *testing.T, name, uuid, devices string) tower.VM {
+	t.Helper()
+	vm, err := tower.ParseDomainXML([]byte("<domain type='kvm'><name>" + name + "</name><uuid>" + uuid + "</uuid>" +
+		"<memory unit='KiB'>1048576</memory><os><nvram>" + tower.NVRAMPath(name) + "</nvram></os><devices>" + devices + "</devices></domain>"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return vm
+}
+
+// A disk towerui cannot place on a dataset (a zvol by its minor or a by-id alias, a relative
+// path) could be the replica under another name, so the editor refuses it; a path through ".." is
+// placed where it really is, and a disk where libvirt reads it (its type's attribute, the first
+// <source>), not where a decoy beside it points.
+func TestCanDefineFailsClosedOnDiskSources(t *testing.T) {
+	st := scene()
+	st.VM("Desktop 11").UUID = winUUID
+	st.Dataset("hdd/backups/nvme").Mountpoint = "/mnt/hdd/backups/nvme"
+	own := "/mnt/nvme/vms/Desktop 11/vdisk1.img"
+	for k, c := range map[string]struct{ disk, want string }{
+		"zvol by minor":               {"<disk type='block' device='disk'><source dev='/dev/zd32'/>", "the XML's disk /dev/zd32 is not on a known dataset"},
+		"by-id alias":                 {"<disk type='block' device='disk'><source dev='/dev/disk/by-id/wwn-0x5000c50000000001'/>", "the XML's disk /dev/disk/by-id/wwn-0x5000c50000000001 is not on a known dataset"},
+		"relative":                    {"<disk type='file' device='disk'><source file='vdisk1.img'/>", "the XML's disk vdisk1.img is not on a known dataset"},
+		"dot-dot to the replica":      {"<disk type='file' device='disk'><source file='/mnt/nvme/../hdd/backups/nvme/x.img'/>", "hdd/backups/nvme is under hdd/backups"},
+		"block disk, decoy file":      {"<disk type='block' device='disk'><source file='" + own + "' dev='/dev/zvol/hdd/backups/nvme/vms/puck/disk0'/>", "the XML's disk /dev/zvol/hdd/backups/nvme/vms/puck/disk0 is not on a known dataset"},
+		"file disk, decoy dev":        {"<disk type='file' device='disk'><source dev='/dev/zvol/nvme/vms/Desktop 11/disk0' file='/mnt/hdd/backups/nvme/x.img'/>", "hdd/backups/nvme is under hdd/backups"},
+		"first source on the replica": {"<disk type='file' device='disk'><source file='/mnt/hdd/backups/nvme/x.img'/><source file='" + own + "'/>", "hdd/backups/nvme is under hdd/backups"},
+	} {
+		t.Run(k, func(t *testing.T) {
+			vm := parsedVM(t, "Desktop 11", winUUID, c.disk+"<target dev='hdc' bus='virtio'/></disk>")
+			refused(t, CanDefine(st, "Desktop 11", protectedVMs, vm), c.want)
+		})
+	}
+	// a CD-ROM is not a disk: its ISO may be on the replica (TestCanHostPathsPlacesTheCDROM), and an
+	// empty one is fine
+	vm := parsedVM(t, "Desktop 11", winUUID, "<disk type='file' device='disk'><source file='/mnt/nvme/vms/Desktop 11/./vdisk1.img'/><target dev='hdc' bus='virtio'/></disk>"+
+		"<disk type='file' device='cdrom'><source file='/mnt/hdd/backups/nvme/u.iso'/><target dev='hda' bus='ide'/></disk><disk type='file' device='cdrom'><target dev='hdb' bus='ide'/></disk>")
+	if err := CanDefine(st, "Desktop 11", protectedVMs, vm); err != nil {
+		t.Fatalf("ok case: %v", err)
+	}
+}

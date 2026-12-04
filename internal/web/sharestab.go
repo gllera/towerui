@@ -1,0 +1,506 @@
+package web
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/gllera/towerui/internal/policy"
+	"github.com/gllera/towerui/internal/tower"
+)
+
+// The Shares tab (shares tab design §9): the two servers' states, one row per share (towerOS's own
+// from its smb.conf, then towerui's folder shares by name), the New share and Edit panels, and the
+// Samba users. A folder share is recorded as towerui:share:<key> on the dataset holding its folder;
+// a change writes the record and the SMB file in one run of the share script, then the NFS file in
+// a second, both rendered from the fresh state with the change applied.
+
+// protoView is one protocol icon on a share's row: what a client connects to and who may do what,
+// in its tip, and why that protocol does not serve the share now ("" when it does).
+type protoView struct {
+	Proto, Icon  string // "SMB" or "NFS", and its icon
+	Conn, Access string
+	Off          string
+	Left         bool // the file leaves this protocol out (a name towerOS's smb.conf has), not merely its server down
+}
+
+// folderRow is one share on the Shares tab.
+type folderRow struct {
+	ID       string             // its panel is edit-<ID>; "" for towerOS's own, which has none
+	Name     string             // the share's name; an unreadable record's key
+	Key      string             // the record's key (towerui:share:<key>)
+	Holder   string             // the dataset carrying the record
+	Folder   string             // absolute; "" when unknown
+	Image    bool               // towerOS's own, from its smb.conf
+	Raw      string             // an unreadable record's text
+	Share    *tower.FolderShare // nil for towerOS's own and an unreadable record
+	Flag     string             // tower.ShareFlag: why the files leave it out
+	Note     string             // why the files leave out a share with no flag (an owner Tower lacks)
+	KeptMode string             // the folder's mode from before a writable share made it 0777
+	ModeLost string             // why unsharing drops KeptMode rather than putting it back (keptModeLost)
+	Led      string             // on: served; off: recorded, but none of its protocols is served now; bad: left out
+	State    string             // the light's words
+	Protos   []protoView
+	Form     shareForm // the Edit panel's fields
+}
+
+// Editable is true when the row opens an Edit panel: a readable share with no flag, or one whose
+// folder is missing, which saving recreates (design §6). Any other flag, unreadable included,
+// offers only Unshare, as policy.CanShareEdit allows.
+func (r folderRow) Editable() bool {
+	return r.Share != nil && (r.Flag == "" || r.Flag == tower.FlagMissing)
+}
+
+// Protocols names the protocols the share is recorded with ("smb", "nfs", "smb,nfs"), "-" for an
+// unreadable record.
+func (r folderRow) Protocols() string {
+	var p []string
+	for _, v := range r.Protos {
+		p = append(p, strings.ToLower(v.Proto))
+	}
+	if len(p) == 0 {
+		return "-"
+	}
+	return strings.Join(p, ",")
+}
+
+// shareForm is what a New share or Edit panel's fields show: a share's settings, or a new share's
+// defaults (SMB on, anyone reads; NFS off, for anybody).
+type shareForm struct {
+	Owner                           string
+	SMB                             bool
+	Access, Users, Readers, Comment string
+	Listed                          bool
+	NFS                             bool
+	Clients                         string
+	RW                              bool
+}
+
+func formOf(s *tower.FolderShare) shareForm {
+	f := shareForm{SMB: true, Access: "guest-ro", Listed: true, Clients: "*"}
+	if s == nil {
+		return f
+	}
+	f.Owner, f.SMB, f.NFS = s.Owner, s.SMB != nil, s.NFS != nil
+	if v := s.SMB; v != nil {
+		f.Access, f.Users, f.Readers, f.Comment, f.Listed = v.Access, strings.Join(v.Users, " "), strings.Join(v.Readers, " "), v.Comment, !v.Hidden
+	}
+	if v := s.NFS; v != nil {
+		f.Clients, f.RW = strings.Join(v.Clients, " "), v.RW
+	}
+	return f
+}
+
+// sharesTab is the Shares tab: the servers' states, the Samba users and the shares.
+type sharesTab struct {
+	SMB, NFS protoState
+	Read     bool            // the shares section was read: the fields below are known
+	Accounts []tower.Account // Tower's accounts an owner may be
+	Users    []string        // the passdb users
+	Samba    []sambaUser     // the Samba users line, accounts first
+	Shares   []folderRow
+	Suggest  []string    // mount points a new share may take, the folder field's suggestions
+	Retry    *shareRetry // a New share or Edit form shown again at the top, with its error
+}
+
+// shareRetry is a New share or Edit form refused or failed once Tower's state was read, as it was
+// posted: a page rendered from the POST cannot reopen the panel it came from without a script, so
+// the Shares tab shows it as a card at its top instead.
+type shareRetry struct {
+	New            bool   // a New share form: its name and folder are typed; an Edit form keeps them
+	Name           string // as posted to New share; an Edit form's share, as recorded when there is one
+	Folder, Holder string // as posted to New share; an Edit form's share's, "" when it has no record
+	Form           shareForm
+}
+
+// OwnerOptions lists the owner select's entries for a share whose owner is current.
+func (d sharesTab) OwnerOptions(current string) []ownerOption {
+	return ownerOptions(d.Accounts, d.Read, current)
+}
+
+// NewForm is the New share panel's fields.
+func (d sharesTab) NewForm() shareForm { return formOf(nil) }
+
+func buildSharesTab(st *tower.State, addr string) sharesTab {
+	d := sharesTab{SMB: protoState{Name: "SMB", OK: true, Why: "served"}, NFS: protoState{Name: "NFS", OK: true, Why: "served"}}
+	if bad, unread := st.Errors["shares"]; unread {
+		// The probe did not run or could not be read: nothing below is known.
+		d.SMB, d.NFS = protoState{Name: "SMB", Why: "unknown: " + bad}, protoState{Name: "NFS", Why: "unknown: " + bad}
+		return d
+	}
+	if err := policy.SMBServed(st); err != nil {
+		d.SMB.OK, d.SMB.Why = false, err.Error()
+	}
+	if err := policy.NFSServed(st); err != nil {
+		d.NFS.OK, d.NFS.Why = false, err.Error()
+	}
+	d.Read, d.Accounts, d.Users, d.Samba = true, st.Shares.Accounts, st.Shares.Users, buildSamba(st)
+	smbOff, nfsOff := "", ""
+	if !d.SMB.OK {
+		smbOff = "not served: SMB is " + d.SMB.Why
+	}
+	if !d.NFS.OK {
+		nfsOff = "not served: NFS is " + d.NFS.Why
+	}
+	// Without the datasets or the mounts each folder share would read as on another dataset now
+	// (or not mounted), and the policy refuses every change: the rows say their state is not read
+	// and offer nothing (final review M3).
+	notRead := ""
+	for _, k := range []string{"datasets", "mounts"} {
+		if _, bad := st.Errors[k]; bad && notRead == "" {
+			notRead = "not read: Tower's " + k + " could not be read"
+		}
+	}
+	for _, sec := range st.Shares.Sections {
+		if strings.EqualFold(sec, "global") {
+			continue
+		}
+		d.Shares = append(d.Shares, folderRow{Name: sec, Folder: st.Shares.ImagePaths[sec], Image: true, Led: "on", State: "served by towerOS's own smb.conf",
+			Protos: []protoView{{Proto: "SMB", Icon: "smb", Conn: `\\` + addr + `\` + sec, Access: "towerOS's own share"}}})
+	}
+	ids := map[string]int{}
+	for _, rec := range st.Shares.Records {
+		row := folderRow{ID: rec.Key, Name: rec.Key, Key: rec.Key, Holder: rec.Holder, Folder: rec.Folder, KeptMode: rec.Mode, Flag: st.ShareFlag(rec), ModeLost: keptModeLost(st, &rec)}
+		if ids[rec.Key]++; ids[rec.Key] > 1 { // the same key set by hand on a second dataset
+			row.ID = fmt.Sprintf("%s-%d", rec.Key, ids[rec.Key])
+		}
+		if notRead != "" {
+			row.ID, row.Flag = "", ""
+		}
+		s, err := tower.ParseShare(rec.Value)
+		if err != nil {
+			row.Raw = rec.Value
+		} else {
+			row.Name, row.Share, row.Form = s.Name, &s, formOf(&s)
+			left := notRead // why the files leave the whole share out, or why it is not known
+			switch {
+			case left != "":
+			case row.Flag != "":
+				left = "not served: " + row.Flag
+			default:
+				row.Note = noOwner(st, s.Owner)
+				left = row.Note
+			}
+			off := func(served string) string { return cond(left != "", left, served) }
+			if s.SMB != nil {
+				p := protoView{Proto: "SMB", Icon: "smb", Conn: `\\` + addr + `\` + s.Name, Access: smbAccess(*s.SMB, s.Owner), Off: off(smbOff)}
+				if left == "" && st.Shares.HasSection(s.Name) { // tower.RenderFolderShares leaves it out of the SMB file
+					p.Off, p.Left = "left out: towerOS's own smb.conf has a share named "+s.Name, true
+				}
+				row.Protos = append(row.Protos, p)
+			}
+			if s.NFS != nil {
+				row.Protos = append(row.Protos, protoView{Proto: "NFS", Icon: "nfs", Conn: addr + ":" + rec.Folder, Access: nfsAccess(*s.NFS, s.Owner), Off: off(nfsOff)})
+			}
+		}
+		row.Led, row.State = shareLight(row)
+		if notRead != "" {
+			row.Led, row.State = "unknown", notRead
+		}
+		d.Shares = append(d.Shares, row)
+	}
+	for _, ds := range st.Datasets {
+		if ds.Volume || ds.MountedOn == "" {
+			continue
+		}
+		if _, err := policy.FolderShareable(st, ds.MountedOn); err == nil {
+			d.Suggest = append(d.Suggest, ds.MountedOn)
+		}
+	}
+	return d
+}
+
+// shareLight is a towerui share's light: bad while the files leave it out, on while some protocol
+// of it is served, off while none is (Tower's SMB or NFS is not up), bad again when a protocol is
+// left out of its file and none is served.
+func shareLight(r folderRow) (led, words string) {
+	switch {
+	case r.Flag != "":
+		return "bad", "not served: " + r.Flag
+	case r.Note != "":
+		return "bad", r.Note
+	}
+	for _, p := range r.Protos {
+		if p.Off == "" {
+			return "on", "served"
+		}
+	}
+	for _, p := range r.Protos {
+		if p.Left {
+			return "bad", p.Off
+		}
+	}
+	return "off", r.Protos[0].Off
+}
+
+// ownerOption is one entry of an owner select.
+type ownerOption struct {
+	Value, Label string
+	Selected     bool
+}
+
+// ownerOptions lists an owner select's entries: the default (nobody in users) first, then the
+// accounts with their primary group, then the current owner if it is none of those (a value set
+// by hand naming an account Tower lacks), so that saving does not change it unseen. The account
+// nobody itself (its own group) is listed only when it is the current owner. probed says the
+// accounts were read, so a current owner missing from them is said to be missing.
+func ownerOptions(accounts []tower.Account, probed bool, current string) []ownerOption {
+	out := []ownerOption{{Value: "", Label: tower.DefaultOwner + ":users (default)", Selected: current == ""}}
+	found := current == ""
+	for _, a := range accounts {
+		if a.Name == tower.DefaultOwner && current != a.Name {
+			continue
+		}
+		out = append(out, ownerOption{Value: a.Name, Label: a.Name + ":" + a.Group, Selected: a.Name == current})
+		found = found || a.Name == current
+	}
+	if !found {
+		label := current
+		if probed {
+			label += " (no such account on Tower)"
+		}
+		out = append(out, ownerOption{Value: current, Label: label, Selected: true})
+	}
+	return out
+}
+
+func (s *Server) sharesPage(w http.ResponseWriter, r *http.Request) {
+	st, _ := s.stateFor(r.Context(), tower.SecShares)
+	p := page{Title: "Shares", State: st}
+	if st != nil {
+		p.Data = buildSharesTab(st, s.towerAddr())
+	}
+	s.render(w, r, "shares", http.StatusOK, p)
+}
+
+// shareFailed is the Fail of a New share or Edit form (mutation.Fail). Refused or failed once
+// Tower's state was read, it shows the Shares tab from that state with the error and rt, the form
+// as posted, at its top; its Refresh leads to the tab. Refused before the read (an input refused
+// before the lock, another action running, Tower unreachable at the read), it goes back to the tab
+// with the error, as every action does: there is no state to show the tab from.
+func (s *Server) shareFailed(w http.ResponseWriter, r *http.Request, st *tower.State, err error, rt shareRetry) {
+	if st == nil {
+		redirect(w, r, "/shares", "", err.Error())
+		return
+	}
+	if !rt.New {
+		if rec := policy.FindShare(st, rt.Name); rec != nil {
+			rt.Folder, rt.Holder = rec.Folder, rec.Holder
+		}
+	}
+	d := buildSharesTab(st, s.towerAddr())
+	d.Retry = &rt
+	s.render(w, r, "shares", http.StatusOK, page{Title: "Shares", Self: "/shares", Err: err.Error(), State: st, Data: d})
+}
+
+// postedShareName is the form's share name, checked for whitespace before anything is decided on it
+// (a share's record is space-separated); the policy checks the rest of its shape.
+func postedShareName(r *http.Request) (string, error) {
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	if name == "" {
+		return "", &policy.Refusal{Msg: "enter a name for the share"}
+	}
+	return name, oneToken("share name", name)
+}
+
+// postedFolder is the form's folder, without a trailing slash, checked for its shape before anything
+// is decided on it.
+func postedFolder(r *http.Request) (string, error) {
+	f := strings.TrimSpace(r.PostFormValue("path"))
+	if len(f) > 1 {
+		f = strings.TrimSuffix(f, "/")
+	}
+	return f, tower.ValidFolder(f)
+}
+
+// folderForm reads a New share or Edit form into a share named name; the caller sets its path.
+// SMB is on when smb_on is ticked, with today's fields (access, users, readers, comment, browseable:
+// unticked is hidden); NFS when nfs_on is, with clients and nfs_access; owner is both protocols'.
+func folderForm(r *http.Request, name string) (tower.FolderShare, error) {
+	owner := strings.TrimSpace(r.PostFormValue("owner"))
+	if err := oneToken("owner", owner); err != nil {
+		return tower.FolderShare{}, err
+	}
+	s := tower.FolderShare{Name: name, Owner: owner}
+	if r.PostFormValue("smb_on") == "1" {
+		access := r.PostFormValue("access")
+		if err := oneToken("access", access); err != nil {
+			return s, err
+		}
+		s.SMB = &tower.SMBShare{Access: access, Users: listItems(r.PostFormValue("users")), Readers: listItems(r.PostFormValue("readers")),
+			Comment: strings.TrimSpace(r.PostFormValue("comment")), Hidden: r.PostFormValue("browseable") == ""}
+	}
+	if r.PostFormValue("nfs_on") == "1" {
+		s.NFS = &tower.NFSShare{Clients: listItems(r.PostFormValue("clients")), RW: r.PostFormValue("nfs_access") == "rw"}
+	}
+	if s.SMB == nil && s.NFS == nil {
+		return s, &policy.Refusal{Msg: "turn on SMB, NFS or both"}
+	}
+	return s, nil
+}
+
+// folderMode says what the share script does with the folder's mode as a share goes from prev to
+// next (nil: none, before a new share and after an unshare): a writable share keeps the mode it
+// finds and makes it 0777; a new read-only one leaves it; one made read-only, or unshared, gets
+// the kept mode back (the script drops it when the folder is not there).
+func folderMode(prev, next *tower.FolderShare) string {
+	switch {
+	case next != nil && next.Writable():
+		return tower.ModeWritable
+	case next != nil && prev == nil:
+		return tower.ModeKeep
+	}
+	return tower.ModeRestore
+}
+
+// ownerID is an owner's uid:gid, what a folder the script makes is chowned to.
+func ownerID(st *tower.State, owner string) string {
+	if a := st.Shares.Account(owner); a != nil {
+		return fmt.Sprintf("%d:%d", a.UID, a.GID)
+	}
+	return ""
+}
+
+// writeShare applies ch: the share script runs for SMB with the record (ch's holder, key, value
+// and folder, the holder's base (st.MountBase), the mode action, create and the owner), then for
+// NFS with the file alone, each file rendered from st with ch applied and written where st's probe
+// read it. A failed SMB run stops there, and the NFS file is left to the sweep.
+func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChange, mode string, create bool, owner string) error {
+	base := st.MountBase(ch.Holder)
+	smb, err := tower.RenderFolderShares(st, "smb", &ch)
+	if err != nil {
+		return err
+	}
+	nfs, err := tower.RenderFolderShares(st, "nfs", &ch)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := detached(r, 120*time.Second)
+	defer cancel()
+	if err := tower.ShareFolder(ctx, s.opt.Runner, "smb", ch.Holder, ch.Key, ch.Value, st.Shares.Paths.SMB, ch.Folder, base, mode, create, owner, smb); err != nil {
+		return err
+	}
+	return tower.ShareFolder(ctx, s.opt.Runner, "nfs", "", "", "", st.Shares.Paths.NFS, "", "", tower.ModeKeep, false, "", nfs)
+}
+
+// shareNew shares a folder under a new name; the folder is made, as the owner, when it is missing.
+func (s *Server) shareNew(w http.ResponseWriter, r *http.Request) {
+	const back = "/shares"
+	name, nerr := postedShareName(r)
+	folder, err := postedFolder(r)
+	if nerr != nil {
+		err = nerr
+	}
+	if err != nil {
+		s.refuseInput(w, r, back, "share-new", name+" "+folder, err)
+		return
+	}
+	share, pre := folderForm(r, name)
+	fail := func(st *tower.State, err error) {
+		s.shareFailed(w, r, st, err, shareRetry{New: true, Name: name, Folder: folder, Form: formOf(&share)})
+	}
+	s.mutate(w, r, mutation{Back: back, Action: "share-new", Target: name + " " + folder, Pre: pre, Fail: fail}, func(m *mutation, st *tower.State) (outcome, error) {
+		share.Path = "."
+		h := st.HolderOf(folder)
+		if h != nil {
+			share.Path = policy.RelFolder(h.MountedOn, folder)
+		}
+		value := share.String()
+		m.Target += " [" + value + "]"
+		if err := policy.CanShareNew(st, name, folder, value); err != nil {
+			return outcome{}, err
+		}
+		return outcome{Msg: name + " shared: " + folder}, s.writeShare(r, st, tower.ShareChange{Holder: h.Name, Key: tower.ShareKey(name), Value: value, Folder: folder},
+			folderMode(nil, &share), true, ownerID(st, share.Owner))
+	})
+}
+
+// shareEdit changes a share's settings; its name and folder stay (decision 1). Saving recreates a
+// folder that went missing.
+func (s *Server) shareEdit(w http.ResponseWriter, r *http.Request) {
+	const back = "/shares"
+	name, err := postedShareName(r)
+	if err != nil {
+		s.refuseInput(w, r, back, "share-edit", name, err)
+		return
+	}
+	share, pre := folderForm(r, name)
+	fail := func(st *tower.State, err error) {
+		s.shareFailed(w, r, st, err, shareRetry{Name: share.Name, Form: formOf(&share)})
+	}
+	s.mutate(w, r, mutation{Back: back, Action: "share-edit", Target: name, Pre: pre, Fail: fail}, func(m *mutation, st *tower.State) (outcome, error) {
+		// The name and path are the record's (the form's name may differ in case); with no readable
+		// record the value stays empty and the policy says why.
+		value := ""
+		rec := policy.FindShare(st, name)
+		var cur tower.FolderShare
+		if rec != nil {
+			if c, err := tower.ParseShare(rec.Value); err == nil {
+				cur = c
+				share.Name, share.Path = c.Name, c.Path
+				value = share.String()
+				m.Target += " [" + value + "]"
+			}
+		}
+		if err := policy.CanShareEdit(st, name, value); err != nil {
+			return outcome{}, err
+		}
+		return outcome{Msg: cur.Name + " saved"}, s.writeShare(r, st, tower.ShareChange{Holder: rec.Holder, Key: rec.Key, Value: value, Folder: rec.Folder},
+			folderMode(&cur, &share), true, ownerID(st, share.Owner))
+	})
+}
+
+// shareUnshare takes a share away: its record and its lines in the files. The folder and its files
+// stay; the folder gets back its mode from before a writable share made it 0777, unless the share
+// script cannot reach it (keptModeLost), when the kept mode is dropped, as the audit line says.
+func (s *Server) shareUnshare(w http.ResponseWriter, r *http.Request) {
+	const back = "/shares"
+	name, err := postedShareName(r)
+	if err != nil {
+		s.refuseInput(w, r, back, "unshare", name, err)
+		return
+	}
+	s.mutate(w, r, mutation{Back: back, Action: "unshare", Target: name}, func(m *mutation, st *tower.State) (outcome, error) {
+		if err := policy.CanUnshareFolder(st, name); err != nil {
+			return outcome{}, err
+		}
+		rec := policy.FindShare(st, name)
+		folder, mode, okMsg := rec.Folder, tower.ModeRestore, ""
+		if cur, err := tower.ParseShare(rec.Value); err == nil {
+			okMsg = cur.Name + " unshared; " + folder + " and its files stay"
+		} else {
+			// Nothing is known of an unreadable share's folder: its holder's top stands in for the
+			// script's checks, and no mode is touched.
+			folder, mode, okMsg = st.MountBase(rec.Holder), tower.ModeKeep, rec.Key+" unshared"
+		}
+		if why := keptModeLost(st, rec); why != "" {
+			m.Target += " (kept mode " + rec.Mode + " dropped: " + why + ")"
+			okMsg += "; its mode from before (" + rec.Mode + ") is not put back: " + why
+		}
+		return outcome{Msg: okMsg}, s.writeShare(r, st, tower.ShareChange{Holder: rec.Holder, Key: rec.Key, Folder: folder}, mode, false, "")
+	})
+}
+
+// keptModeLost says why an unshare cannot put rec's kept mode back, "" when it can or none is kept.
+// The share script restores it only on the folder itself, reached from its holder's mount point
+// with no symlink or mount on the way, and drops it otherwise (final review M2, M5): for an
+// unreadable record (its folder is unknown, the mode is not restored), a holder that is not
+// mounted, a folder on another dataset now, or one that is missing. A folder that contains another
+// dataset is still reached, so its mode comes back.
+func keptModeLost(st *tower.State, rec *tower.ShareRecord) string {
+	if rec.Mode == "" {
+		return ""
+	}
+	switch st.ShareFlag(*rec) {
+	case tower.FlagUnreadable:
+		return "the record is unreadable"
+	case tower.FlagNotMounted:
+		return rec.Holder + " is not mounted"
+	case tower.FlagMoved:
+		return "another dataset is mounted on the way to the folder"
+	case tower.FlagMissing:
+		return "the folder is missing"
+	}
+	return ""
+}

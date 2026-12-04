@@ -1,0 +1,108 @@
+{{/* poolrow: a pool, one row, the same on the overview and on Storage: poolcells, then its scan
+     icon, which is its scrub control: it opens a panel with the scan's detail and the actions in
+     words, so that nothing on the row reads as starting or stopping the pool. The detail is said
+     there once: the icon has no tip, only its colour, a title saying what it does, and the detail
+     in its label for screen readers. */}}
+{{define "poolrow"}}{{$p := .}}
+<section class="pool" id="pool-{{$p.Name}}">{{template "poolcells" $p}}{{with scan $p.Scan}}<button class="scan {{.State}}" popovertarget="scrub-{{$p.Name}}" title="Scrub {{$p.Name}}" aria-label="Scrub {{$p.Name}}: {{.Label}}">{{icon .Icon}}</button>
+<div class="modal narrow" id="scrub-{{$p.Name}}" popover>
+  {{template "panelhead" (dict "ID" (print "scrub-" $p.Name) "Title" (print "Scrub " $p.Name))}}
+  <p class="scanlines">{{range .Lines}}<span{{if .Bad}} class="bad"{{end}}>{{.Text}}</span>{{end}}</p>
+  <div class="actions">
+  {{- if and $p.Scan.Active (eq $p.Scan.Kind "scrub")}}{{template "scrubform" (dict "P" $p.Name "Op" "pause" "Words" "Pause scrub")}}{{template "scrubform" (dict "P" $p.Name "Op" "cancel" "Words" "Cancel scrub")}}
+  {{- else if $p.Scan.Active}}<p class="muted">A {{$p.Scan.Kind}} runs to its end; it is not paused or canceled here.</p>
+  {{- else}}{{template "scrubform" (dict "P" $p.Name "Op" "start" "Words" (cond $p.Scan.Paused "Resume scrub" "Start scrub"))}}{{if $p.Scan.Paused}}{{template "scrubform" (dict "P" $p.Name "Op" "cancel" "Words" "Cancel scrub")}}{{end}}
+  {{- end}}</div>
+</div>{{end}}</section>{{end}}
+
+{{define "scrubform"}}<form method="post" action="/pool/{{.P}}/scrub/{{.Op}}"><button>{{.Words}}</button></form>{{end}}
+
+{{/* poolcells: a pool's health light, name, gauge, percent and size (with a warning icon when 50%
+     or more of its free space is fragmented, which is when it starts to slow writes), each detail in
+     a tip. */}}
+{{define "poolcells"}}{{$p := .}}<span class="led {{if eq $p.Health "ONLINE"}}on{{else}}bad{{end}} info" tabindex="0" role="img" aria-label="{{$p.Health}}"><span class="tip"><span>{{$p.Health}}</span>{{with $p.Errors}}<span>{{.}}</span>{{end}}</span></span><span class="name">{{$p.Name}}</span><span class="gauge{{if ge $p.Cap 80}} hot{{end}}"><i class="p{{$p.Cap}}"></i></span><span class="pct">{{$p.Cap}}%</span><span class="size">{{bytes $p.Alloc}} of {{bytes $p.Size}}{{if ge $p.Frag 50}}{{$w := printf "Free space %d%% fragmented: writes slow down as the pool fills; keep it under 80%% used" $p.Frag}}<span class="fragwarn info" tabindex="0" role="img" aria-label="{{$w}}">{{icon "warn"}}<span class="tip"><span>{{$w}}</span></span></span>{{end}}</span>{{end}}
+
+{{define "dataset"}}{{$d := .}}
+<section class="card dense">
+  <h3>{{template "kind" $d}}{{$d.Name}}{{if $d.Owner}} <span class="tagic info" tabindex="0" role="img" aria-label="The disk {{$d.Owner}} boots from">{{icon "screen"}}<span class="tip"><span>The disk {{$d.Owner}} boots from</span></span></span>{{end}}{{if $d.KeyStatus}}{{$kl := cond $d.Locked "locked" "unlocked"}} {{if $d.Unlockable}}<button class="tagic info" popovertarget="unlock-{{pathEsc $d.Name}}" aria-label="encrypted, {{$kl}}: click to unlock it">{{else}}<span class="tagic info" tabindex="0" role="img" aria-label="encrypted, {{$kl}}">{{end}}{{icon (cond $d.Locked "lock" "unlock")}}<span class="tip"><span>encrypted, {{if $d.Locked}}locked: its key is not loaded{{else}}unlocked: its key is loaded{{end}}</span>{{if $d.Unlockable}}<span>Click to unlock it</span>{{end}}{{if $d.AutoLock}}<span>Locks again on its own once {{if $d.Owner}}{{$d.Owner}}{{else}}its VM{{end}} has stopped</span>{{end}}</span>{{if $d.Unlockable}}</button>{{else}}</span>{{end}}{{end}}</h3>
+  <div class="dshead cols">
+    <span class="info size" tabindex="0">{{bytes $d.Used}}<span class="tip"><span>{{bytes $d.Refer}} referenced</span><span>{{bytes $d.Avail}} available</span></span></span>
+    {{$n := $d.Snaps}}{{$words := "No snapshots"}}{{if $n}}{{$words = printf "%d snapshot%s" $n (cond (ne $n 1) "s" "")}}{{end}}{{if and (eq $n 0) $d.Backup}}{{$words = print $words ", and none can be taken: hdd/backups is read-only"}}<span class="ic snaps" title="{{$words}}" role="img" aria-label="{{$words}}">{{icon "camera"}}{{$n}}</span>{{else}}<button class="link ic snaps" popovertarget="snaps-{{pathEsc $d.Name}}" title="{{$words}}" aria-label="{{$words}}">{{icon "camera"}}{{$n}}</button>{{end}}
+    {{if $d.Deletable}}<button class="link ic del" popovertarget="del-{{pathEsc $d.Name}}" title="Delete" aria-label="Delete {{$d.Name}}">{{icon "trash"}}</button>{{end}}
+  </div>
+  {{if $d.Deletable}}
+  <div class="modal narrow" id="del-{{pathEsc $d.Name}}" popover>
+    {{template "panelhead" (dict "ID" (print "del-" (pathEsc $d.Name)) "Title" (print "Delete " $d.Name))}}
+    <form method="post" action="/dataset/delete" class="form">
+      <input type="hidden" name="dataset" value="{{$d.Name}}">
+      <p class="muted">Destroys the dataset{{if $d.Snaps}} and its {{$d.Snaps}} snapshot{{if ne $d.Snaps 1}}s{{end}}{{end}}. There is no undo.</p>
+      {{if $d.Mergeable}}<label class="check"><input type="checkbox" name="keep"> Keep its files: they are moved into {{$d.MergeParent}} ({{$d.MergePath}} stays a plain directory) before the dataset goes</label>{{end}}
+      {{template "confirm" (dict "Word" $d.Name "Autofocus" true)}}
+      <div class="actions"><button class="red">Delete</button></div>
+    </form>
+  </div>
+  {{end}}
+  {{if $d.Unlockable}}
+  <div class="modal narrow" id="unlock-{{pathEsc $d.Name}}" popover>
+    {{template "panelhead" (dict "ID" (print "unlock-" (pathEsc $d.Name)) "Title" (print "Unlock " $d.Name))}}
+    <form method="post" action="/dataset/unlock" class="form">
+      <input type="hidden" name="dataset" value="{{$d.Name}}">
+      <label><span>Passphrase</span><input type="password" name="passphrase" autocomplete="off" required autofocus></label>
+      <p class="muted">{{if $d.Volume}}Loads the disk's key on Tower{{else}}Loads its key on Tower and mounts it with the filesystems below it{{end}}{{if $d.Relocks}}; it locks again on its own once {{if $d.Owner}}{{$d.Owner}}{{else}}its VM{{end}} has stopped{{end}}.</p>
+      <div class="actions"><button class="primary">Unlock</button></div>
+    </form>
+  </div>
+  {{end}}
+  {{if $d.Lockable}}
+  <form method="post" action="/dataset/lock" class="row">
+    <input type="hidden" name="dataset" value="{{$d.Name}}">
+    <button>Lock</button></form>
+  {{end}}
+  {{if or $d.Snaps (not $d.Backup)}}<div class="modal" id="snaps-{{pathEsc $d.Name}}" popover>
+    {{template "panelhead" (dict "ID" (print "snaps-" (pathEsc $d.Name)) "Title" (print "Snapshots of " $d.Name))}}
+    {{if not $d.Backup}}<form method="post" action="/snapshot/create" class="row">
+      <input type="hidden" name="dataset" value="{{$d.Name}}">
+      <button title="Take a ui-* snapshot now">Snapshot</button>
+      {{if $d.Recursive}}<label class="check"><input type="checkbox" name="recursive"> recursive</label>{{end}}</form>{{end}}
+    {{if not $d.Snaps}}<p class="muted">None yet.</p>{{end}}
+    {{range $d.UISnaps}}{{template "snaprow" (dict "D" $d "S" .)}}{{end}}
+    {{with $d.OtherSnaps}}<p class="sub">Made elsewhere</p>
+    {{range .}}{{template "snaprow" (dict "D" $d "S" .)}}{{end}}{{end}}
+  </div>{{end}}
+</section>{{end}}
+
+{{define "snaprow"}}{{$d := .D}}{{with .S}}
+  <div class="snap">
+    <div class="head"><span class="name">@{{.Name}}</span>{{if .Protected}}<span class="tag">protected</span>{{end}}<span class="readout"><span>{{bytes .Used}}</span><span>{{date .Created}}</span></span></div>
+    {{if or .Destroyable $d.Owner}}<div class="actions small">{{end}}
+    {{if .Destroyable}}
+    <details class="danger"><summary>Destroy</summary>
+      <form method="post" action="/snapshot/destroy">
+        <input type="hidden" name="dataset" value="{{$d.Name}}"><input type="hidden" name="snap" value="{{.Name}}">
+        {{template "confirm" (dict "Word" .Name)}}
+        <button class="red">Destroy</button></form>
+    </details>
+    {{end}}
+    {{if $d.Owner}}
+    <details class="danger"><summary>Roll back</summary>
+      <form method="post" action="/snapshot/rollback">
+        <input type="hidden" name="dataset" value="{{$d.Name}}"><input type="hidden" name="snap" value="{{.Name}}">
+        <p>{{$d.Owner}} must be shut off. Every newer snapshot of {{$d.Name}} is destroyed. The vTPM and nvram state are not rolled back.</p>
+        {{template "confirm" (dict "Word" $d.Owner)}}
+        <button class="red">Roll back</button></form>
+    </details>
+    {{end}}
+    {{if or .Destroyable $d.Owner}}</div>{{end}}
+  </div>{{end}}{{end}}
+
+{{/* kind: the icon that opens a dataset's heading, a folder for a filesystem and a stacked cylinder (block storage) for a zvol,
+     its words on the span for the accessibility tree and the pointer. */}}
+{{define "kind"}}{{$i := "folder"}}{{$c := "kind info off"}}{{$k := "filesystem, not mounted"}}{{if .Volume}}{{$i = "drive"}}{{$c = "kind info"}}{{$k = "volume (zvol)"}}{{else if .Mounted}}{{$c = "kind info"}}{{$k = "filesystem, mounted"}}{{with or .MountedOn .Mountpoint}}{{$k = print "filesystem, mounted at " .}}{{end}}{{end}}<span class="{{$c}}" tabindex="0" role="img" aria-label="{{$k}}">{{icon $i}}<span class="tip"><span>{{$k}}</span></span></span>{{end}}
+
+{{/* panelhead: a panel's head line, its title (after a state light of class Led, when given) and
+     the Close button that hides the panel ID. */}}
+{{define "panelhead"}}<div class="head"><h3>{{with .Led}}<span class="led {{.}}"></span>{{end}}{{.Title}}</h3><button class="link" popovertarget="{{.ID}}" popovertargetaction="hide">Close</button></div>{{end}}
+
+{{/* confirm: the field that confirms a destructive action, Word typed back; with Autofocus the
+     panel opens with the cursor in it. */}}
+{{define "confirm"}}<label><span>Type <b>{{.Word}}</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required{{if .Autofocus}} autofocus{{end}}></label>{{end}}

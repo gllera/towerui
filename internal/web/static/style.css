@@ -1,0 +1,357 @@
+/* towerui: one column of rows. Barlow alone; colour means one thing each: green runs, red breaks
+   or destroys, amber is a pool filling up. Boxes only where they mean something (a confirmation,
+   a log, a banner). */
+@font-face{font-family:Barlow;font-weight:400;font-display:swap;src:url(fonts/barlow-400.woff2) format("woff2")}
+@font-face{font-family:Barlow;font-weight:500;font-display:swap;src:url(fonts/barlow-500.woff2) format("woff2")}
+@font-face{font-family:Barlow;font-weight:600;font-display:swap;src:url(fonts/barlow-600.woff2) format("woff2")}
+
+:root{
+  --paper:#fff;--well:#f3f4f6;--ink:#1b1f24;--dim:#687080;--rule:#e2e5e9;--line:#cfd4da;
+  --run:#1e8a4c;--fault:#b93a2c;--warn:#a06400;--tabs:56px;
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#121518;--well:#1b1f24;--ink:#e8ebee;--dim:#8b939c;--rule:#262b31;--line:#3a414a;
+  --run:#3ccf7a;--fault:#ff6f61;--warn:#f0b35a;
+}}
+*{box-sizing:border-box}
+html{scroll-padding-top:4rem}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.4 Barlow,system-ui,sans-serif;font-variant-numeric:tabular-nums;-webkit-tap-highlight-color:transparent}
+a{color:inherit;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.18em}
+a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+h2,h3,.name,.brand{font-weight:600;letter-spacing:0}
+/* Icons: inline SVG strokes in the text colour; each context sets their size. */
+svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* Header: the name, the sections (a bottom bar on a phone) and Refresh. */
+header{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:1.5rem;padding:0 1rem;padding-top:env(safe-area-inset-top);min-height:52px;background:var(--paper);border-bottom:1px solid var(--rule)}
+.brand{font-size:1rem;text-decoration:none}
+.refresh{margin-left:auto;min-height:44px;display:flex;align-items:center;color:var(--dim);text-decoration:none;font-weight:500}
+.tabs{display:flex;gap:1.2rem;align-self:stretch}
+.tabs a{display:flex;align-items:center;color:var(--dim);text-decoration:none;font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs a[aria-current]{color:var(--ink);border-bottom-color:var(--ink)}
+@media (max-width:719px){
+  .tabs{position:fixed;left:0;right:0;bottom:0;z-index:2;gap:0;background:var(--paper);border-top:1px solid var(--rule);padding-bottom:env(safe-area-inset-bottom)}
+  .tabs a{flex:1;justify-content:center;min-height:var(--tabs);margin:0;border-bottom:0;box-shadow:inset 0 2px 0 transparent}
+  .tabs a[aria-current]{box-shadow:inset 0 2px 0 var(--ink)}
+  main,footer{padding-bottom:calc(var(--tabs) + 1rem + env(safe-area-inset-bottom))}
+}
+main{max-width:760px;margin:0 auto;padding:.5rem 1rem 1rem}
+footer{max-width:760px;margin:2rem auto;padding:0 1rem;color:var(--dim);font-size:.85rem;display:flex;flex-wrap:wrap;gap:.2rem 1rem}
+form.inline{display:inline}
+
+/* Sections: a title, then rows. A card is flat; only .bad and confirmations draw a box. */
+.card{padding:0;margin:1.25rem 0}
+.card.bad{border-left:3px solid var(--fault);padding:.2rem 0 .2rem .9rem}
+h2{font-size:1.3rem;line-height:1.2;margin:1.5rem 0 .5rem;display:flex;align-items:baseline;gap:.5rem;overflow-wrap:anywhere}
+.card h2,main>h2:first-child{margin-top:.75rem}
+h3{position:relative;font-size:1rem;line-height:1.3;margin:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:.5rem;overflow-wrap:anywhere}
+small{color:var(--dim);font-weight:400;font-size:.85rem}
+.tag{color:var(--dim);font-weight:400;font-size:.8rem;border:1px solid var(--line);border-radius:3px;padding:0 .35rem;line-height:1.35;white-space:nowrap}
+.muted{color:var(--dim);font-size:.9rem;margin:.25rem 0;overflow-wrap:anywhere}
+.readout{display:flex;flex-wrap:wrap;align-items:baseline;gap:.1rem 1rem;margin:.15rem 0;color:var(--dim);font-size:.9rem}
+.readout b{font-weight:500;color:var(--ink)}
+
+/* State: a flat dot whose bottom edge rests on the baseline, so it is centred on the x-height.
+   Running is green, off is a ring, anything else is red. */
+.led{width:.5rem;height:.5rem;border-radius:50%;flex:none;align-self:baseline;background:var(--dim);box-shadow:inset 0 0 0 .5rem var(--paper),inset 0 0 0 .5rem var(--dim)}
+.led.off{background:var(--paper);box-shadow:inset 0 0 0 1.5px var(--line)}
+.led.on{background:var(--run);box-shadow:none}
+.led.bad{background:var(--fault);box-shadow:none}
+/* A tick: a staged towerOS version that passed its smoke test. */
+.tick{display:inline-block;width:.42rem;height:.75rem;margin:0 .55rem 0 .15rem;border:solid var(--run);border-width:0 2px 2px 0;transform:rotate(45deg);align-self:center;position:relative;top:-.1rem}
+.tick.none{border-color:transparent}
+
+/* Overview: the host line, then a row per VM and per pool. The host line's power button opens
+   Tower's panel: at the card's top right on a phone, last on the line on a wide screen. */
+.hero{position:relative;margin:.25rem 0 0}
+.hero .os{font-weight:600;font-size:1.3rem;line-height:1.2;margin:.75rem 0 .1rem;padding-right:2.75rem}
+.hero .readout{font-size:.95rem}
+.hero .health{display:flex;align-items:baseline;gap:.5rem;margin:.6rem 0 0;font-weight:500;font-size:.95rem}
+.hero .hostbtn{position:absolute;top:.15rem;right:-.5rem;min-height:44px;min-width:44px;padding:0;justify-content:center}
+.list{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
+.list>li{border-bottom:1px solid var(--rule)}
+/* The overview's VMs and pools and Storage's pools: one row each, like a dataset's. A light, the
+   name, small icons with their detail in a tip, then the figures, in columns lined up across the
+   rows (subgrid), and a VM's ⋯, the button of its panel. A VM row fits a phone on one line; a pool
+   row puts its gauge and size on a second line there. */
+.rows,.poolrows{column-gap:.75rem}
+.rows>li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;row-gap:.15rem;min-height:48px;padding:.3rem 0}
+.rows .led,.poolrows .led{align-self:center}
+.rows .name,.poolrows .name{font-size:1rem;line-height:1.3;overflow-wrap:anywhere}
+.vms{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto auto}
+.vms .ic{min-height:32px;min-width:32px;padding:0 .3rem;margin:0 -.3rem;justify-content:center}
+/* A locked VM's padlock opens its panel too, where the unlock is. */
+.vms button.rowic{min-height:0;padding:.35rem;margin:-.35rem;font:inherit;text-decoration:none}
+.vms .name{display:flex;flex-wrap:wrap;align-items:center;gap:.15rem .45rem}
+.vms .mem,.vms .cpu{text-align:right;white-space:nowrap}
+.vms .cpu{font-size:.85rem;color:var(--dim)}
+.rowic{display:inline-flex;color:var(--dim);line-height:1}
+.rowic svg{width:1.05rem;height:1.05rem}
+.poolrows{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto auto;border-top:1px solid var(--rule)}
+.pool{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;row-gap:.15rem;min-height:48px;padding:.3rem 0;border-bottom:1px solid var(--rule)}
+.pool .gauge{margin:0}
+.pool .pct{text-align:right;white-space:nowrap;font-size:.9rem}
+.pool .size{text-align:right;white-space:nowrap;font-size:.85rem;color:var(--dim)}
+.pool .scan{justify-self:end}
+/* A pool's free space fragmented enough to slow writes: an amber triangle after its size. */
+.fragwarn{display:inline-flex;vertical-align:-.15em;margin-left:.35rem;color:var(--warn);text-decoration:none}
+.fragwarn svg{width:1rem;height:1rem}
+.fragwarn .tip{color:var(--ink);white-space:normal;text-align:left}
+.pool .size .tip{left:auto;right:0}
+/* On a phone: the light, name, percent and scan icon, then the gauge and size below. */
+@media (max-width:599px){
+  .pool>*{grid-row:1}
+  .pool .name{grid-column:2}
+  .pool .gauge{grid-row:2;grid-column:2/4}
+  .pool .pct{grid-column:4/6}
+  .pool .scan{grid-column:6}
+  .pool .size{grid-row:2;grid-column:4/7}
+}
+@media (min-width:600px){
+  .poolrows{grid-template-columns:auto auto minmax(4rem,1fr) auto auto auto}
+}
+h2 .aside{margin-left:auto;font-weight:500;font-size:.9rem;color:var(--dim);text-decoration-color:var(--line)}
+h2 button.aside{min-height:0;padding:0;font-family:inherit;line-height:inherit}
+
+/* Gauges: capacity as a 3 px line; .pN sets the fill without inline styles. */
+.gauge{height:3px;border-radius:2px;background:var(--rule);overflow:hidden}
+.gauge i{display:block;height:100%;background:var(--ink)}
+.gauge.hot i{background:var(--warn)}
+.p0{width:0%}.p1{width:1%}.p2{width:2%}.p3{width:3%}.p4{width:4%}.p5{width:5%}.p6{width:6%}.p7{width:7%}.p8{width:8%}.p9{width:9%}.p10{width:10%}.p11{width:11%}.p12{width:12%}.p13{width:13%}.p14{width:14%}.p15{width:15%}.p16{width:16%}.p17{width:17%}.p18{width:18%}.p19{width:19%}.p20{width:20%}.p21{width:21%}.p22{width:22%}.p23{width:23%}.p24{width:24%}.p25{width:25%}.p26{width:26%}.p27{width:27%}.p28{width:28%}.p29{width:29%}.p30{width:30%}.p31{width:31%}.p32{width:32%}.p33{width:33%}.p34{width:34%}.p35{width:35%}.p36{width:36%}.p37{width:37%}.p38{width:38%}.p39{width:39%}.p40{width:40%}.p41{width:41%}.p42{width:42%}.p43{width:43%}.p44{width:44%}.p45{width:45%}.p46{width:46%}.p47{width:47%}.p48{width:48%}.p49{width:49%}.p50{width:50%}.p51{width:51%}.p52{width:52%}.p53{width:53%}.p54{width:54%}.p55{width:55%}.p56{width:56%}.p57{width:57%}.p58{width:58%}.p59{width:59%}.p60{width:60%}.p61{width:61%}.p62{width:62%}.p63{width:63%}.p64{width:64%}.p65{width:65%}.p66{width:66%}.p67{width:67%}.p68{width:68%}.p69{width:69%}.p70{width:70%}.p71{width:71%}.p72{width:72%}.p73{width:73%}.p74{width:74%}.p75{width:75%}.p76{width:76%}.p77{width:77%}.p78{width:78%}.p79{width:79%}.p80{width:80%}.p81{width:81%}.p82{width:82%}.p83{width:83%}.p84{width:84%}.p85{width:85%}.p86{width:86%}.p87{width:87%}.p88{width:88%}.p89{width:89%}.p90{width:90%}.p91{width:91%}.p92{width:92%}.p93{width:93%}.p94{width:94%}.p95{width:95%}.p96{width:96%}.p97{width:97%}.p98{width:98%}.p99{width:99%}.p100{width:100%}
+
+/* Folds: closed details keep detail off the first screen; a .card fold is a row with a rule. */
+details.card{margin:0;border-top:1px solid var(--rule)}
+details.card>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:.5rem;padding:.75rem 0;font-weight:600;font-size:1rem}
+details.card>summary::-webkit-details-marker{display:none}
+details.card>summary::after{content:"";margin-left:auto;width:.45rem;height:.45rem;border:solid var(--dim);border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translate(-2px,-2px);flex:none}
+details.card[open]>summary::after{transform:rotate(-135deg) translate(-2px,-2px)}
+details.card>:not(summary){margin-bottom:.75rem}
+details.card+details.card{border-top:0}
+details.card:last-child{border-bottom:1px solid var(--rule)}
+
+/* Controls: 44 px tall. One primary (solid ink), the rest outlined; a destructive one is red
+   text until opened, then a boxed form with a solid red confirm. */
+.actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.75rem;align-items:flex-start}
+button{font:inherit;font-weight:500;min-height:44px;padding:.5rem 1rem;border-radius:4px;border:1px solid var(--line);background:var(--paper);color:var(--ink);cursor:pointer}
+button.primary{background:var(--ink);border-color:var(--ink);color:var(--paper);font-weight:600}
+button.red{background:var(--fault);border-color:var(--fault);color:#fff;font-weight:600}
+button.link{min-height:0;padding:0;border:0;background:none;color:inherit;font-weight:400;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.18em}
+details.danger summary{cursor:pointer;min-height:44px;display:flex;align-items:center;padding:0 .6rem;border-radius:4px;color:var(--fault);font-weight:500;list-style:none}
+details.danger summary::-webkit-details-marker{display:none}
+details.danger[open]{flex-basis:100%}
+details.danger[open] summary{padding:0 0 .25rem}
+details.danger form{display:grid;gap:.5rem;padding:.75rem .9rem;background:var(--well);border-radius:4px}
+details.danger form p{margin:0}
+label{display:grid;gap:.3rem}
+label b{overflow-wrap:anywhere}
+label.check{display:flex;align-items:flex-start;gap:.45rem;min-height:44px}
+label.check input[type=checkbox]{margin-top:.2rem}
+a.btn{display:inline-flex;align-items:center;min-height:44px;padding:.5rem 1rem;border-radius:4px;border:1px solid var(--line);background:var(--paper);color:var(--ink);text-decoration:none;font-weight:500}
+textarea{font:.85rem/1.35 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;width:100%;min-height:40vh;padding:.5rem .7rem;border-radius:4px;border:1px solid var(--line);background:var(--paper);color:var(--ink);resize:vertical;box-sizing:border-box}
+.form{display:grid;gap:.75rem;max-width:30rem}
+.form.xml{max-width:none}
+input,select{font:inherit;min-height:44px;padding:.4rem .7rem;border-radius:4px;border:1px solid var(--line);background:var(--paper);color:var(--ink);max-width:100%;min-width:0}
+input[type=checkbox]{min-height:0;width:1rem;height:1rem;margin:2px 0 0;accent-color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin-top:.5rem}
+
+/* Snapshots: a dataset's row carries its count; the list opens in a panel over the page (the
+   popover attribute, so no script), one line per snapshot with small inline actions. */
+@supports selector(:popover-open){
+  .modal{position:fixed;inset:0;margin:auto;width:min(100% - 2rem,40rem);max-height:min(100% - 2rem,85vh);overflow:auto;padding:.9rem 1.25rem 1.1rem;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink)}
+  .modal.narrow{width:min(100% - 2rem,22rem)}
+  .modal::backdrop{background:rgba(0,0,0,.4)}
+}
+/* The sign-in card and the narrow panels: 360px at most, 2rem from the top (the wide snapshots
+   panel is centred). */
+.card.narrow,.modal.narrow{max-width:360px;margin:2rem auto}
+.modal .head{display:flex;align-items:baseline;gap:1rem;margin-bottom:.4rem}
+.modal .head h3{flex:1;font-size:1.05rem}
+.modal .sub{margin:.9rem 0 0;font-weight:500;font-size:.85rem;color:var(--dim)}
+.card.dense button.link{min-height:0;padding:0;font-size:inherit}
+
+/* What does not fit a row opens in a tip (hover, or focus on touch): the used size carries the
+   referenced and available space, the host's free memory its MemAvailable, ARC and RAM, a dataset's
+   kind icon where it is mounted, and each icon after its name its detail (the VM, the key state and
+   relock note). */
+.info{position:relative;text-decoration:underline dotted;text-underline-offset:.18em;cursor:help}
+/* A heading icon's tip hangs from the heading's left edge, not the icon, so it stays on a phone's screen. */
+h3 .kind.info,h3 .tagic.info{position:static}
+/* After a dataset's name, in the kind icon's dim ink: a screen for a VM's disk, a padlock for an
+   encrypted dataset (closed while locked, and then a button that opens the passphrase panel). */
+.tagic{display:inline-flex;vertical-align:-.15em;color:var(--dim);line-height:1}
+.tagic svg{width:1.05rem;height:1.05rem}
+.card.dense h3 button.tagic{min-height:0;padding:.35rem;margin:-.35rem;font:inherit}
+.modal .form{max-width:none;grid-template-columns:1fr}
+.modal .form .actions{margin-top:0}
+h3 .tip{font-weight:400;white-space:normal;top:calc(100% + .2rem)}
+.tip{display:none;position:absolute;left:0;top:calc(100% + .35rem);z-index:3;width:max-content;min-width:12rem;max-width:min(24rem,calc(100vw - 2rem));padding:.45rem .7rem;border:1px solid var(--line);border-radius:4px;background:var(--paper);color:var(--ink);font-size:.85rem;line-height:1.4;white-space:normal;overflow-wrap:anywhere}
+.info:hover .tip,.info:focus .tip,.info:focus-within .tip{display:grid;gap:.1rem}
+/* While a panel is open, the tip of the icon that opened it (still focused) would show behind it. */
+body:has(:popover-open) .info:is(:hover,:focus,:focus-within) .tip{display:none}
+/* A button that opens a panel keeps focus after a click or tap and gets it back when the panel
+   closes; its tip then shows for keyboard focus only (hover still shows it). */
+button.info:focus:not(:focus-visible) .tip{display:none}
+@media (min-width:720px){.readout .tip,.dshead.cols .tip{left:auto;right:0}.hero .tip{left:0;right:auto}}
+
+/* Storage: a dataset is a block under a rule. */
+.card.dense{padding:.6rem 0 .4rem;margin:0;border-top:1px solid var(--rule)}
+.card.dense:last-child,details.card .card.dense:last-child{border-bottom:1px solid var(--rule)}
+.card.dense h3{font-size:1rem;margin:0;gap:.4rem}
+.modal .row label.check{align-items:center}
+.modal .row input[type=checkbox]{margin-top:0}
+/* A pool's scan at the end of its row: a green, red or dim icon, the detail in its tip. */
+.scan{display:inline-flex;align-items:center;gap:.3rem;font-size:.85rem;color:var(--dim);text-decoration:none;white-space:nowrap}
+.scan svg{width:1.15rem;height:1.15rem}
+.scan.ok svg{color:var(--run)}
+.scan.bad svg{color:var(--fault)}
+/* On Storage the scan icon is the scrub button: it opens the pool's scrub panel, which holds its detail. */
+button.scan{min-height:0;padding:.4rem;margin:-.4rem;font:inherit;text-align:left}
+.scanlines{display:grid;gap:.1rem;margin:0 0 .9rem}
+.scanlines .bad{color:var(--fault);font-weight:500}
+.card.dense .readout{font-size:.85rem;margin:0}
+.card.dense.update{display:flex;flex-wrap:wrap;align-items:baseline;gap:.15rem 1rem}
+.update>h3{flex:0 1 auto;max-width:100%}
+.update>.dshead{flex:1 1 auto;margin:0;justify-content:flex-end}
+.update .readout{justify-content:flex-end}
+.card.dense .row{margin-top:.35rem}
+.dshead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.2rem .8rem;margin-top:.1rem}
+.dshead .readout{flex:1 1 8rem;min-width:0}
+.dshead>button.link{font-size:.85rem;color:var(--dim)}
+/* A dataset's right-hand fields sit in three fixed columns (size, snapshots, delete), so
+   they line up from row to row even when a row has no delete. */
+.dshead.cols{display:grid;grid-template-columns:6rem 2.6rem 2rem;align-items:center;justify-content:end;gap:0 .4rem;font-size:.85rem;color:var(--dim)}
+.dshead.cols .size{grid-column:1;justify-self:end;white-space:nowrap}
+.dshead.cols .snaps{grid-column:2;justify-content:flex-start;justify-self:start}
+.dshead.cols .del{grid-column:3}
+/* A dataset's snapshots and Delete are icons (inline SVG strokes in the dim ink, their meaning in
+   the title and aria-label): a camera with the count, which opens the snapshots panel, and a bin,
+   which opens the delete panel and turns red under the pointer. Each keeps a 32 px hit area, and
+   so does the plain camera of a read-only backup with nothing to open, so the column lines up. */
+.ic{display:inline-flex;align-items:center;gap:.3rem;color:var(--dim);line-height:1}
+/* A dataset's kind opens its heading as the same kind of icon: a folder for a filesystem, dashed and
+   faded when it is not mounted, a stacked cylinder for a zvol, in the dim ink so the name stays the
+   heading. */
+.kind{display:inline-flex;vertical-align:-.15em;margin-right:.4rem;color:var(--dim);line-height:1}
+.kind svg,.ic svg{width:1.15rem;height:1.15rem}
+.kind.off svg{stroke-dasharray:3 2.5;opacity:.6}
+.card.dense .ic{min-height:32px;min-width:32px;padding:0 .3rem;justify-content:center;text-decoration:none;border-radius:4px}
+/* Icon buttons draw no box until pointed at or focused; the scan keeps its colour then. After
+   .dshead>button.link, whose colour the hover's replaces. */
+button:is(.ic,.rowic,.tagic,.scan){border:0;border-radius:4px;background:none;cursor:pointer}
+button:is(.ic,.rowic,.tagic,.scan):is(:hover,:focus-visible){background:var(--well)}
+button:is(.ic,.rowic,.tagic):is(:hover,:focus-visible){color:var(--ink)}
+button.ic.del:hover,button.ic.del:focus-visible{color:var(--fault)}
+.card.dense button{min-height:32px;padding:.2rem .6rem;font-size:.85rem}
+.actions.small summary{min-height:32px;padding:0;font-size:.85rem}
+.card.dense input[type=password]{min-height:32px;padding:.25rem .6rem}
+.snap{padding:.15rem 0 .3rem;margin-top:.3rem;border-top:1px dashed var(--rule);display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .8rem}
+.snap .head{display:flex;flex-wrap:wrap;gap:.1rem .7rem;align-items:baseline;flex:1 1 14rem}
+.snap .name{font-size:.95rem;font-weight:500;overflow-wrap:anywhere}
+.snap .readout{font-size:.85rem;margin:0}
+.actions.small{margin-top:0;gap:.9rem}
+.actions.small details.danger form{margin-top:.3rem}
+.banner{padding:.6rem .9rem;border-radius:4px;margin:.6rem 0;overflow-wrap:anywhere;border-left:3px solid var(--ink);background:var(--well)}
+.banner.ok{border-color:var(--run)}
+.banner.err{border-color:var(--fault)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:.8rem/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--well);border-radius:4px;padding:.7rem;margin:.5rem 0}
+
+/* Wide screens: the host line, VMs and pools two per row; a dataset's name, figures and Snapshot
+   on one line, a snapshot's actions at its right; a VM's name beside its state; two form fields
+   per row. */
+@media (min-width:720px){
+  .hero{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem 1.25rem;margin-top:1rem}
+  .hero .os,.hero .readout,.hero .health{margin:0}
+  .hero .health{margin-left:auto}
+  .hero .os{padding-right:0}
+  .hero .hostbtn{position:static;align-self:center;margin:-.5rem -.5rem -.5rem auto}
+  .hero .health+.hostbtn{margin-left:0}
+  .vmhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem 1rem;margin:.75rem 0 .5rem}
+  .vmhead h2,.vmhead .readout{margin:0}
+  .card.dense{display:flex;flex-wrap:wrap;align-items:baseline;gap:.15rem 1rem}
+  .card.dense>h3{flex:0 1 auto;max-width:100%}
+  .card.dense>.dshead{flex:1 1 auto;margin:0;justify-content:flex-end}
+  .card.dense>.dshead .readout{flex:0 1 auto}
+  .card.dense>:not(h3):not(.dshead){flex-basis:100%}
+  .snap .actions.small{margin-left:auto}
+  .form{max-width:none;grid-template-columns:1fr 1fr;gap:.75rem 1.5rem}
+  .form>.full,.form>.check,.form>.actions,.form>.readout,.form>.muted,.form>textarea{grid-column:1/-1}
+}
+
+/* Shares: the servers' states, then one row per share like a pool's: a light, the name (with
+   towerOS's mark or the flag that keeps it out of the files), the folder, an icon per protocol
+   (faded when that protocol does not serve it now) and the button of its panel, in columns lined
+   up across the rows (subgrid). On a phone the folder takes a second line. A tip hangs from the
+   row's edge, not its icon (the light's from the left, the icons' from the right), so none leaves
+   the screen. */
+.servers .led{display:inline-block;margin-right:.35rem}
+.sharerows{display:grid;grid-template-columns:auto minmax(0,auto) minmax(0,1fr) auto 2rem;column-gap:.75rem;border-top:1px solid var(--rule);margin-top:.5rem}
+.sharerow{position:relative;display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;row-gap:.1rem;min-height:48px;padding:.3rem 0;border-bottom:1px solid var(--rule)}
+.sharerow .name{display:flex;flex-wrap:wrap;align-items:center;gap:.15rem .45rem;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.sharerow .folder{font-size:.85rem;color:var(--dim);overflow-wrap:anywhere}
+.sharerow .led{align-self:center}
+/* Two fixed slots, SMB then NFS, so each protocol's icon sits in the same place on every row. */
+.sharerow .protos{display:grid;grid-template-columns:32px 32px;gap:.15rem;justify-self:end}
+.sharerow .proto.nfs{grid-column:2}
+.sharerow .ic{min-height:32px;min-width:32px;padding:0 .3rem;justify-content:center;border-radius:4px;text-decoration:none}
+.sharerow .ic.off svg{opacity:.45}
+.sharerow .act{grid-column:5}
+.sharerow .info{position:static}
+.sharerow .tip{left:auto;right:0;font-weight:400}
+.sharerow .led .tip{left:0;right:auto}
+.sharerow .tip b{font-weight:600}
+.tag.bad{color:var(--fault);border-color:var(--fault)}
+.part{display:grid;gap:.75rem}
+.form:has(input[name=smb_on]:not(:checked)) .part.smb,.form:has(input[name=nfs_on]:not(:checked)) .part.nfs{display:none}
+/* A New share or Edit form shown again at the top of the tab, refused or failed: one column, as in
+   its panel, on a wide screen too. */
+.retry .form{max-width:30rem;grid-template-columns:1fr}
+@media (max-width:599px){
+  .sharerow>*{grid-row:1}
+  .sharerow .name{grid-column:2/4}
+  .sharerow .folder{grid-row:2;grid-column:2/-1}
+  .sharerow .protos{grid-column:4}
+}
+
+/* Logs: source and line count on one row; the VM field appears for the QEMU log. */
+.logform{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.logform select{flex:1 1 10rem}
+.logform input[name=vm]{flex:1 1 100%}
+.logform .lines{display:flex;align-items:center;gap:.4rem;font-size:.9rem;color:var(--dim)}
+.logform .lines input{width:5.5rem}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+
+/* A VM's panel: its state under its name, the power action at full width (or the unlock of its
+   disk), its hardware as label/value lines between rules, then the rest as a menu, each line an
+   icon, the words and a dim hint, a line that cannot run now in the dim ink with the reason as its
+   hint, and Delete apart at the end. */
+.vmpanel:popover-open{display:grid;gap:.75rem}
+.vmpanel .head{margin:0}
+.vmpanel .head h3{font-size:1.15rem;align-items:center;gap:.55rem}
+.vmpanel .head .led{width:.6rem;height:.6rem;align-self:center}
+.vmpanel>.readout{margin:-.6rem 0 0 1.15rem}
+.vmpanel .power{display:flex;flex-wrap:wrap;gap:.5rem}
+.vmpanel .power>form{flex:1 1 auto;display:flex}
+.vmpanel .power>form>button{flex:1}
+.vmpanel .power details.danger[open] summary{padding:.25rem 0}
+.vmpanel .unlock{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem}
+.lockline{grid-column:1/-1;display:flex;align-items:flex-start;gap:.5rem;margin:0;font-size:.9rem;color:var(--dim)}
+.lockline svg{width:1.05rem;height:1.05rem;margin-top:.1rem}
+.lockline b{font-weight:500;color:var(--ink);overflow-wrap:anywhere}
+.facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.3rem 1rem;margin:0;padding:.65rem 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);font-size:.9rem}
+.facts dt{color:var(--dim)}
+.facts dd{margin:0;min-width:0;overflow-wrap:break-word}
+.facts small{margin-left:.3rem}
+.menu{list-style:none;margin:-.35rem 0 0;padding:0}
+.menu form{margin:0}
+.menu .item,.vmpanel details.delete>summary{display:flex;align-items:center;gap:.75rem;width:calc(100% + 1rem);min-height:44px;margin:0 -.5rem;padding:0 .5rem;border:0;border-radius:4px;background:none;color:var(--ink);font:inherit;font-weight:500;text-align:left;text-decoration:none;cursor:pointer}
+.menu .item:hover,.menu .item:focus-visible,.vmpanel details.delete>summary:hover{background:var(--well)}
+.menu .item svg,.vmpanel details.delete>summary svg{width:1.15rem;height:1.15rem;color:var(--dim)}
+.menu .words{flex:1}
+.menu .hint{font-size:.85rem;font-weight:400;color:var(--dim);white-space:nowrap}
+.menu .item.off{color:var(--dim);cursor:default}
+.menu .item.off:hover{background:none}
+.menu .item.off svg{opacity:.6}
+.vmpanel details.delete{margin-top:-.4rem;padding-top:.35rem;border-top:1px solid var(--rule)}
+.vmpanel details.delete>summary{color:var(--fault)}
+.vmpanel details.delete>summary svg{color:var(--fault)}
+.vmpanel details.delete form{margin-top:.35rem}

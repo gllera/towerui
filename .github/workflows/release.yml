@@ -1,0 +1,36 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # the gate deploy.sh runs, with golangci-lint pinned to the dev box's version: another
+      # version can report other issues, so the two move together
+      - name: check
+        run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+          PATH=$(go env GOPATH)/bin:$PATH scripts/check.sh
+      # here only: it needs the network for its database
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+      - name: build
+        run: |
+          mkdir dist
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath \
+              -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" -o dist/towerui-linux-$arch ./cmd/towerui
+          done
+          cp deploy/towerui-update deploy/towerui.service deploy/config.example.toml dist/
+          (cd dist && sha256sum * > SHA256SUMS)
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes "towerui $GITHUB_REF_NAME"

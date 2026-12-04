@@ -1,0 +1,248 @@
+package web
+
+import (
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/gllera/towerui/internal/runner"
+	"github.com/gllera/towerui/internal/tower"
+	"github.com/gllera/towerui/internal/towertest"
+)
+
+// addDataset rewrites the fixture with a plain filesystem nvme/data (one ui- snapshot) after nvme.
+func addDataset(ts *testServer) {
+	out := strings.Replace(towertest.ZfsListOut, "nvme/vms\t",
+		"nvme/data\t1024\t2557431614496\t1024\t1791733958\t/mnt/nvme/data\t-\t-\tyes\n"+
+			"nvme/data@ui-20261010-1100\t0\t-\t1024\t1791733959\t-\t-\t-\t-\n"+
+			"nvme/vms\t", 1)
+	ts.fake.Set(runner.Result{Stdout: []byte(out)}, tower.ArgvZfsList...)
+}
+
+func TestStorageOffersNewDataset(t *testing.T) {
+	ts := newTestServer(t)
+	body := ts.do("GET", "/storage", nil, true).Body.String()
+	for _, want := range []string{
+		`<button class="link aside" popovertarget="ds-new">New dataset</button>`,
+		`<div class="modal narrow" id="ds-new" popover>`, `<h3>New dataset</h3>`,
+		`action="/dataset/create"`, `<option>nvme</option>`, `<option>hdd</option>`,
+		`name="passphrase"`, `name="passphrase2"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("storage lacks %q", want)
+		}
+	}
+	for _, gone := range []string{`<option>nvme/vms`, `<option>hdd/backups`, `<option>nvme/vms/puck/disk0`} {
+		if strings.Contains(body, gone) {
+			t.Errorf("storage offers %q as a parent", gone)
+		}
+	}
+}
+
+func TestDatasetCreate(t *testing.T) {
+	ts := newTestServer(t)
+	plain := locked(tower.ArgvCreateDataset("nvme/media", false)...)
+	ts.fake.Set(runner.Result{}, plain...)
+	w := ts.do("POST", "/dataset/create", url.Values{"parent": {"nvme"}, "name": {"media"}}, true)
+	if errOf(t, w) != "" || !calledAny(ts, plain) {
+		t.Fatalf("err %q calls %q", errOf(t, w), ts.fake.Calls())
+	}
+	if u, _ := url.Parse(location(w)); u.Path != "/storage" || u.Query().Get("msg") != "created nvme/media" {
+		t.Fatalf("redirect %q", location(w))
+	}
+	if !audited(ts, "password dataset-create nvme/media -> ok") {
+		t.Fatalf("not audited: %q", ts.fake.Calls())
+	}
+
+	enc := locked(tower.ArgvCreateDataset("nvme/vault", true)...)
+	ts.fake.Set(runner.Result{}, enc...)
+	w = ts.do("POST", "/dataset/create", url.Values{"parent": {"nvme"}, "name": {"vault"}, "passphrase": {"s3cret-s3cret"}, "passphrase2": {"s3cret-s3cret"}}, true)
+	if errOf(t, w) != "" || string(ts.fake.Stdin(enc...)) != "s3cret-s3cret\n" {
+		t.Fatalf("encrypted: err %q stdin %q", errOf(t, w), ts.fake.Stdin(enc...))
+	}
+	for _, c := range ts.fake.Calls() {
+		if slices.Contains(c, "s3cret-s3cret") || strings.Contains(strings.Join(c, " "), "s3cret") {
+			t.Fatalf("passphrase left the stdin: %q", c)
+		}
+	}
+
+	before := len(ts.fake.Calls())
+	for _, c := range []struct {
+		form url.Values
+		want string
+	}{
+		{url.Values{"parent": {"nvme"}, "name": {"vault"}, "passphrase": {"one-two-three"}, "passphrase2": {"one-two-four"}}, "differ"},
+		{url.Values{"parent": {"nvme"}, "name": {"vault"}, "passphrase": {"short"}, "passphrase2": {"short"}}, "8 characters"},
+		{url.Values{"parent": {"nvme"}, "name": {"vms"}}, "already exists"},
+		{url.Values{"parent": {"nvme/vms"}, "name": {"x"}}, "VMs' tree"},
+		{url.Values{"parent": {"hdd/backups"}, "name": {"x"}}, "replica"},
+		{url.Values{"parent": {"nvme"}, "name": {"bad name"}}, "invalid dataset name"},
+	} {
+		w := ts.do("POST", "/dataset/create", c.form, true)
+		if !strings.Contains(errOf(t, w), c.want) {
+			t.Errorf("%v: err %q, want %q", c.form, errOf(t, w), c.want)
+		}
+	}
+	for _, c := range ts.fake.Calls()[before:] {
+		if slices.Contains(c, "create") {
+			t.Fatalf("zfs create ran on a refused form: %q", c)
+		}
+	}
+}
+
+// Where the new dataset would mount, and whether a share's folder is under or over that path, come
+// from the mounts: without them a create is refused before anything runs under Tower's lock.
+func TestDatasetCreateRefusedWithoutTheMounts(t *testing.T) {
+	ts := newTestServer(t)
+	ts.fake.Set(runner.Result{Exit: 1, Stderr: []byte("no mounts")}, tower.ArgvMounts...)
+	w := ts.do("POST", "/dataset/create", url.Values{"parent": {"nvme"}, "name": {"media"}}, true)
+	if !strings.Contains(errOf(t, w), "Tower's mounts could not be read completely") || ranUnderLock(ts) {
+		t.Fatalf("err %q calls %q", errOf(t, w), ts.fake.Calls())
+	}
+}
+
+func TestStorageShowsDeleteOnlyWhereAllowed(t *testing.T) {
+	ts := newTestServer(t)
+	addDataset(ts)
+	body := ts.do("GET", "/storage", nil, true).Body.String()
+	id := "del-nvme%2Fdata"
+	for _, want := range []string{
+		`<button class="link ic del" popovertarget="` + id + `" title="Delete" aria-label="Delete nvme/data">`,
+		`<div class="modal narrow" id="` + id + `" popover>`, `<h3>Delete nvme/data</h3>`,
+		`Type <b>nvme/data</b> to confirm`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("storage lacks %q", want)
+		}
+	}
+	if n := strings.Count(body, `action="/dataset/delete"`); n != 1 {
+		t.Errorf("%d delete forms; only nvme/data may go (not the pools, the VMs' datasets, the replica, towerOS's nvme/sys, the shared hdd/tank or hdd/studio, which holds the folder share Frames)", n)
+	}
+}
+
+// A typed-back confirmation is one field everywhere: the browser neither fills it in nor
+// capitalises it, an empty one is not sent, and it takes the focus only where its panel opens on
+// it (a dataset's delete), not in Tower's power panel, which opens on its two folds.
+func TestConfirmField(t *testing.T) {
+	ts := newTestServer(t)
+	addDataset(ts)
+	setDominfo(ts, "puck.v2", "shut off") // so Tower's panel offers its forms
+	const field = `<input name="confirm" autocomplete="off" autocapitalize="off" required`
+	for _, c := range []struct{ path, panel, want string }{
+		{"/storage", `id="del-nvme%2Fdata" popover>`, field + ` autofocus>`},
+		{"/", `id="tower-power" popover>`, field + `>`},
+	} {
+		body := ts.do("GET", c.path, nil, true).Body.String()
+		_, panel, ok := strings.Cut(body, c.panel)
+		form, _, _ := strings.Cut(panel, "</form>")
+		if !ok || !strings.Contains(form, c.want) {
+			t.Errorf("%s: the panel's confirm field is not %q:\n%s", c.path, c.want, form)
+		}
+	}
+}
+
+func TestDatasetDelete(t *testing.T) {
+	ts := newTestServer(t)
+	addDataset(ts)
+	ds := "nvme/data"
+	ts.fake.Set(runner.Result{Stdout: []byte("-\n0\n")}, tower.ArgvSnapInfo(ds, "ui-20261010-1100")...)
+	argv := locked(tower.ArgvDestroyRecursive(ds)...)
+	ts.fake.Set(runner.Result{}, argv...)
+
+	w := ts.do("POST", "/dataset/delete", url.Values{"dataset": {ds}, "confirm": {"nvme/dat"}}, true)
+	if !strings.Contains(errOf(t, w), "to confirm") || calledAny(ts, argv) {
+		t.Fatalf("near miss: %q", errOf(t, w))
+	}
+	w = ts.do("POST", "/dataset/delete", url.Values{"dataset": {"nvme/vms/gateway"}, "confirm": {"nvme/vms/gateway"}}, true)
+	if !strings.Contains(errOf(t, w), "gateway boots from") || calledAny(ts, locked(tower.ArgvDestroyRecursive("nvme/vms/gateway")...)) {
+		t.Fatalf("vm dataset: %q", errOf(t, w))
+	}
+
+	// A snapshot with a clone pins the dataset.
+	ts.fake.Set(runner.Result{Stdout: []byte("nvme/copy\n0\n")}, tower.ArgvSnapInfo(ds, "ui-20261010-1100")...)
+	w = ts.do("POST", "/dataset/delete", url.Values{"dataset": {ds}, "confirm": {ds}}, true)
+	if !strings.Contains(errOf(t, w), "clone") || calledAny(ts, argv) {
+		t.Fatalf("clone: %q", errOf(t, w))
+	}
+	ts.fake.Set(runner.Result{Stdout: []byte("-\n0\n")}, tower.ArgvSnapInfo(ds, "ui-20261010-1100")...)
+
+	w = ts.do("POST", "/dataset/delete", url.Values{"dataset": {ds}, "confirm": {ds}}, true)
+	if errOf(t, w) != "" || !calledAny(ts, argv) {
+		t.Fatalf("err %q calls %q", errOf(t, w), ts.fake.Calls())
+	}
+	if u, _ := url.Parse(location(w)); u.Path != "/storage" || u.Query().Get("msg") != "deleted nvme/data" {
+		t.Fatalf("redirect %q", location(w))
+	}
+	if !audited(ts, "password dataset-delete nvme/data -> ok") {
+		t.Fatalf("not audited: %q", ts.fake.Calls())
+	}
+}
+
+func TestDeletePanelOffersKeepingFiles(t *testing.T) {
+	ts := newTestServer(t)
+	addDataset(ts)
+	body := ts.do("GET", "/storage", nil, true).Body.String()
+	for _, want := range []string{
+		`<label class="check"><input type="checkbox" name="keep"> Keep its files: they are moved into nvme (/mnt/nvme/data stays a plain directory) before the dataset goes</label>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("storage lacks %q", want)
+		}
+	}
+}
+
+func TestDatasetDeleteKeepingFilesStartsJob(t *testing.T) {
+	ts := newTestServer(t)
+	addDataset(ts)
+	ds := "nvme/data"
+	ts.fake.Set(runner.Result{Stdout: []byte("-\n0\n")}, tower.ArgvSnapInfo(ds, "ui-20261010-1100")...)
+	launch := tower.ArgvStartJob(tower.ArgvDatasetMerge(ds, "/mnt/nvme/data", "/mnt/nvme"))
+	ts.fake.Set(runner.Result{}, launch...)
+	w := ts.do("POST", "/dataset/delete", url.Values{"dataset": {ds}, "confirm": {ds}, "keep": {"on"}}, true)
+	if errOf(t, w) != "" || !strings.HasPrefix(location(w), "/job") || !calledAny(ts, launch) {
+		t.Fatalf("err %q location %q calls %q", errOf(t, w), location(w), ts.fake.Calls())
+	}
+	if calledAny(ts, locked(tower.ArgvDestroyRecursive(ds)...)) {
+		t.Fatal("the plain destroy ran as well")
+	}
+	if !audited(ts, "password dataset-delete nvme/data -> started") {
+		t.Fatalf("not audited as started: %q", ts.fake.Calls())
+	}
+	// A VM's dataset is refused before any job starts.
+	w = ts.do("POST", "/dataset/delete", url.Values{"dataset": {"nvme/vms/gateway"}, "confirm": {"nvme/vms/gateway"}, "keep": {"on"}}, true)
+	if !strings.Contains(errOf(t, w), "gateway boots from") {
+		t.Fatalf("vm dataset: %q", errOf(t, w))
+	}
+}
+
+// A malformed name is refused before anything runs and audited like any other refusal: whatever was
+// typed, line breaks included, is escaped, so the audit stays one line.
+func TestDatasetCreateAuditsAMalformedName(t *testing.T) {
+	ts := newTestServer(t)
+	w := ts.do("POST", "/dataset/create", url.Values{"parent": {"nvme"}, "name": {"bad\nname"}}, true)
+	if !strings.Contains(errOf(t, w), "invalid dataset name") {
+		t.Fatalf("err %q", errOf(t, w))
+	}
+	want := `password dataset-create "nvme/bad\nname" -> refused: invalid dataset name "bad\nname" (letters, digits, . _ -; no spaces; 64 at most)`
+	if c := ts.fake.Calls(); len(c) != 1 || !audited(ts, want) {
+		t.Fatalf("calls %q, want only %q", c, want)
+	}
+}
+
+// The kind icon reads the mounted state, not the mountpoint property: nvme/vms has one and is not
+// mounted, so its folder is dashed; nvme/data is mounted and its folder names where.
+func TestMountedTagIsTheMountedState(t *testing.T) {
+	ts := newTestServer(t)
+	addDataset(ts)
+	body := ts.do("GET", "/storage", nil, true).Body.String()
+	if !strings.Contains(body, `<h3>`+fsAt("/mnt/nvme/data")+`nvme/data`) {
+		t.Error("nvme/data's folder does not say where it is mounted")
+	}
+	if !strings.Contains(body, `<h3>`+fsOff+`nvme/vms</h3>`) {
+		t.Error("nvme/vms is not mounted (canmount=off) but its folder says it is")
+	}
+	if strings.Contains(body, `>mounted<`) {
+		t.Error("a heading still spells out mounted")
+	}
+}
