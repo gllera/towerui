@@ -53,6 +53,58 @@ func TestCanKeepUUID(t *testing.T) {
 	refused(t, CanKeepUUID(st, "0e6bd1b1-5a7c-4f27-9a3c-6c0e9d1f2a10"), "puck could not be read, so it may have the UUID 0e6bd1b1-5a7c-4f27-9a3c-6c0e9d1f2a10; try again")
 }
 
+// sceneWithCopies is the scene with the nightly copies a rebuilt nvme would be restored from:
+// gw's disk with two bk- snapshots, Desktop 11's with one, and a filesystem under hdd/backups.
+func sceneWithCopies() *tower.State {
+	st := scene()
+	gw, win := "hdd/backups/vms/gw/disk0", "hdd/backups/vms/Desktop 11/disk0"
+	st.Datasets = append(st.Datasets,
+		tower.Dataset{Name: gw, Volume: true, Snapshots: []tower.Snapshot{
+			{Dataset: gw, Name: "bk-20261203-013000", Refer: 40 << 30},
+			{Dataset: gw, Name: "bk-20261204-013000", Refer: 41 << 30},
+		}},
+		tower.Dataset{Name: win, Volume: true, Snapshots: []tower.Snapshot{{Dataset: win, Name: "bk-20261204-013000", Refer: 90 << 30}}},
+		tower.Dataset{Name: "hdd/backups/vms/old", Snapshots: []tower.Snapshot{{Dataset: "hdd/backups/vms/old", Name: "bk-20261204-013000"}}},
+		tower.Dataset{Name: "hdd/backups/vms/bare/disk0", Volume: true},
+	)
+	st.Dataset("nvme").Avail = 500 << 30
+	return st
+}
+
+// A nightly copy is restored as the disk of a new VM: a free name (as New VM's), a zvol under
+// hdd/backups with a bk- snapshot, the newest of which is received, and room for it on nvme.
+func TestCanRestoreDisk(t *testing.T) {
+	st := sceneWithCopies()
+	snap, err := CanRestoreDisk(st, "hdd/backups/vms/gw/disk0", "gw")
+	if err != nil || snap.Name != "bk-20261204-013000" {
+		t.Fatalf("gw: %+v %v", snap, err)
+	}
+	if _, err := CanRestoreDisk(st, "hdd/backups/vms/Desktop 11/disk0", "Desktop-11"); err != nil {
+		t.Fatalf("Desktop 11 under a new name: %v", err)
+	}
+	for k, c := range map[string]struct{ replica, name, want string }{
+		"a name with a space": {"hdd/backups/vms/Desktop 11/disk0", "Desktop 11", "invalid VM name"},
+		"a VM's name":         {"hdd/backups/vms/gw/disk0", "puck", `a VM named "puck" exists`},
+		"no such copy":        {"hdd/backups/vms/nope/disk0", "x", "hdd/backups/vms/nope/disk0 does not exist"},
+		"not a copy":          {"nvme/vms/puck/disk0", "x", "nvme/vms/puck/disk0 is not a nightly copy: only a VM disk under hdd/backups is restored"},
+		"a filesystem":        {"hdd/backups/vms/old", "x", "hdd/backups/vms/old is not a VM disk (a zvol)"},
+		"no bk- snapshot":     {"hdd/backups/vms/bare/disk0", "x", "hdd/backups/vms/bare/disk0 has no nightly copy (a bk- snapshot)"},
+	} {
+		if _, err := CanRestoreDisk(st, c.replica, c.name); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", k, err, c.want)
+		}
+	}
+	st.Dataset("nvme").Avail = 40 << 30
+	refusedOnly(t, CanRestoreDisk, st, "hdd/backups/vms/gw/disk0", "gw", "nvme has 40.0 GiB free; hdd/backups/vms/gw/disk0@bk-20261204-013000 needs 41.0 GiB")
+}
+
+// refusedOnly is refused for a two-result rule.
+func refusedOnly(t *testing.T, rule func(*tower.State, string, string) (tower.Snapshot, error), st *tower.State, a, b, want string) {
+	t.Helper()
+	_, err := rule(st, a, b)
+	refused(t, err, want)
+}
+
 func TestSourceDisk(t *testing.T) {
 	st := scene()
 	src, ds, file, err := SourceDisk(st, "puck")

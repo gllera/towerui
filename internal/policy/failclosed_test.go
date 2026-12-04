@@ -160,6 +160,13 @@ var failClosedRows = []failClosed{
 		call:  func(st *tower.State) error { return CanKeepUUID(st, "0e6bd1b1-5a7c-4f27-9a3c-6c0e9d1f2a10") },
 		reads: "vms other",
 		why:   "only the UUIDs of the defined VMs count, each read from its definition; no dataset, memory, mount, share or pool"},
+	{name: "CanRestoreDisk", scene: sceneWithCopies,
+		call: func(st *tower.State) error {
+			_, err := CanRestoreDisk(st, "hdd/backups/vms/gw/disk0", "gw")
+			return err
+		},
+		reads: "vms datasets",
+		why:   "a new VM's name and dataset, the copy and its snapshots, and nvme's room are all read from the VMs and the datasets; no VM's own state, memory, mount, share or pool counts"},
 	{name: "CanCopy", vm: "Desktop 11", scene: scene,
 		call:  func(st *tower.State) error { return CanCopy(st, "Desktop 11", "win-next") },
 		reads: "vms datasets self",

@@ -64,6 +64,39 @@ func CanKeepUUID(st *tower.State, uuid string) error {
 	return nil
 }
 
+// CanRestoreDisk: the nightly copy replica (a zvol under hdd/backups, written by towerOS's
+// tower-vm-backup) is restored as nvme/vms/<name>/disk0, the disk of a new VM. The name must be
+// free as for New VM (CanCreate); the copy must have a bk- snapshot, the newest of which is the one
+// received and is returned; nvme must have room for what that snapshot refers to.
+//
+// README: [VM-9] Restore a disk from its nightly copy, under a free name, with room on nvme.
+func CanRestoreDisk(st *tower.State, replica, name string) (tower.Snapshot, error) {
+	if err := CanCreate(st, name); err != nil {
+		return tower.Snapshot{}, err
+	}
+	d := st.Dataset(replica)
+	switch {
+	case d == nil:
+		return tower.Snapshot{}, refuse("%s does not exist", replica)
+	case !UnderBackups(replica):
+		return tower.Snapshot{}, refuse("%s is not a nightly copy: only a VM disk under hdd/backups is restored", replica)
+	case !d.Volume:
+		return tower.Snapshot{}, refuse("%s is not a VM disk (a zvol)", replica)
+	}
+	snap, ok := tower.NewestBackup(*d)
+	if !ok {
+		return tower.Snapshot{}, refuse("%s has no nightly copy (a bk- snapshot)", replica)
+	}
+	nv := st.Dataset("nvme")
+	switch {
+	case nv == nil:
+		return tower.Snapshot{}, refuse("the pool nvme is not imported")
+	case nv.Avail < snap.Refer:
+		return tower.Snapshot{}, refuse("nvme has %s free; %s needs %s", tower.HumanBytes(nv.Avail), snap.Full(), tower.HumanBytes(snap.Refer))
+	}
+	return snap, nil
+}
+
 // SourceDisk is a VM's one disk and the dataset holding it: the zvol nvme/vms/<vm>/disk0 (file
 // false) or the filesystem nvme/vms/<vm> for an image under /mnt/nvme/vms/<vm>/ (file true).
 func SourceDisk(st *tower.State, src string) (source, ds string, file bool, err error) {

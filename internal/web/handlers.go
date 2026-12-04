@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gllera/towerui/internal/policy"
@@ -39,6 +40,7 @@ func (s *Server) routes(handle func(string, http.HandlerFunc)) {
 	handle("POST /dataset/lock", s.datasetLock)
 	handle("POST /dataset/create", s.datasetCreate)
 	handle("POST /dataset/delete", s.datasetDelete)
+	handle("POST /backup/restore", s.backupRestore)
 	handle("GET /shares", s.sharesPage)
 	handle("POST /shares/new", s.shareNew)
 	handle("POST /shares/edit", s.shareEdit)
@@ -417,6 +419,29 @@ func (s *Server) datasetCreate(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := detached(r, 60*time.Second)
 		defer cancel()
 		return outcome{Msg: "created " + ds}, tower.CreateDataset(ctx, s.opt.Runner, ds, pass, props)
+	})
+}
+
+// backupRestore restores a VM disk from its nightly copy (policy.CanRestoreDisk picks the newest
+// bk- snapshot) as nvme/vms/<name>/disk0, as the job: the copy may be hundreds of GB on the hdd
+// pool. The VM is made afterwards in New VM, on that disk.
+func (s *Server) backupRestore(w http.ResponseWriter, r *http.Request) {
+	const back = "/storage"
+	replica, name := r.PostFormValue("replica"), strings.TrimSpace(r.PostFormValue("name"))
+	err := tower.ValidDataset(replica)
+	if err == nil {
+		err = tower.ValidNewVM(name)
+	}
+	if err != nil {
+		s.refuseInput(w, r, back, "disk-restore", name, err)
+		return
+	}
+	s.mutate(w, r, mutation{Back: back, Action: "disk-restore", Target: name}, func(_ *mutation, st *tower.State) (outcome, error) {
+		snap, err := policy.CanRestoreDisk(st, replica, name)
+		if err == nil {
+			err = s.job(r, tower.ArgvRestoreDisk(replica, snap.Name, name))
+		}
+		return outcome{Msg: "restore of " + snap.Full() + " to " + tower.VMZvol(name) + " started", Job: true}, err
 	})
 }
 

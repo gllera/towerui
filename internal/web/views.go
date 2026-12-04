@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 
@@ -221,6 +222,18 @@ type dsView struct {
 	Relocks     bool       // it holds a VM's disk and the sweep is on: unlocked, it locks again (its Unlock panel)
 	UISnaps     []snapView // listed first in the snapshots panel
 	OtherSnaps  []snapView // listed after them under "Made elsewhere"
+	Restore     string     // a nightly copy of a VM disk: its newest bk- snapshot, which Restore receives
+	RestoreName string     // the name Restore offers for the new VM ("" when none would do)
+}
+
+// restoreName is the name Restore offers for the VM whose nightly copy replica is
+// (hdd/backups/vms/<vm>/disk0): <vm> with a dash for each space, if New VM takes it.
+func restoreName(replica string) string {
+	name := strings.ReplaceAll(path.Base(path.Dir(replica)), " ", "-")
+	if tower.ValidNewVM(name) != nil {
+		return ""
+	}
+	return name
 }
 
 // Snaps is the number of snapshots the dataset's panel lists.
@@ -246,6 +259,9 @@ func buildDatasets(st *tower.State, autoLock bool) []dsView {
 			Relocks:    autoLock && policy.HoldsVMDisk(st, d.Name),
 		}
 		v.AutoLock = v.Relocks && policy.LoadedRoot(d)
+		if s, ok := tower.NewestBackup(d); ok && v.Backup && d.Volume {
+			v.Restore, v.RestoreName = s.Name, restoreName(d.Name)
+		}
 		if v.Deletable {
 			if p, err := policy.CanDatasetMerge(st, d.Name); err == nil {
 				v.Mergeable, v.MergeParent, v.MergePath = true, p.Name, policy.MergePath(p, d.Name)

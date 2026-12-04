@@ -29,7 +29,20 @@
     <span class="info size" tabindex="0">{{bytes $d.Used}}<span class="tip"><span>{{bytes $d.Refer}} referenced</span><span>{{bytes $d.Avail}} available</span></span></span>
     {{$n := $d.Snaps}}{{$words := "No snapshots"}}{{if $n}}{{$words = printf "%d snapshot%s" $n (cond (ne $n 1) "s" "")}}{{end}}{{if and (eq $n 0) $d.Backup}}{{$words = print $words ", and none can be taken: hdd/backups is read-only"}}<span class="ic snaps" title="{{$words}}" role="img" aria-label="{{$words}}">{{icon "camera"}}{{$n}}</span>{{else}}<button class="link ic snaps" popovertarget="snaps-{{pathEsc $d.Name}}" title="{{$words}}" aria-label="{{$words}}">{{icon "camera"}}{{$n}}</button>{{end}}
     {{if $d.Deletable}}<button class="link ic del" popovertarget="del-{{pathEsc $d.Name}}" title="Delete" aria-label="Delete {{$d.Name}}">{{icon "trash"}}</button>{{end}}
+    {{- if $d.Restore}}
+    <button class="link" popovertarget="restore-{{pathEsc $d.Name}}">Restore</button>{{end}}
   </div>
+  {{- if $d.Restore}}
+  <div class="modal narrow" id="restore-{{pathEsc $d.Name}}" popover>
+    {{template "panelhead" (dict "ID" (print "restore-" (pathEsc $d.Name)) "Title" (print "Restore " $d.Name))}}
+    <form method="post" action="/backup/restore" class="form">
+      <input type="hidden" name="replica" value="{{$d.Name}}">
+      <label><span>As the disk of a new VM named</span><input name="name" value="{{$d.RestoreName}}" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" required autofocus></label>
+      <p class="muted">Copies the newest nightly copy, @{{$d.Restore}}, to nvme/vms/&lt;name&gt;/disk0 in the background; this copy is not changed. An encrypted disk keeps its passphrase. Then make the VM in New VM, on the disk already there.</p>
+      <div class="actions"><button class="primary">Restore</button></div>
+    </form>
+  </div>
+  {{- end}}
   {{if $d.Deletable}}
   <div class="modal narrow" id="del-{{pathEsc $d.Name}}" popover>
     {{template "panelhead" (dict "ID" (print "del-" (pathEsc $d.Name)) "Title" (print "Delete " $d.Name))}}

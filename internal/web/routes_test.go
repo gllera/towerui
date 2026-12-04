@@ -32,6 +32,8 @@ var postRoutes = []struct {
 	{"/vm/puck.v2/shutdown", nil, false},
 	{"/vm/puck.v2/forceoff", url.Values{"confirm": {"puck.v2"}}, false},
 	{"/vm/Desktop%2011/autostart", url.Values{"on": {"1"}}, false},
+	{"/backup/restore", url.Values{"replica": {"hdd/backups/nvme"}, "name": {"restored"}}, false},
+	{"/backup/restore", url.Values{"replica": {"hdd/backups/nvme"}, "name": {"restored"}}, false},
 	{"/pool/hdd/scrub/start", nil, false},
 	{"/pool/nvme/scrub/pause", nil, false},
 	{"/pool/nvme/scrub/cancel", nil, false},

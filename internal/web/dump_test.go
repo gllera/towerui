@@ -34,7 +34,8 @@ var goldenDir = filepath.Join("testdata", "pages")
 
 // fixturePages renders the fixture's pages by name: every tab, the job, the VM pages, the overview
 // with an error and with Tower idle, a refused New share form shown again on the Shares tab, the
-// page a POST from another site gets, and the tabs and New VM form of a fresh towerOS (*-fresh).
+// page a POST from another site gets, the tabs and New VM form of a fresh towerOS (*-fresh), and
+// the Storage tab of a rebuilt one, with the nightly copies to restore from (storage-rebuilt).
 func fixturePages(t *testing.T) map[string][]byte {
 	t.Helper()
 	ts := newTestServer(t)
@@ -80,6 +81,11 @@ func fixturePages(t *testing.T) map[string][]byte {
 			t.Fatalf("fresh %s: %d", path, w.Code)
 		}
 		pages[name+"-fresh"] = w.Body.Bytes()
+	}
+	if w := newRebuiltServer(t).do("GET", "/storage", nil, true); w.Code != 200 {
+		t.Fatalf("rebuilt /storage: %d", w.Code)
+	} else {
+		pages["storage-rebuilt"] = w.Body.Bytes()
 	}
 	return pages
 }

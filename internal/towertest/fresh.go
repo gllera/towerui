@@ -47,6 +47,46 @@ const FreshMountsOut = "none / tmpfs rw,relatime 0 0\n" +
 // account, no Samba user, exportfs installed but nfsd down, and neither rendered file.
 const FreshShareProbeOut = "smb-include=1\nsection=global\naccount=nobody:65534:65534:nobody\nnfs-tools=1\nnfs=0\n== smb\n== nfs\n"
 
+// The rebuilt scene is the fresh one on a new nvme with the old hdd imported again: the nightly
+// copies towerOS's tower-vm-backup made of the VM disks are there to restore from, gw's
+// (unencrypted, two bk- snapshots) and Desktop 11's (encrypted, its key not loaded; a name New VM
+// refuses, for its space), each a zvol under hdd/backups/vms.
+
+// RebuiltZpoolListOut is `zpool list -Hp` with hdd and the new nvme.
+const RebuiltZpoolListOut = "hdd\t23983097380864\t7539624185856\t16443473195008\t-\t-\t0\t31\t1.00\tONLINE\t-\n" + FreshZpoolListOut
+
+// RebuiltZfsListOut is the fresh datasets and hdd's backups tree with the two copies.
+const RebuiltZfsListOut = FreshZfsListOut +
+	"hdd\t7539624185856\t16306034241536\t196608\t1733504891\t/mnt/hdd\t-\t-\tyes\n" +
+	"hdd/backups\t135291469824\t16306034241536\t196608\t1791159963\t/mnt/hdd/backups\t-\t-\tyes\n" +
+	"hdd/backups/vms\t135291469824\t16306034241536\t196608\t1796342400\t/mnt/hdd/backups/vms\t-\t-\tyes\n" +
+	"hdd/backups/vms/Desktop 11\t91268055040\t16306034241536\t196608\t1796342400\t/mnt/hdd/backups/vms/Desktop 11\t-\t-\tyes\n" +
+	"hdd/backups/vms/Desktop 11/disk0\t91267858432\t16306034241536\t91267858432\t1796342400\t-\tunavailable\thdd/backups/vms/Desktop 11/disk0\t-\n" +
+	"hdd/backups/vms/Desktop 11/disk0@bk-20261204-013000\t0\t-\t91267858432\t1796347800\t-\t-\t-\t-\n" +
+	"hdd/backups/vms/gw\t44023414784\t16306034241536\t196608\t1796342400\t/mnt/hdd/backups/vms/gw\t-\t-\tyes\n" +
+	"hdd/backups/vms/gw/disk0\t44023218176\t16306034241536\t42949672960\t1796342400\t-\t-\t-\t-\n" +
+	"hdd/backups/vms/gw/disk0@bk-20261203-013000\t1073545216\t-\t41875931136\t1796261400\t-\t-\t-\t-\n" +
+	"hdd/backups/vms/gw/disk0@bk-20261204-013000\t0\t-\t42949672960\t1796347800\t-\t-\t-\t-\n"
+
+// RebuiltMountsOut is `cat /proc/mounts` on the rebuilt scene.
+const RebuiltMountsOut = FreshMountsOut +
+	"hdd /mnt/hdd zfs rw,noatime,xattr,posixacl,casesensitive 0 0\n" +
+	"hdd/backups /mnt/hdd/backups zfs rw,noatime,xattr,posixacl,casesensitive 0 0\n" +
+	"hdd/backups/vms /mnt/hdd/backups/vms zfs rw,noatime,xattr,posixacl,casesensitive 0 0\n" +
+	"hdd/backups/vms/Desktop\\04011 /mnt/hdd/backups/vms/Desktop\\04011 zfs rw,noatime,xattr,posixacl,casesensitive 0 0\n" +
+	"hdd/backups/vms/gw /mnt/hdd/backups/vms/gw zfs rw,noatime,xattr,posixacl,casesensitive 0 0\n"
+
+// NewRebuiltFake returns NewFreshFake answering the pools, datasets and mounts of the rebuilt scene.
+func NewRebuiltFake() *runner.Fake {
+	f := NewFreshFake()
+	ok := func(out string, argv ...string) { f.Set(runner.Result{Stdout: []byte(out)}, argv...) }
+	ok(RebuiltZpoolListOut, tower.ArgvZpoolList...)
+	ok(ZpoolStatusOut, "zpool", "status", "-p")
+	ok(RebuiltZfsListOut, "zfs", "list", "-Hp", "-t", "filesystem,volume,snapshot", "-o", "name,used,avail,refer,creation,mountpoint,keystatus,encryptionroot,mounted")
+	ok(RebuiltMountsOut, tower.ArgvMounts...)
+	return f
+}
+
 // NewFreshFake returns a Fake that answers tower.Gather, the updates listing and the ISO listing
 // as the fresh scene does. Anything else exits 127.
 func NewFreshFake() *runner.Fake {
