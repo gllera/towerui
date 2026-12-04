@@ -144,14 +144,25 @@ func TestCreateScriptEncrypted(t *testing.T) {
 	}
 }
 
-// A fresh towerOS has no nvme/vms: the first VM makes it, not mounted itself, before its own
-// dataset, and it stays if that VM fails; a Tower that has it gets nothing more.
+// A fresh towerOS has no nvme/vms and no NVRAM directory: the first VM makes nvme/vms, not mounted
+// itself, before its own dataset (it stays if that VM fails), and the directory, libvirt's
+// private; a Tower that has them gets nothing more.
 func TestCreateScriptMakesTheVMsTree(t *testing.T) {
 	spec := tower.CreateSpec{Name: "ui-test", Bytes: 1 << 30, XML: blankXML}
 	root, calls := stubRoot(t)
 	t.Setenv("STUB_DATASETS", "")
+	nvdir := filepath.Join(root, "etc/libvirt/qemu/nvram")
+	if err := os.Remove(nvdir); err != nil {
+		t.Fatal(err)
+	}
 	if res, err := runCreate(t, root, spec); err != nil || res.Exit != 0 {
 		t.Fatalf("exit %d err %v stderr %s", res.Exit, err, res.Stderr)
+	}
+	if fi, err := os.Stat(nvdir); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("nvram directory: %v %v", fi, err)
+	}
+	if nv, mode := readFile(t, filepath.Join(nvdir, "ui-test_VARS.fd")); nv != "VARS-TEMPLATE" || mode != 0o600 {
+		t.Fatalf("nvram %q %o", nv, mode)
 	}
 	inOrder(t, calls(), "zfs list -H -o name nvme/vms\n", "zfs create -o canmount=off nvme/vms\n",
 		"zfs create -o toweros:new=", " nvme/vms/ui-test\n", "virsh define")

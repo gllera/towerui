@@ -110,7 +110,8 @@ fi
 wait_dev "$dev" || undo "no $dev after 30 s"
 mkdir -p "$dir" && printf '%s' "$XML" > "$dir/create.xml" || undo "cannot write $dir/create.xml"
 stage=2
-cp "$R$TMPL" "$R$nv" && chmod 0600 "$R$nv" || undo "cannot write $nv"
+# a fresh towerOS has no NVRAM directory yet (libvirt makes its own elsewhere): the first VM makes it
+mkdir -p -m 0700 "$R${nv%/*}" && cp "$R$TMPL" "$R$nv" && chmod 0600 "$R$nv" || undo "cannot write $nv"
 e=$(virsh define "$dir/create.xml" 2>&1 >/dev/null) || undo "virsh define: $e"
 trap - EXIT HUP INT TERM PIPE
 logl "$VM CREATED size=$BYTES enc=$ENC iso=${ISO:-none}"
