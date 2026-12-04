@@ -17,36 +17,53 @@ func (r *Refusal) Error() string { return r.Msg }
 
 func refuse(format string, a ...any) error { return &Refusal{Msg: fmt.Sprintf(format, a...)} }
 
-// Trio is the 4070, its audio function and the chipset xHCI: one VM at a time.
-var Trio = []string{"0000:01:00.0", "0000:01:00.1", "0000:00:14.0"}
-
 const startSlack = 512 << 20 // bytes kept free above a starting VM's memory
 
 var protectedSnaps = []string{"p0", "pre", "cutover", "cutover-prev"}
 
-// UsesTrio is true when vm passes through any device of the 4070 trio.
-func UsesTrio(vm *tower.VM) bool {
-	return slices.ContainsFunc(vm.Hostdevs, func(h string) bool { return slices.Contains(Trio, h) })
+// pciSlot is a PCI address without its function, "0000:01:00.1" → "0000:01:00": one card's
+// functions (a GPU and its audio) share an IOMMU group, which VFIO gives to one VM at a time.
+func pciSlot(addr string) string {
+	if i := strings.LastIndexByte(addr, '.'); i >= 0 {
+		return addr[:i]
+	}
+	return addr
 }
 
-// trioUser names the first VM other than except that uses the 4070 trio and matches pred, "" when
-// none does. A VM that could not be read may hold the trio whatever it seems to be (a failed
-// dominfo leaves it "unknown" and not autostarting, a failed dumpxml leaves it without hostdevs),
-// so it is a refusal of its own.
-func trioUser(st *tower.State, except string, pred func(*tower.VM) bool) (string, error) {
+// sharedDevice says which of other's passthrough devices vm cannot have while other holds it: one
+// vm passes through too, else another function of the same card as one of vm's; "" when none.
+func sharedDevice(vm, other *tower.VM) string {
+	for _, o := range other.Hostdevs {
+		if slices.Contains(vm.Hostdevs, o) {
+			return fmt.Sprintf("%s, which %s passes through too", o, vm.Name)
+		}
+	}
+	for _, o := range other.Hostdevs {
+		if i := slices.IndexFunc(vm.Hostdevs, func(h string) bool { return pciSlot(h) == pciSlot(o) }); i >= 0 {
+			return fmt.Sprintf("%s, on the same card as %s's %s", o, vm.Name, vm.Hostdevs[i])
+		}
+	}
+	return ""
+}
+
+// deviceRival names the first VM other than vm that matches pred and shares a passthrough device
+// with it, with that device (sharedDevice); "" when none does. A VM that could not be read may
+// hold any device whatever it seems to be (a failed dominfo leaves it "unknown" and not
+// autostarting, a failed dumpxml leaves it without hostdevs), so it is a refusal of its own.
+func deviceRival(st *tower.State, vm *tower.VM, pred func(*tower.VM) bool) (name, dev string, err error) {
 	for i := range st.VMs {
 		o := &st.VMs[i]
-		if o.Name == except {
+		if o.Name == vm.Name {
 			continue
 		}
 		if _, bad := st.Errors[tower.VMKey(o.Name)]; bad {
-			return "", refuse("%s could not be read, so it may hold the 4070 trio; try again", o.Name)
+			return "", "", refuse("%s could not be read, so it may hold a device %s passes through; try again", o.Name, vm.Name)
 		}
-		if pred(o) && UsesTrio(o) {
-			return o.Name, nil
+		if d := sharedDevice(vm, o); d != "" && pred(o) {
+			return o.Name, d, nil
 		}
 	}
-	return "", nil
+	return "", "", nil
 }
 
 // partial refuses when any of the named State.Errors sections (or a VM's own key, if anyVM) was not
@@ -95,9 +112,11 @@ func vmOrRefuse(st *tower.State, name string) (*tower.VM, error) {
 	return nil, refuse("no VM named %q", name)
 }
 
-// README: [VM-1] One VM at a time on the 4070 trio, and a VM on it is not started while another VM
-// could not be read (that one may hold it); a VM starts only if MemAvailable + (ARC − c_min) ≥ its
-// memory + 0.5 GiB. A VM whose disk is locked is not started.
+// README: [VM-1] A PCI device passed through (a hostdev) runs in one VM at a time: a VM is not
+// started while another VM that is not shut off passes through the same device or another function
+// of the same card, nor, if it passes through any, while another VM could not be read (that one may
+// hold it); a VM starts only if MemAvailable + (ARC − c_min) ≥ its memory + 0.5 GiB. A VM whose
+// disk is locked is not started.
 func CanStart(st *tower.State, name string) error {
 	vm, err := vmOrRefuse(st, name)
 	if err != nil {
@@ -112,14 +131,14 @@ func CanStart(st *tower.State, name string) error {
 	if locked := st.LockedDisks(vm); len(locked) > 0 {
 		return refuse("%s's disk is locked; unlock %s first", name, strings.Join(locked, ", "))
 	}
-	if UsesTrio(vm) {
+	if len(vm.Hostdevs) > 0 {
 		// Anything not shut off may hold its hostdevs (paused, crashed, pmsuspended, unknown ...).
-		o, err := trioUser(st, name, (*tower.VM).Active)
+		o, dev, err := deviceRival(st, vm, (*tower.VM).Active)
 		if err != nil {
 			return err
 		}
 		if o != "" {
-			return refuse("%s holds the 4070 trio; shut it down first", o)
+			return refuse("%s holds %s; shut it down first", o, dev)
 		}
 	}
 	need := vm.MemoryKiB*1024 + startSlack
@@ -132,11 +151,12 @@ func CanStart(st *tower.State, name string) error {
 
 // CanAutostart: switching autostart off is always fine (reversible, protected VMs included).
 // Switching it on is about boot, when no key is loaded and every autostarting VM starts at once:
-// a VM on an encrypted disk would fail, and two trio VMs would fight over the 4070.
+// a VM on an encrypted disk would fail, and two VMs passing through one device would fight over it.
 //
 // README: [VM-2] Autostart can be switched on only for a VM whose disk is not encrypted (the key is
-// never loaded at boot) and, for a VM on the 4070 trio, only while no other trio VM autostarts and
-// every other VM could be read (one that could not may autostart with the trio).
+// never loaded at boot) and, for a VM that passes through a PCI device, only while no other VM
+// that passes through the same device (or another function of its card) autostarts and every other
+// VM could be read (one that could not may autostart with it).
 func CanAutostart(st *tower.State, name string, on bool) error {
 	vm, err := vmOrRefuse(st, name)
 	if err != nil {
@@ -148,13 +168,13 @@ func CanAutostart(st *tower.State, name string, on bool) error {
 	if !on {
 		return nil
 	}
-	if UsesTrio(vm) {
-		o, err := trioUser(st, name, func(v *tower.VM) bool { return v.Autostart })
+	if len(vm.Hostdevs) > 0 {
+		o, dev, err := deviceRival(st, vm, func(v *tower.VM) bool { return v.Autostart })
 		if err != nil {
 			return err
 		}
 		if o != "" {
-			return refuse("%s already autostarts with the 4070 trio; one at a time", o)
+			return refuse("%s already autostarts with %s; one at a time", o, dev)
 		}
 	}
 	if len(st.EncryptedDisks(vm)) > 0 {

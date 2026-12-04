@@ -87,7 +87,7 @@ func offersMatchPolicy(t *testing.T, ts *testServer, vm string) (string, string)
 }
 
 // Desktop 11's panel in each state offers what policy accepts in it and nothing it refuses, in a
-// scene where only its state stands in the way: puck.v2 is shut off, so the 4070 trio is free and
+// scene where only its state stands in the way: puck.v2 is shut off, so its devices are free and
 // there is memory to start it. Shut down only while it runs; Force off, with its name typed back,
 // whenever it is not shut off (an unread VM may be in use too), and Start, Copy, Edit XML and
 // Delete only once it is. Autostart cannot be switched on an incomplete read: the VM's own (an

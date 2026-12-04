@@ -136,7 +136,7 @@ var acceptedElems = func() map[string]accepted {
 		"devices/audio":               acc("id", "type=none"),
 		"devices/memballoon":          acc("model=none"),
 		"devices/watchdog":            acc("model=itco", "action=reset"),
-		// PCI passthrough, the 4070 trio's: the host device is the <source>'s address
+		// PCI passthrough (VFIO): the host device is the <source>'s address
 		"devices/hostdev":                acc("mode=subsystem", "type=pci", "managed"),
 		"devices/hostdev/source":         {},
 		"devices/hostdev/source/address": acc("type=pci", "domain", "bus", "slot", "function"),

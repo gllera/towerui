@@ -35,7 +35,7 @@ func blockFirstList(t *testing.T, ts *testServer) (entered <-chan struct{}, unbl
 // arrives meanwhile must be refused as busy, not run between the rollback's check and its launch.
 func TestStartRefusedWhileRollbackChecks(t *testing.T) {
 	ts := newTestServer(t)
-	setDominfo(ts, "puck.v2", "shut off") // frees the trio: on its own, this Start would pass
+	setDominfo(ts, "puck.v2", "shut off") // frees its devices: on its own, this Start would pass
 	ds := "nvme/vms/Desktop 11"
 	launch := tower.ArgvStartJob(tower.ArgvRollback("Desktop 11", ds, "cutover"))
 	ts.fake.Set(runner.Result{}, launch...)

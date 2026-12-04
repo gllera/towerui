@@ -9,6 +9,7 @@ import (
 	"github.com/gllera/towerui/internal/tower"
 )
 
+// trio is the scene's passthrough devices: a GPU, its audio function and a USB controller.
 var trio = []string{"0000:01:00.0", "0000:01:00.1", "0000:00:14.0"}
 
 func scene() *tower.State {
@@ -50,13 +51,13 @@ func refused(t *testing.T, err error, want string) {
 
 func TestCanStart(t *testing.T) {
 	st := scene()
-	refused(t, CanStart(st, "Desktop 11"), "puck.v2 holds the 4070")
+	refused(t, CanStart(st, "Desktop 11"), "puck.v2 holds 0000:01:00.0, which Desktop 11 passes through too; shut it down first")
 	refused(t, CanStart(st, "puck.v2"), "is running")
 	refused(t, CanStart(st, "nope"), "no VM named")
 	if err := CanStart(st, "small"); err != nil {
 		t.Fatalf("small: %v", err)
 	}
-	st.VMs[1].State = "shut off" // puck.v2 off: the trio is free, memory is the next gate
+	st.VMs[1].State = "shut off" // puck.v2 off: its devices are free, memory is the next gate
 	if err := CanStart(st, "Desktop 11"); err != nil {
 		t.Fatalf("Desktop 11 with puck.v2 off: %v", err)
 	}
@@ -228,13 +229,50 @@ func TestCanUnlockBelowALockedDataset(t *testing.T) {
 	}
 }
 
+// Two VMs conflict on a passthrough device they both list, or on two functions of one card (they
+// share its IOMMU group), and the device named is one both list when there is one; two different
+// cards do not conflict, and neither does a VM without any.
+func TestSharedDevice(t *testing.T) {
+	vm := func(devs ...string) *tower.VM { return &tower.VM{Name: "a", Hostdevs: devs} }
+	for _, c := range []struct {
+		a, b *tower.VM
+		want string
+	}{
+		{vm("0000:01:00.0"), vm("0000:01:00.0"), "0000:01:00.0, which a passes through too"},
+		{vm("0000:01:00.0"), vm("0000:01:00.1"), "0000:01:00.1, on the same card as a's 0000:01:00.0"}, // a GPU and its audio
+		{vm("0000:00:1f.3", "0000:01:00.1"), vm(trio...), "0000:01:00.1, which a passes through too"},  // the same before the same card
+		{vm("0000:01:00.0"), vm("0000:02:00.0"), ""},                                                   // another card
+		{vm("0000:01:00.0"), vm("0001:01:00.0"), ""},                                                   // another PCI domain
+		{vm(), vm(trio...), ""},
+		{vm(trio...), vm(), ""},
+	} {
+		if got := sharedDevice(c.a, c.b); got != c.want {
+			t.Errorf("sharedDevice(%q, %q) = %q, want %q", c.a.Hostdevs, c.b.Hostdevs, got, c.want)
+		}
+	}
+}
+
+// A VM on one function of the GPU that puck.v2 (running) passes through is not started; one on a
+// device nobody else uses is.
+func TestCanStartSharedCard(t *testing.T) {
+	st := scene()
+	st.VM("small").Hostdevs = []string{"0000:01:00.1"}
+	refused(t, CanStart(st, "small"), "puck.v2 holds 0000:01:00.1, which small passes through too; shut it down first")
+	st.VM("small").Hostdevs = []string{"0000:01:00.3"}
+	refused(t, CanStart(st, "small"), "puck.v2 holds 0000:01:00.0, on the same card as small's 0000:01:00.3; shut it down first")
+	st.VM("small").Hostdevs = []string{"0000:02:00.0"}
+	if err := CanStart(st, "small"); err != nil {
+		t.Fatalf("a device of its own: %v", err)
+	}
+}
+
 func TestCanStartFailsClosed(t *testing.T) {
 	for _, key := range []string{"host", "vms", "datasets", "vm small"} {
 		st := scene()
 		st.Errors = map[string]string{key: "boom"}
 		refused(t, CanStart(st, "small"), "could not be read")
 	}
-	// an unrelated VM's error does not block a VM that uses no trio
+	// an unrelated VM's error does not block a VM that passes through no device
 	st := scene()
 	st.Errors = map[string]string{"vm gateway": "boom"}
 	if err := CanStart(st, "small"); err != nil {
@@ -242,17 +280,17 @@ func TestCanStartFailsClosed(t *testing.T) {
 	}
 }
 
-func TestTrioConflictTreatsNonShutOffAsHolding(t *testing.T) {
+func TestDeviceConflictTreatsNonShutOffAsHolding(t *testing.T) {
 	for _, state := range []string{"paused", "crashed", "pmsuspended", "unknown", "in shutdown"} {
 		st := scene()
 		st.VMs[1].State = state
-		refused(t, CanStart(st, "Desktop 11"), "puck.v2 holds the 4070")
+		refused(t, CanStart(st, "Desktop 11"), "puck.v2 holds 0000:01:00.0, which Desktop 11 passes through too; shut it down first")
 	}
 	st := scene()
 	st.VMs[1].State = "shut off"
 	st.Errors = map[string]string{"vm puck.v2": "dumpxml failed"}
 	refused(t, CanStart(st, "Desktop 11"), "puck.v2")
-	// a VM without the trio is not affected by others' unknown hostdevs
+	// a VM without passthrough is not affected by others' unknown hostdevs
 	st.Errors = map[string]string{"vm gateway": "x"}
 	if err := CanStart(st, "small"); err != nil {
 		t.Fatal(err)
@@ -422,8 +460,8 @@ func TestCanAutostart(t *testing.T) {
 	if err := CanAutostart(st, "Desktop 11", true); err != nil {
 		t.Fatalf("Desktop 11 on: %v", err)
 	}
-	st.VM("puck.v2").Autostart = true // running or not, a second trio VM at boot is one too many
-	refused(t, CanAutostart(st, "Desktop 11", true), "puck.v2 already autostarts with the 4070 trio; one at a time")
+	st.VM("puck.v2").Autostart = true // running or not, a second VM on the same devices at boot is one too many
+	refused(t, CanAutostart(st, "Desktop 11", true), "puck.v2 already autostarts with 0000:01:00.0, which Desktop 11 passes through too; one at a time")
 	refused(t, CanAutostart(st, "puck", true), "puck's disk is encrypted and its key is never loaded at boot, so autostart would fail")
 	st.Dataset("nvme/vms/puck/disk0").KeyStatus = "available" // unlocked now is still locked at boot
 	refused(t, CanAutostart(st, "puck", true), "encrypted")
@@ -438,17 +476,17 @@ func TestCanAutostart(t *testing.T) {
 	refused(t, CanAutostart(st, "Desktop 11", false), "could not be read")
 }
 
-// A trio VM whose dominfo failed reads as "unknown" and not autostarting, though its XML still
-// lists the trio: it may well autostart, so no second trio VM may be switched on.
-func TestCanAutostartTrioUnread(t *testing.T) {
+// A VM whose dominfo failed reads as "unknown" and not autostarting, though its XML still lists
+// its devices: it may well autostart, so no other VM on them may be switched on.
+func TestCanAutostartDeviceUnread(t *testing.T) {
 	st := scene()
 	st.VM("puck.v2").Autostart = true
-	refused(t, CanAutostart(st, "Desktop 11", true), "puck.v2 already autostarts with the 4070 trio; one at a time")
+	refused(t, CanAutostart(st, "Desktop 11", true), "puck.v2 already autostarts with 0000:01:00.0, which Desktop 11 passes through too; one at a time")
 	st = scene()
 	st.VM("puck.v2").State, st.VM("puck.v2").Autostart = "unknown", false
 	st.Errors = map[string]string{"vm puck.v2": "dominfo failed"}
-	refused(t, CanAutostart(st, "Desktop 11", true), "puck.v2 could not be read, so it may hold the 4070 trio")
-	// a VM without the trio is not affected by another's unknown state
+	refused(t, CanAutostart(st, "Desktop 11", true), "puck.v2 could not be read, so it may hold a device Desktop 11 passes through")
+	// a VM without passthrough is not affected by another's unknown state
 	if err := CanAutostart(st, "gateway", true); err != nil {
 		t.Fatalf("gateway on: %v", err)
 	}

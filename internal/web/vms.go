@@ -329,7 +329,7 @@ type vmCopyData struct {
 	XML     string
 	UUID    string
 	Preview bool
-	Trio    bool // the source carries the 4070 trio: so will the copy
+	Devs    []string // the source's passthrough devices: the copy keeps them
 	Error   string
 }
 
@@ -340,13 +340,15 @@ func (s *Server) sourceXML(ctx context.Context, src string) (string, error) {
 	return tower.DomainXML(ctx, s.opt.Runner, src, true)
 }
 
-// trio is true when st has the VM src and it carries the 4070 trio (policy.UsesTrio).
-func trio(st *tower.State, src string) bool {
+// hostdevs is the passthrough devices of st's VM src, none when st or src is missing.
+func hostdevs(st *tower.State, src string) []string {
 	if st == nil {
-		return false
+		return nil
 	}
-	vm := st.VM(src)
-	return vm != nil && policy.UsesTrio(vm)
+	if vm := st.VM(src); vm != nil {
+		return vm.Hostdevs
+	}
+	return nil
 }
 
 func (s *Server) vmCopyPage(w http.ResponseWriter, r *http.Request) {
@@ -362,7 +364,7 @@ func (s *Server) vmCopyPage(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		d := vmCopyData{Src: src, ISOs: s.isos(r.Context()), Trio: policy.UsesTrio(vm)}
+		d := vmCopyData{Src: src, ISOs: s.isos(r.Context()), Devs: vm.Hostdevs}
 		if err := policy.CanCopy(st, src, "ui-probe"); err != nil {
 			d.Error = err.Error()
 		}
@@ -381,7 +383,7 @@ func (s *Server) vmCopyPreview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	d := vmCopyData{Src: src, Name: strings.TrimSpace(r.PostFormValue("name")), ISO: r.PostFormValue("iso"), ISOs: s.isos(r.Context()), Trio: trio(st, src)}
+	d := vmCopyData{Src: src, Name: strings.TrimSpace(r.PostFormValue("name")), ISO: r.PostFormValue("iso"), ISOs: s.isos(r.Context()), Devs: hostdevs(st, src)}
 	err := policy.CanCopy(st, src, d.Name)
 	if err == nil {
 		err = checkISO(d.ISO, d.ISOs)
@@ -414,7 +416,7 @@ func (s *Server) vmCopyCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	uuid, iso, xml := r.PostFormValue("uuid"), r.PostFormValue("iso"), r.PostFormValue("xml")
 	fail := func(st *tower.State, err error) { // the preview again, with the operator's text kept
-		d := vmCopyData{Src: src, Name: name, ISO: iso, UUID: uuid, XML: xml, Preview: true, Trio: trio(st, src), Error: err.Error()}
+		d := vmCopyData{Src: src, Name: name, ISO: iso, UUID: uuid, XML: xml, Preview: true, Devs: hostdevs(st, src), Error: err.Error()}
 		s.render(w, r, "vmcopy", http.StatusOK, page{Title: "Copy " + src, State: st, Data: d})
 	}
 	s.mutate(w, r, mutation{Back: "/", Action: "vm-copy", Target: name, Fail: fail}, func(_ *mutation, st *tower.State) (outcome, error) {

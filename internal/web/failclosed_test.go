@@ -14,13 +14,13 @@ func ranUnderLock(ts *testServer) bool {
 	return slices.ContainsFunc(ts.fake.Calls(), func(c []string) bool { return len(c) > 3 && c[3] == "towerui-lock" })
 }
 
-// puck.v2 carries the 4070 trio in the fixtures: with its dominfo failed it reads as "unknown" and
-// not autostarting, yet it may autostart, so Desktop 11 (on the trio too) is not switched on.
-func TestAutostartRefusedWhileATrioVMIsUnread(t *testing.T) {
+// puck.v2 passes through the fixtures' GPU: with its dominfo failed it reads as "unknown" and not
+// autostarting, yet it may autostart, so Desktop 11 (on that GPU too) is not switched on.
+func TestAutostartRefusedWhileADeviceVMIsUnread(t *testing.T) {
 	ts := newTestServer(t)
 	ts.fake.Set(runner.Result{Exit: 1, Stderr: []byte("libvirt down")}, "virsh", "dominfo", "puck.v2")
 	w := ts.do("POST", "/vm/Desktop%2011/autostart", url.Values{"on": {"1"}}, true)
-	if !strings.Contains(errOf(t, w), "puck.v2 could not be read, so it may hold the 4070 trio") || ranUnderLock(ts) {
+	if !strings.Contains(errOf(t, w), "puck.v2 could not be read, so it may hold a device Desktop 11 passes through") || ranUnderLock(ts) {
 		t.Fatalf("err %q calls %q", errOf(t, w), ts.fake.Calls())
 	}
 }

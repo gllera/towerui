@@ -2,7 +2,8 @@
 // captured 2026-10-10) and a Fake runner that answers tower.Gather with them; ReplayReal answers
 // from a capture of the real Tower instead.
 //
-// The scene: gateway and puck.v2 running, Desktop 11 shut off; puck.v2 holds the 4070 trio;
+// The scene: gateway and puck.v2 running, Desktop 11 shut off; puck.v2 and Desktop 11 pass through
+// the same three devices (trioXML: a GPU, its audio function and a USB controller);
 // nvme is scrubbing; Desktop 11's dataset has @cutover then @ui-20261010-1200; puck is shut off on
 // the encrypted zvol nvme/vms/puck/disk0, whose key is not loaded.
 package towertest

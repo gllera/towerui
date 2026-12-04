@@ -127,7 +127,7 @@ func TestVMActionsReturnToOverview(t *testing.T) {
 		form url.Values
 	}{
 		{"/vm/puck.v2/shutdown", nil},                                     // done
-		{"/vm/Desktop%2011/start", nil},                                   // refused: the trio is busy
+		{"/vm/Desktop%2011/start", nil},                                   // refused: puck.v2 holds its devices
 		{"/vm/gateway/forceoff", url.Values{"confirm": {"gatewa"}}},       // refused: not confirmed
 		{"/vm/Desktop%2011/delete", url.Values{"confirm": {"Desktop 1"}}}, // refused: not confirmed
 		{"/vm/puck/autostart", url.Values{"on": {"1"}}},                   // refused: encrypted disk
@@ -156,10 +156,10 @@ func TestShutdownRunsUnderLockAndAudits(t *testing.T) {
 	}
 }
 
-func TestStartRefusedWhenTrioBusy(t *testing.T) {
+func TestStartRefusedWhenADeviceIsBusy(t *testing.T) {
 	ts := newTestServer(t)
 	w := ts.do("POST", "/vm/Desktop%2011/start", nil, true)
-	if !strings.Contains(errOf(t, w), "puck.v2 holds the 4070") || ran(ts, "virsh", "start", "Desktop 11") {
+	if !strings.Contains(errOf(t, w), "puck.v2 holds 0000:01:00.0, which Desktop 11 passes through too") || ran(ts, "virsh", "start", "Desktop 11") {
 		t.Fatalf("err %q calls %q", errOf(t, w), ts.fake.Calls())
 	}
 }

@@ -347,7 +347,8 @@ func TestCopyPage(t *testing.T) {
 	setWinXML(ts, t)
 	w := ts.do("GET", "/vm/Desktop%2011/copy", nil, true)
 	body := w.Body.String()
-	if w.Code != 200 || !strings.Contains(body, `<select name="iso"`) || !strings.Contains(body, "virtio-win-0.1.266-1.iso") || !strings.Contains(body, "4070") {
+	if w.Code != 200 || !strings.Contains(body, `<select name="iso"`) || !strings.Contains(body, "virtio-win-0.1.266-1.iso") ||
+		!strings.Contains(body, "Desktop 11 passes through 0000:01:00.0, 0000:01:00.1, 0000:00:14.0, so the copy will too") {
 		t.Fatalf("code %d body %s", w.Code, body)
 	}
 	if w := ts.do("GET", "/vm/nope/copy", nil, true); w.Code != 404 {
@@ -365,7 +366,7 @@ func TestCopyPreview(t *testing.T) {
 		t.Fatalf("code %d body %s", w.Code, body)
 	}
 	if !strings.Contains(body, `name="uuid" value="`) || !strings.Contains(body, "slot=&#39;0x14&#39;") {
-		t.Fatalf("uuid hidden field or trio missing: %s", body)
+		t.Fatalf("uuid hidden field or hostdev missing: %s", body)
 	}
 	if body := ts.do("POST", "/vm/Desktop%2011/copy/preview", url.Values{"name": {"puck"}}, true).Body.String(); !strings.Contains(body, "exists") {
 		t.Fatalf("taken name: %s", body)

@@ -88,11 +88,11 @@ const stopOnly = "only the VM's own state counts: a failed virsh list keeps no V
 	"unknown, which Shut down refuses and Force off may stop as it may anything but shut off; its XML plays no part"
 
 var failClosedRows = []failClosed{
-	{name: "CanStart off the trio", vm: "small", scene: scene,
+	{name: "CanStart without passthrough", vm: "small", scene: scene,
 		call:  func(st *tower.State) error { return CanStart(st, "small") },
 		reads: "host vms datasets self",
-		why:   "off the trio no other VM counts; disks resolve by mountpoint property or zvol path, not the mounts; no share or pool counts"},
-	{name: "CanStart on the trio", vm: "Desktop 11", scene: trioFree,
+		why:   "without passthrough no other VM counts; disks resolve by mountpoint property or zvol path, not the mounts; no share or pool counts"},
+	{name: "CanStart with passthrough", vm: "Desktop 11", scene: trioFree,
 		call:  func(st *tower.State) error { return CanStart(st, "Desktop 11") },
 		reads: "host vms datasets self other",
 		why:   "disks resolve by mountpoint property or zvol path, not the mounts; no share or pool counts"},
