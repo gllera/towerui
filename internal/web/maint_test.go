@@ -255,6 +255,24 @@ func TestUpdatesAndInstall(t *testing.T) {
 	}
 }
 
+// On a host whose image says UPDATE_GATE=none, a version without a smoke file can be installed:
+// the page offers Install and says the host needs no smoke file, and the install starts.
+func TestUpdatesUngated(t *testing.T) {
+	ts := newTestServer(t)
+	ts.fake.Set(runner.Result{Stdout: []byte(towertest.HostConfOut + "UPDATE_GATE=none\n")}, tower.ArgvHostConf...)
+	body := ts.do("GET", "/updates", nil, true).Body.String()
+	if strings.Count(body, `action="/updates/install"`) != 2 || !strings.Contains(body, `<span>no smoke file: this host installs without one</span>`) ||
+		strings.Contains(body, "cannot be installed") {
+		t.Fatalf("updates page: %s", body)
+	}
+	launch := tower.ArgvStartJob(tower.ArgvInstall("toweros-20261015.1"))
+	ts.fake.Set(runner.Result{}, launch...)
+	w := ts.do("POST", "/updates/install", url.Values{"id": {"toweros-20261015.1"}, "confirm": {"toweros-20261015.1"}}, true)
+	if errOf(t, w) != "" || !strings.HasPrefix(location(w), "/job") {
+		t.Fatalf("install: %q %q", errOf(t, w), location(w))
+	}
+}
+
 func TestJobPage(t *testing.T) {
 	ts := newTestServer(t)
 	ts.fake.Set(runner.Result{Stdout: []byte("tower-update toweros-20261012.1\n--towerui--\nwriting\n--towerui--\n")}, tower.ArgvJobStatus...)

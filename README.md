@@ -83,7 +83,7 @@ How the files are written, checked and repaired is under [How shares are rendere
 
 ### Tower power & updates
 
-- **PWR-1** `tower-update` only for a staged version with a smoke file; never `--untested`; it never reboots.
+- **PWR-1** `tower-update` only for a staged version with a smoke file, or on a host whose `/etc/toweros/host.conf` says `UPDATE_GATE=none` (read as `tower-update` reads it; towerOS then installs a version unstamped, and the Updates tab says so); any other gate, or a `host.conf` that could not be read, keeps the smoke file required. Never `--untested`; it never reboots.
 - **PWR-2** Restart and Power off (the power button on the Overview's host line) need `tower` typed back and run towerOS's own `reboot` or `poweroff`, whose shutdown gives each running VM an ACPI shutdown and up to 180 s before forcing it off.
 - **PWR-3** Both are refused while a VM that does not autostart is in any state but shut off — running, paused, pmsuspended, crashed or shutting down (it may be in use, and a paused or suspended guest keeps its work in memory: shut it down, or force it off from its panel; gateway autostarts and comes back after a restart) — and while any VM could not be read.
 - **PWR-4** Both are refused while towerui's lock is held (another action or the job, a `tower-update` included), and while a stick writer (`tower-update` or bless) holds towerOS's `/run/toweros/stick.lock`.

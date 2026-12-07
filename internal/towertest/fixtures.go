@@ -147,6 +147,16 @@ const NFSFileText = "# towerui writes this file from the towerui:share:* propert
 // UpdatesOut is tower.ArgvUpdates' listing of /mnt/hdd/backups/toweros.
 const UpdatesOut = "toweros-20261007.2/\ntoweros-20261007.2.smoke\ntoweros-20261012.1/\ntoweros-20261012.1.smoke\ntoweros-20261015.1/\n"
 
+// HostConfOut is tower.ArgvHostConf's /etc/toweros/host.conf as an image from before the site layer
+// renders it: no UPDATE_GATE line, so a staged version needs its smoke file.
+const HostConfOut = "# /etc/toweros/host.conf: the site facts bless judges a trial boot by (design §3.6; R130), rendered at build\n" +
+	"# from config/site.conf (R135). Sourced by ash: NAME=value lines only.\n" +
+	"HOST_IP4=\"192.0.2.2/24\"\nHOST_GW4=\"192.0.2.1\"\nVFIO_BDFS=\"0000:02:00.0 0000:02:00.1\"\nHOST_USB_BDF=\"0000:05:00.0\"\n"
+
+// FreshHostConfOut is a site-layer image's host.conf with the public example site's update-gate.
+const FreshHostConfOut = "# /etc/toweros/host.conf: rendered at build from the site's system.conf (R171). Sourced by ash: NAME=value lines only.\n" +
+	"HOST_IP4=\"192.0.2.10\"\nHOST_GW4=\"192.0.2.1\"\nVFIO_BDFS=\"\"\nHOST_USB_BDF=\"\"\nUPDATE_GATE=\"none\"\n"
+
 // Dominfo is `virsh dominfo <vm>`.
 var Dominfo = map[string]string{
 	"gateway": "Id:             1\nName:           gateway\nOS Type:        hvm\nState:          running\nCPU(s):         30\n" +
@@ -263,6 +273,7 @@ func NewFake() *runner.Fake {
 		ok(DumpXML[vm], "virsh", "dumpxml", "--inactive", vm)
 	}
 	ok(UpdatesOut, tower.ArgvUpdates...)
+	ok(HostConfOut, tower.ArgvHostConf...)
 	ok(MountsOut, tower.ArgvMounts...)
 	ok(ShareRecordsOut, tower.ArgvShareRecords...)
 	ok(FoldersOut, tower.ArgvFolders(ShareFolders)...)

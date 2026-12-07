@@ -163,6 +163,11 @@ func TestCanInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused(t, CanInstall(st, ups, "toweros-20261015.1"), "smoke")
+	// a host whose image says UPDATE_GATE=none installs a version without a smoke file
+	ups[0].Ungated = true
+	if err := CanInstall(st, ups, "toweros-20261015.1"); err != nil {
+		t.Fatalf("ungated: %v", err)
+	}
 	refused(t, CanInstall(st, ups, "toweros-20261007.2"), "already booted")
 	refused(t, CanInstall(st, ups, "toweros-20990101.1"), "not staged")
 	refused(t, CanInstall(st, ups, "--untested"), "invalid")

@@ -122,6 +122,29 @@ func TestParseUpdates(t *testing.T) {
 	}
 }
 
+// ParseUpdateGate reads host.conf as tower-update does (sed -n 's/^UPDATE_GATE=//p' | tail -n 1 |
+// tr -d "\"'"): the last line that starts UPDATE_GATE=, every quote removed, nothing else trimmed.
+func TestParseUpdateGate(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"", ""},
+		{"HOST_IP4=\"192.0.2.2/24\"\n", ""},
+		{"UPDATE_GATE=none\n", "none"},
+		{"UPDATE_GATE=\"none\"\n", "none"},
+		{"UPDATE_GATE='none'\n", "none"},
+		{"UPDATE_GATE=smoke\n", "smoke"},
+		{"UPDATE_GATE=none\nUPDATE_GATE=smoke\n", "smoke"},
+		{"UPDATE_GATE=smoke\nUPDATE_GATE=\"none\"", "none"},
+		{"# UPDATE_GATE=none\n", ""},
+		{" UPDATE_GATE=none\n", ""},
+		{"UPDATE_GATE=none \n", "none "},
+		{"UPDATE_GATE=no\"n\"e\n", "none"},
+	} {
+		if got := ParseUpdateGate([]byte(c.in)); got != c.want {
+			t.Errorf("ParseUpdateGate(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
 func TestArgvLog(t *testing.T) {
 	a, err := ArgvLog(LogQemu, "Desktop 11", 5000)
 	if err != nil || !slices.Equal(a, []string{"tail", "-n", "1000", "/var/log/libvirt/qemu/Desktop 11.log"}) {
