@@ -1,0 +1,145 @@
+#!/bin/sh
+# deploy/toweros/module.test.sh: towerui's towerOS module under towerOS's own module engine. Run by
+# scripts/test-toweros-module.sh in Tower's userland as root (the engine chowns and chroots), with a towerOS tree at
+# /t and, at /m, the module packaged as a release packages it (module.tar.gz) and the binary its [fetch] pins.
+# shellcheck shell=sh disable=SC1091,SC2016,SC2034,SC2317 # sourced engine; literal $2; the init script's variables and OpenRC stubs
+fails=0
+check() { _d=$1; shift; if "$@"; then echo "ok   $_d"; else echo "FAIL $_d"; fails=$((fails + 1)); fi; }
+eq() { [ "$1" = "$2" ] || { printf '     got  %s\n     want %s\n' "$1" "$2"; return 1; }; }
+W=$(mktemp -d)
+TW_SYSCONF_AWK=/t/rootfs/usr/lib/toweros/sysconf.awk
+export TW_SYSCONF_AWK
+. /t/rootfs/usr/lib/toweros/site.sh
+. /t/rootfs/usr/lib/toweros/sections.sh
+. /t/rootfs/usr/lib/toweros/modules.sh
+mkdir -p "$W/site" "$W/cache"
+tar -xzf /m/module.tar.gz -C "$W/site"
+MODS="/t/modules $W/site"
+M=$W/site/towerui
+
+# recs NAME 'MODULE KEYS': a static-address site with [module towerui] and its keys, parsed into $W/NAME
+recs() {
+	printf '[host]\nname = tower\nip4 = 198.51.100.10/24\nupdate-gate = none\n[nic lan0]\nmac = 02:00:00:00:00:01\n[bridge br0]\nports = lan0\n[module towerui]\n%s\n' "$2" > "$W/$1.conf"
+	sc_parse "$W/$1.conf" > "$W/$1"
+}
+valid() { # NAME: the schema's and the module's declarations accept it
+	mod_resolve "$W/$1" "$MODS" > "$W/$1.mods" &&
+		mod_decls /t/rootfs/usr/share/toweros/system.schema "$W/$1.mods" > "$W/$1.decls" &&
+		sc_validate "$W/$1" "$W/$1.decls" system.conf > "$W/$1.val" 2>&1
+}
+invalid() { ! valid "$1"; }
+mkroot() { # DIR: a BusyBox root to chroot into, with the base's crontab
+	mkdir -p "$1/bin" "$1/sbin" "$1/usr/bin" "$1/usr/sbin" "$1/lib" "$1/etc/crontabs" "$1/tmp" "$1/dev" "$1/proc"
+	cp "$(readlink -f "$(command -v busybox)")" "$1/bin/busybox"
+	for _ld in /lib/ld-musl-*.so.1; do [ -e "$_ld" ] && cp "$_ld" "$1/lib/"; done
+	chmod 1777 "$1/tmp"
+	chroot "$1" /bin/busybox --install -s
+	printf '# the base\n0\t4\t1\t*\t*\t/usr/local/sbin/tower-stick-check\n' > "$1/etc/crontabs/root"
+	chmod 0600 "$1/etc/crontabs/root"
+}
+apply() { # NAME ROOT: the module applied as a build applies it, then the binary where its [fetch] puts it
+	mkroot "$2" && TW_FETCH_SKIP=1 mod_apply "$W/$1" towerui "$M" "$2" "$W/cache" 1700000000 > "$W/$1.apply" 2>&1 &&
+		mkdir -p "$2/usr/local/bin" && cp /m/towerui-linux-amd64 "$2/usr/local/bin/towerui" && chmod 0755 "$2/usr/local/bin/towerui"
+}
+
+# ------------------------------------------------------------------------------------------- declarations
+recs ok 'port = 9443
+protected = gateway
+protected = win "11"'
+check 'a site with [module towerui] validates' valid ok || cat "$W/ok.val"
+recs defaults ''
+check 'every option has a default or is optional' valid defaults || cat "$W/defaults.val"
+recs badport 'port = 94x3'
+check 'a port that is no number is refused' invalid badport
+check 'the manifest records' eq "$(mod_records towerui "$M")" "service default towerui
+restart towerui towerui /etc/towerui/config.toml
+fetch towerui v0.0.0-module /usr/local/bin/towerui $(sha256sum /m/towerui-linux-amd64 | cut -d' ' -f1) -"
+
+# ------------------------------------------------------------------------------------------- apply and checks
+R=$W/root
+check 'mod_apply' apply ok "$R" || cat "$W/ok.apply"
+check 'config: listen on the host address and port' grep -qx 'listen = "198.51.100.10:9443"   # a DHCP host has no address here, so towerui listens on every address' "$R/etc/towerui/config.toml"
+check 'config: [vms] last, isos the default, protected quoted' eq "$(sed -n '/^\[vms\]$/,$p' "$R/etc/towerui/config.toml")" '[vms]
+isos = "/mnt/hdd/isos"
+protected = ["gateway", "win \"11\""]'
+check 'config: 0644 root' eq "$(stat -c '%a %u:%g' "$R/etc/towerui/config.toml")" '644 0:0'
+check 'init script: 0755 root' eq "$(stat -c '%a %u:%g' "$R/etc/init.d/towerui")" '755 0:0'
+check 'init script: in the default runlevel' eq "$(readlink "$R/etc/runlevels/default/towerui")" /etc/init.d/towerui
+check "root's crontab: the base's lines kept, the health lines added, 0600" eq "$(grep -c . "$R/etc/crontabs/root") $(stat -c %a "$R/etc/crontabs/root")" '4 600'
+check "root's crontab: the health line" grep -q '^\*	\*	\*	\*	\*	mkdir -p /run/towerui && flock -n /run/towerui/health.lock sh -c' "$R/etc/crontabs/root"
+mod_checks "$W/ok" towerui "$M" "$R" > "$W/ok.checks"
+check 'mod_checks pass' eq "$?" 0 || cat "$W/ok.checks"
+mkdir -p "$W/state"
+sed "s|/var/lib/towerui|$W/state|g" "$R/etc/towerui/config.toml" > "$W/config.toml"
+printf 'pw\n' | "$R/usr/local/bin/towerui" set-password --config "$W/config.toml" > "$W/setpw" 2>&1
+check 'the rendered config serves: set-password writes the hash' grep -q '^\$2' "$W/state/password.hash" || cat "$W/setpw"
+
+recs bigport 'port = 70000'
+check 'mod_apply with port 70000' apply bigport "$W/root2" || cat "$W/bigport.apply"
+mod_checks "$W/bigport" towerui "$M" "$W/root2" > "$W/bigport.checks"
+check 'mod_checks refuse port 70000' grep -q 'check: FAIL module towerui: port 70000 is not 1-65535' "$W/bigport.checks" || cat "$W/bigport.checks"
+printf '#!/bin/sh\necho v9.9.9\n' > "$W/root2/usr/local/bin/towerui"
+mod_checks "$W/bigport" towerui "$M" "$W/root2" > "$W/bigport.checks"
+check 'mod_checks refuse another version' grep -q 'towerui version is not v0.0.0-module' "$W/bigport.checks" || cat "$W/bigport.checks"
+
+# ------------------------------------------------------------------------------------------- the init script
+# start_pre and stop_post under BusyBox ash, with OpenRC's helpers, lib.sh and zfs/mount/umount/mountpoint stubbed
+S=$W/svc
+mkdir -p "$S/bin"
+for c in zfs mount umount mountpoint; do
+	cat > "$S/bin/$c" <<STUB
+#!/bin/sh
+echo "$c \$*" >> "$S/log"
+case $c in
+zfs) [ -f "$S/dataset" ] ;;
+mount) [ ! -f "$S/mount-fails" ] && touch "$S/mounted" ;;
+umount) rm -f "$S/mounted" ;;
+mountpoint) [ -f "$S/mounted" ] ;;
+esac
+STUB
+	chmod 0755 "$S/bin/$c"
+done
+printf 'tw_log() { echo "tw_log $*" >> "%s/log"; }\n' "$S" > "$S/lib.sh"
+svc() { # FUNCTION: rc, then the calls it made
+	rm -f "$S/log"
+	(
+		PATH=$S/bin:$PATH TW_LIB=$S/lib.sh statedir=$S/state rundir=$S/run
+		eerror() { echo "eerror $*" >> "$S/log"; }
+		ewarn() { echo "ewarn $*" >> "$S/log"; }
+		checkpath() { echo "checkpath $*" >> "$S/log"; }
+		. "$R/etc/init.d/towerui"
+		"$1"
+		echo "rc=$?"
+	)
+	[ ! -f "$S/log" ] || grep -v '^mountpoint ' "$S/log"
+}
+rm -f "$S/dataset" "$S/mounted" "$S/mount-fails"
+out=$(svc start_pre)
+check 'start_pre without the dataset: refused, says how to make it, mounts nothing' eq "$out" "rc=1
+zfs list -H -o name nvme/sys/towerui
+eerror nvme/sys/towerui does not exist or nvme is not imported: with nvme imported, make it once (zfs create -o mountpoint=legacy nvme/sys/towerui); towerui not started on the RAM root
+tw_log towerui nvme/sys/towerui does not exist or nvme is not imported; towerui not started"
+touch "$S/dataset"
+out=$(svc start_pre)
+check 'start_pre with the dataset: mounts it, then the dirs' eq "$out" "rc=0
+zfs list -H -o name nvme/sys/towerui
+mount -t zfs nvme/sys/towerui $S/state
+checkpath -d -m 0700 $S/state
+checkpath -d -m 0755 $S/run"
+out=$(svc start_pre)
+check 'start_pre already mounted: no second mount' eq "$out" "rc=0
+checkpath -d -m 0700 $S/state
+checkpath -d -m 0755 $S/run"
+out=$(svc stop_post)
+check 'stop_post unmounts' eq "$out" "rc=0
+umount $S/state"
+out=$(svc stop_post)
+check 'stop_post with nothing mounted' eq "$out" "rc=0"
+touch "$S/mount-fails"
+out=$(svc start_pre)
+check 'start_pre when the mount fails: refused' eq "$(printf '%s\n' "$out" | head -n 1)" "rc=1"
+decl=$(TW_LIB=$S/lib.sh sh -c '. "$1"; printf "%s|%s|%s" "$supervisor" "$command" "$command_args"' - "$R/etc/init.d/towerui")
+check 'the init script: supervise-daemon, the fetched binary, the config' eq "$decl" 'supervise-daemon|/usr/local/bin/towerui|serve --config /etc/towerui/config.toml'
+
+rm -rf "$W"
+if [ "$fails" -eq 0 ]; then echo "module.test: all passed"; else echo "module.test: $fails FAILED"; exit 1; fi

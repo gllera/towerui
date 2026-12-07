@@ -29,6 +29,9 @@ jobs:
               -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" -o dist/towerui-linux-$arch ./cmd/towerui
           done
           cp deploy/towerui-update deploy/towerui.service deploy/config.example.toml dist/
+          # the towerOS module, its [fetch] pinned to this release's amd64 binary
+          scripts/toweros-module.sh "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" dist/towerui-linux-amd64 \
+            dist/toweros-module-towerui.tar.gz
           (cd dist && sha256sum * > SHA256SUMS)
       - name: publish
         env:

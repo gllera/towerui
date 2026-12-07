@@ -1,0 +1,58 @@
+#!/sbin/openrc-run
+# /etc/init.d/towerui, from towerui's towerOS module: towerui, the web UI for this host, in local mode, under
+# supervise-daemon (respawned when it dies; its log lines to syslog, tagged towerui).
+# Its state (the certificate and its key, the cookie secret, the password's hash, deleted VMs' definitions) is the
+# legacy dataset nvme/sys/towerui at /var/lib/towerui. start_pre mounts it itself, as towerOS's nfs does (a [dataset]
+# would make tower-state roll back every state mount on a pool without it), and refuses to start towerui on the RAM
+# root without it: the operator makes it once, zfs create -o mountpoint=legacy nvme/sys/towerui. stop_post unmounts
+# it. /run/towerui holds the health report root's crontab writes.
+# shellcheck shell=ash disable=SC2034,SC1090
+. "${TW_LIB:-/usr/lib/toweros/lib.sh}"
+TW_TAG=towerui
+
+: "${statedir:=/var/lib/towerui}"
+: "${statefs:=nvme/sys/towerui}"
+: "${config:=/etc/towerui/config.toml}"
+: "${rundir:=/run/towerui}"
+
+name="towerui"
+description="towerui, the web UI for this host"
+supervisor=supervise-daemon
+command=/usr/local/bin/towerui
+command_args="serve --config $config"
+output_logger="logger -t towerui -p daemon.info"
+error_logger="logger -t towerui -p daemon.info"
+respawn_delay=5
+respawn_period=60
+respawn_max=5
+# towerui drains an action in flight for up to 185 s (a VM delete's 180 s) after SIGTERM
+retry="TERM/200/KILL/5"
+
+depend() {
+	need net
+	use dns logger
+	after tower-state zfs-import-hdd libvirtd
+}
+
+start_pre() {
+	if ! mountpoint -q "$statedir"; then
+		if ! zfs list -H -o name "$statefs" > /dev/null 2>&1; then
+			eerror "$statefs does not exist or ${statefs%%/*} is not imported: with ${statefs%%/*} imported, make it once (zfs create -o mountpoint=legacy $statefs); towerui not started on the RAM root"
+			tw_log "$TW_TAG" "$statefs does not exist or ${statefs%%/*} is not imported; towerui not started"
+			return 1
+		fi
+		if ! { mkdir -p "$statedir" && mount -t zfs "$statefs" "$statedir"; }; then
+			eerror "towerui: cannot mount $statefs on $statedir (is its mountpoint legacy?); towerui not started"
+			tw_log "$TW_TAG" "cannot mount $statefs on $statedir; towerui not started"
+			return 1
+		fi
+	fi
+	checkpath -d -m 0700 "$statedir" && checkpath -d -m 0755 "$rundir"
+}
+
+stop_post() {
+	if mountpoint -q "$statedir"; then
+		umount "$statedir" || ewarn "towerui: cannot unmount $statedir ($statefs); it stays mounted"
+	fi
+	return 0
+}
