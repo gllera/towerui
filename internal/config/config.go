@@ -1,12 +1,16 @@
-// Package config reads towerui's TOML config and the cookie secret from the environment.
+// Package config reads towerui's TOML config, and the cookie secret from the environment or the
+// state directory.
 package config
 
 import (
+	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -27,9 +31,27 @@ type Access struct {
 }
 
 type Password struct {
-	Enabled bool   `toml:"enabled"`
-	Hash    string `toml:"hash"`
+	Enabled  bool   `toml:"enabled"`
+	Hash     string `toml:"hash"`
+	HashFile string `toml:"hash_file"` // the other way to give the hash: a file towerui set-password writes, read at each login
 }
+
+// State is where towerui keeps what outlives it: deleted VMs' definitions, the cookie secret when
+// the environment gives none, and a self-signed certificate.
+type State struct {
+	Dir string `toml:"dir"`
+}
+
+// TLS serves HTTPS from a PEM certificate and key. SelfSigned names them in the state directory
+// unless they are named, and has towerui make them when neither exists.
+type TLS struct {
+	Cert       string `toml:"cert"`
+	Key        string `toml:"key"`
+	SelfSigned bool   `toml:"self_signed"`
+}
+
+// Enabled reports whether towerui serves HTTPS.
+func (t TLS) Enabled() bool { return t.Cert != "" }
 
 type Health struct {
 	Report string `toml:"report"`
@@ -62,7 +84,9 @@ type Config struct {
 	Access   Access   `toml:"access"`
 	Password Password `toml:"password"`
 	Health   Health   `toml:"health"`
-	Secret   []byte   `toml:"-"` // TOWERUI_COOKIE_SECRET, hex, ≥ 32 bytes
+	State    State    `toml:"state"`
+	TLS      TLS      `toml:"tls"`
+	Secret   []byte   `toml:"-"` // TOWERUI_COOKIE_SECRET, hex, ≥ 32 bytes; nil without it (ReadOrMakeSecret)
 }
 
 func Load(path string, getenv func(string) string) (*Config, error) {
@@ -79,6 +103,7 @@ func Parse(data []byte, getenv func(string) string) (*Config, error) {
 		Mode:   "ssh",
 		SSH:    SSH{Host: "tower:22", User: "root", Key: "~/.ssh/tower", KnownHosts: "~/.ssh/known_hosts"},
 		ZFS:    ZFS{AutoLock: true},
+		State:  State{Dir: "~/.local/state/towerui"},
 		VMs:    VMs{ISOs: "/mnt/hdd/isos"},
 		Shares: Shares{SMBConf: "/var/lib/samba/towerui-shares.conf", NFSExports: "/var/lib/nfs/towerui.exports", Repair: true},
 	}
@@ -114,6 +139,21 @@ func Parse(data []byte, getenv func(string) string) (*Config, error) {
 		return p
 	}
 	c.SSH.Key, c.SSH.KnownHosts, c.Health.Report = tilde(c.SSH.Key), tilde(c.SSH.KnownHosts), tilde(c.Health.Report)
+	c.State.Dir, c.Password.HashFile, c.TLS.Cert, c.TLS.Key = tilde(c.State.Dir), tilde(c.Password.HashFile), tilde(c.TLS.Cert), tilde(c.TLS.Key)
+	if !strings.HasPrefix(c.State.Dir, "/") {
+		return nil, errors.New("config: [state] dir must be an absolute path")
+	}
+	if c.TLS.SelfSigned {
+		if c.TLS.Cert == "" && c.TLS.Key == "" {
+			c.TLS.Cert, c.TLS.Key = c.State.Dir+"/tls.crt", c.State.Dir+"/tls.key"
+		}
+	}
+	if (c.TLS.Cert == "") != (c.TLS.Key == "") {
+		return nil, errors.New("config: [tls] needs both cert and key")
+	}
+	if c.TLS.Enabled() && (!strings.HasPrefix(c.TLS.Cert, "/") || !strings.HasPrefix(c.TLS.Key, "/")) {
+		return nil, errors.New("config: [tls] cert and key must be absolute paths")
+	}
 
 	if c.Mode != "ssh" && c.Mode != "local" {
 		return nil, fmt.Errorf("config: mode %q (want ssh or local)", c.Mode)
@@ -133,13 +173,70 @@ func Parse(data []byte, getenv func(string) string) (*Config, error) {
 			}
 		}
 	}
-	if c.Password.Enabled && !strings.HasPrefix(c.Password.Hash, "$2") {
-		return nil, errors.New("config: [password] hash must be a bcrypt hash (towerui hash-password)")
+	if c.Password.Enabled {
+		switch {
+		case c.Password.Hash != "" && c.Password.HashFile != "":
+			return nil, errors.New("config: [password] takes hash or hash_file, not both")
+		case c.Password.HashFile != "":
+			if !strings.HasPrefix(c.Password.HashFile, "/") {
+				return nil, errors.New("config: [password] hash_file must be an absolute path")
+			}
+		case !strings.HasPrefix(c.Password.Hash, "$2"):
+			return nil, errors.New("config: [password] hash must be a bcrypt hash (towerui hash-password), or name a hash_file")
+		}
 	}
-	sec, err := hex.DecodeString(getenv("TOWERUI_COOKIE_SECRET"))
-	if err != nil || len(sec) < 32 {
-		return nil, errors.New("config: TOWERUI_COOKIE_SECRET must be ≥ 32 random bytes in hex (openssl rand -hex 32)")
+	if v := getenv("TOWERUI_COOKIE_SECRET"); v != "" {
+		sec, err := decodeSecret(v)
+		if err != nil {
+			return nil, fmt.Errorf("config: TOWERUI_COOKIE_SECRET %w", err)
+		}
+		c.Secret = sec
 	}
-	c.Secret = sec
 	return &c, nil
+}
+
+func decodeSecret(v string) ([]byte, error) {
+	sec, err := hex.DecodeString(v)
+	if err != nil || len(sec) < 32 {
+		return nil, errors.New("must be ≥ 32 random bytes in hex (openssl rand -hex 32)")
+	}
+	return sec, nil
+}
+
+// ReadOrMakeSecret is the cookie secret kept in dir/cookie-secret, made (32 random bytes in hex,
+// mode 0600, dir made 0700 when missing) the first time. A file that is not such a secret is an
+// error rather than replaced: a new secret would sign everyone out without a word.
+func ReadOrMakeSecret(dir string) ([]byte, error) {
+	f := filepath.Join(dir, "cookie-secret")
+	b, err := os.ReadFile(f)
+	if err == nil {
+		sec, err := decodeSecret(strings.TrimSpace(string(b)))
+		if err != nil {
+			return nil, fmt.Errorf("config: %s %w", f, err)
+		}
+		return sec, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	sec := make([]byte, 32)
+	if _, err := rand.Read(sec); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	// O_EXCL: two starts racing keep the first one's secret.
+	w, err := os.OpenFile(f, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	if _, err := fmt.Fprintln(w, hex.EncodeToString(sec)); err != nil {
+		_ = w.Close()
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	if err := w.Close(); err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	return sec, nil
 }
