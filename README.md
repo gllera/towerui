@@ -4,7 +4,8 @@ A small, mobile-friendly web UI for **Tower** (towerOS): VM power, making, copyi
 deleting VMs, ZFS pools and scrubs, snapshots and rollback, making, unlocking and deleting
 datasets, sharing folders over SMB and NFS from the Shares tab, staged towerOS updates, restarting or powering off Tower, and logs. One Go binary; it drives Tower by
 running existing commands (`virsh`, `zfs`, `zpool`, `tower-update`…) over SSH, or locally
-when started on Tower itself. Nothing is installed on Tower.
+when started on Tower itself (towerui's towerOS module, for a site with no other host: see
+[On a towerOS host](#on-a-toweros-host)). Its actions install nothing on Tower.
 
 towerui is written for towerOS, an Alpine-based image that is not published, and its layout:
 the pool `nvme`, with towerOS's state on `nvme/sys` and the VMs under `nvme/vms/<name>`, and the
@@ -162,6 +163,46 @@ read-only file system but for `~/.local/state/towerui`, without which the unit d
 (`towerui-update` makes it), and with a private `/tmp` (`ProtectSystem=strict`,
 `ProtectHome=read-only`, `ReadWritePaths=`, `PrivateTmp=yes`), which a user unit gets only where
 unprivileged user namespaces are allowed.
+
+## On a towerOS host
+
+A site with no other host runs towerui on the towerOS host itself, in local mode, from towerui's
+towerOS module. Each release attaches `toweros-module-towerui.tar.gz`, a towerOS site module whose
+`[fetch]` pins that release's amd64 binary by checksum (`SHA256SUMS` lists the tarball too). It
+needs towerOS's site layer: modules in `sites/<name>/modules/`, options in the site's `system.conf`.
+
+    zfs create -o mountpoint=legacy nvme/sys/towerui                        # on the host, once: towerui's state
+    tar -xzf toweros-module-towerui.tar.gz -C sites/<name>/modules          # in the towerOS tree
+    # then in sites/<name>/system.conf, and build, stage and install the image as towerOS does:
+    [module towerui]
+    port = 8443                      # the default
+    isos = /mnt/hdd/isos             # the default
+    protected = my-router            # a VM never deleted or redefined from the UI; repeat for more
+
+After the reboot, run `towerui set-password` on the host, then sign in at
+`https://<the host's address>:8443/`.
+
+- **HTTPS:** towerui makes a self-signed certificate on its first start, for the host's address
+  and name, and logs its SHA-256 fingerprint to the system log (`grep towerui /var/log/messages`):
+  check the browser's warning against it once. It is made again at a start within 30 days of its
+  end, or when the host's address is no longer in it. A certificate of your own (`[tls] cert` and
+  `key`) is used as it is and never replaced. There is no plain HTTP.
+- **Sign-in:** a password, its bcrypt hash in `/var/lib/towerui/password.hash`, read at each
+  sign-in. Until `towerui set-password` has written it the sign-in page says to run it; run it
+  again to change the password, with no restart. The cookie secret is made on the dataset at the
+  first start.
+- **State:** `nvme/sys/towerui`, which towerui's service mounts at `/var/lib/towerui` itself (as a
+  `[dataset]`, a missing one would make towerOS roll back the host's other state mounts); without
+  it the service refuses to start rather than keep the password and the key on the RAM root.
+- **Health:** root's crontab runs `tower-health once` every minute into
+  `/run/towerui/tower-health.report`, so the overview has its health panel.
+- **Address:** towerui listens on `[host] ip4`; on a DHCP host, on every address, and the
+  certificate names the addresses the host had when it was made.
+- **Updates:** towerui is part of the image, so a new towerui version is a new tarball, an image
+  build and a reboot. A site with `update-gate = none` installs staged versions without a smoke
+  file from the Updates tab (PWR-1).
+- `towerui check` and `towerui set-password` read `/etc/towerui/config.toml` when the user has no
+  `~/.config/towerui/config.toml`.
 
 ## Deploy from a dev box
 

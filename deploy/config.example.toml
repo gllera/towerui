@@ -1,4 +1,5 @@
-# ~/.config/towerui/config.toml — secrets go in ~/.config/towerui/env (TOWERUI_COOKIE_SECRET).
+# ~/.config/towerui/config.toml — secrets go in ~/.config/towerui/env (TOWERUI_COOKIE_SECRET; without
+# it, towerui makes one in [state] dir, cookie-secret).
 listen = "127.0.0.1:8095"
 mode = "ssh"                        # "local" when started on Tower itself
 
@@ -17,6 +18,15 @@ emails = ["you@example.com"]
 [password]
 enabled = true
 hash = "PASTE THE OUTPUT OF: towerui hash-password"
+# hash_file = "/path/to/password.hash"   # instead of hash: towerui set-password writes it, read at each sign-in
+
+# [state]
+# dir = "~/.local/state/towerui"    # deleted VMs' definitions, the cookie secret, the certificate (default)
+
+# [tls]                             # HTTPS, for a towerui with nothing in front of it to serve HTTPS
+# self_signed = true                # make tls.crt and tls.key in [state] dir on the first start
+# cert = "/path/to/cert.pem"        # or a certificate and key of your own, used as they are
+# key = "/path/to/key.pem"
 
 [health]
 # Tower's health report as a watchdog on this host writes it; without the file the overview has no
