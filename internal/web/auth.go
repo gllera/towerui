@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -8,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,7 +41,7 @@ func (s *Server) identify(r *http.Request) (string, bool) {
 			log.Printf("access token rejected: %v", err)
 		}
 	}
-	if s.opt.PasswordHash != nil {
+	if s.passwordOn() {
 		if c, err := r.Cookie(cookieName); err == nil && s.checkSession(c.Value) {
 			return "password", true
 		}
@@ -90,19 +92,48 @@ func (s *Server) checkSession(v string) bool {
 	return ok && kind == "password" && err == nil && s.opt.Now().Unix() < t
 }
 
-type loginData struct{ Password bool }
+// loginData is what the sign-in page shows: the password form, or, with Unset, how to set the
+// password that is not set yet (its file holds no bcrypt hash).
+type loginData struct{ Password, Unset bool }
+
+// passwordOn reports whether password login is configured: a hash, or the file that holds one.
+func (s *Server) passwordOn() bool { return s.opt.PasswordHash != nil || s.opt.PasswordHashFile != "" }
+
+// passwordHash is the hash a sign-in is checked against: the configured one, or the file's
+// contents now; nil while the file is missing or holds no bcrypt hash.
+func (s *Server) passwordHash() []byte {
+	if s.opt.PasswordHashFile == "" {
+		return s.opt.PasswordHash
+	}
+	b, err := os.ReadFile(s.opt.PasswordHashFile)
+	if h := bytes.TrimSpace(b); err == nil && bytes.HasPrefix(h, []byte("$2")) {
+		return h
+	}
+	return nil
+}
+
+func (s *Server) loginState() loginData {
+	on := s.passwordOn()
+	return loginData{Password: on, Unset: on && s.passwordHash() == nil}
+}
 
 func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.identify(r); ok {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	s.render(w, r, "login", http.StatusOK, page{Title: "Sign in", Data: loginData{Password: s.opt.PasswordHash != nil}})
+	s.render(w, r, "login", http.StatusOK, page{Title: "Sign in", Data: s.loginState()})
 }
 
 func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
-	if s.opt.PasswordHash == nil {
+	if !s.passwordOn() {
 		http.NotFound(w, r)
+		return
+	}
+	// No password set yet: nothing to guess, so the limiter does not count it.
+	hash := s.passwordHash()
+	if hash == nil {
+		s.render(w, r, "login", http.StatusServiceUnavailable, page{Title: "Sign in", Data: loginData{Password: true, Unset: true}})
 		return
 	}
 	ip, now := clientIP(r), s.opt.Now()
@@ -111,7 +142,7 @@ func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, "login", http.StatusTooManyRequests, page{Title: "Sign in", Err: "Too many failed attempts; try again later.", Data: data})
 		return
 	}
-	if bcrypt.CompareHashAndPassword(s.opt.PasswordHash, []byte(r.PostFormValue("password"))) != nil {
+	if bcrypt.CompareHashAndPassword(hash, []byte(r.PostFormValue("password"))) != nil {
 		log.Printf("login failed from %s", ip)
 		s.render(w, r, "login", http.StatusUnauthorized, page{Title: "Sign in", Err: "Wrong password.", Data: data})
 		return

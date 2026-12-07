@@ -70,7 +70,7 @@ func serveStatic(w http.ResponseWriter, r *http.Request) {
 type Options struct {
 	Runner       runner.Runner
 	Access       *AccessVerifier  // nil: Access login disabled
-	PasswordHash []byte           // nil: password login disabled
+	PasswordHash []byte           // nil: password login disabled, unless PasswordHashFile is set
 	Secret       []byte           // HMAC key for session cookies, >= 32 bytes
 	HealthReport string           // the host's tower-health.report; "" hides the panel
 	AutoLock     bool             // the relock sweep runs (RunSweeps): the pages say so
@@ -82,6 +82,10 @@ type Options struct {
 	SharePaths   tower.SharePaths // the rendered share files on Tower (zero: the defaults)
 	TowerAddr    string           // Tower's address in the shares' connection strings ("" shows "tower")
 	Now          func() time.Time
+
+	// PasswordHashFile, when set, holds the password's bcrypt hash (towerui set-password writes
+	// it), read at each sign-in so a new password needs no restart; PasswordHash is then unused.
+	PasswordHashFile string
 }
 
 type Server struct {
@@ -106,7 +110,7 @@ func parsePage(name string) (*template.Template, error) {
 }
 
 func New(opt Options) (*Server, error) {
-	if opt.Access == nil && opt.PasswordHash == nil {
+	if opt.Access == nil && opt.PasswordHash == nil && opt.PasswordHashFile == "" {
 		return nil, errors.New("web: no login method enabled")
 	}
 	if len(opt.Secret) < 32 {

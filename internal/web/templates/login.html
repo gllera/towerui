@@ -1,7 +1,9 @@
 {{define "content"}}
 <section class="card narrow">
   <h2>Sign in</h2>
-  {{if .Data.Password}}
+  {{if .Data.Unset}}
+  <p>No password is set yet. On the host, run <code>towerui set-password</code>, then sign in here.</p>
+  {{else if .Data.Password}}
   <form method="post" action="/login">
     <label>Password<input type="password" name="password" autocomplete="current-password" required autofocus></label>
     <button class="primary">Sign in</button>
