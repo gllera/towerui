@@ -166,12 +166,12 @@ func TestWebOptionsCarryTheSafetyDefaults(t *testing.T) {
 	hash := testHash(t)
 	f := towertest.NewFake()
 	for name, c := range map[string]*config.Config{"default": defaultConfig(t, env, hash), "example": exampleConfig(t, env, hash, nil)} {
-		opt := webOptions(c, f, "/home/u", "v1.2.3")
+		opt := webOptions(c, f, "v1.2.3")
 		if !slices.Equal(opt.Protected, []string{"gateway"}) || !opt.AutoLock || !opt.ShareRepair || opt.ISODir != "/mnt/hdd/isos" ||
 			opt.SharePaths != tower.DefaultSharePaths {
 			t.Errorf("%s: protected %q auto-lock %v repair %v isos %q share paths %+v", name, opt.Protected, opt.AutoLock, opt.ShareRepair, opt.ISODir, opt.SharePaths)
 		}
-		if opt.Runner != f || !bytes.Equal(opt.Secret, c.Secret) || len(opt.Secret) != 32 || opt.StateDir != "/home/u/.local/state/towerui" ||
+		if opt.Runner != f || !bytes.Equal(opt.Secret, c.Secret) || len(opt.Secret) != 32 || opt.StateDir != home+"/.local/state/towerui" ||
 			opt.Version != "v1.2.3" || opt.TowerAddr != "tower" {
 			t.Errorf("%s: runner %v secret %d bytes state %q version %q addr %q", name, opt.Runner == f, len(opt.Secret), opt.StateDir, opt.Version, opt.TowerAddr)
 		}
@@ -180,11 +180,11 @@ func TestWebOptionsCarryTheSafetyDefaults(t *testing.T) {
 		}
 	}
 
-	def := webOptions(defaultConfig(t, env, hash), f, "/home/u", "v")
+	def := webOptions(defaultConfig(t, env, hash), f, "v")
 	if def.Access != nil || def.HealthReport != "" {
 		t.Errorf("default: access %+v health %q", def.Access, def.HealthReport)
 	}
-	ex := webOptions(exampleConfig(t, env, hash, nil), f, "/home/u", "v")
+	ex := webOptions(exampleConfig(t, env, hash, nil), f, "v")
 	if ex.Access == nil || ex.Access.Team != "TEAM" || ex.Access.AUD != "AUD_TAG" || len(ex.Access.Emails) != 1 {
 		t.Errorf("example: access %+v", ex.Access)
 	}
@@ -193,11 +193,11 @@ func TestWebOptionsCarryTheSafetyDefaults(t *testing.T) {
 	}
 	local := webOptions(exampleConfig(t, env, hash, func(s string) string {
 		return strings.Replace(s, `mode = "ssh"`, `mode = "local"`, 1)
-	}), f, "/home/u", "v")
-	if local.HealthReport != "" || local.TowerAddr != "tower" {
+	}), f, "v")
+	if name, _ := os.Hostname(); local.HealthReport != home+"/.local/state/srv-watchdog/tower-health.report" || local.TowerAddr != name {
 		t.Errorf("local: health %q addr %q", local.HealthReport, local.TowerAddr)
 	}
-	accessOnly := webOptions(parseConfig(t, "[access]\nenabled = true\nteam = \"t\"\naud = \"a\"\nemails = [\"me@example.com\"]\n", env), f, "/home/u", "v")
+	accessOnly := webOptions(parseConfig(t, "[access]\nenabled = true\nteam = \"t\"\naud = \"a\"\nemails = [\"me@example.com\"]\n", env), f, "v")
 	if accessOnly.PasswordHash != nil || accessOnly.Access == nil {
 		t.Errorf("access only: hash %q access %+v", accessOnly.PasswordHash, accessOnly.Access)
 	}
@@ -235,7 +235,7 @@ func TestExampleConfigRefusesDeletingGateway(t *testing.T) {
 	f := towertest.NewFake()
 	// Shut off, so that only the protected rule stands in the way.
 	f.Set(runner.Result{Stdout: []byte("Name:           gateway\nState:          shut off\nAutostart:      enable\n")}, tower.ArgvDominfo("gateway")...)
-	s, err := web.New(webOptions(c, f, home, "v9.9.9-test"))
+	s, err := web.New(webOptions(c, f, "v9.9.9-test"))
 	if err != nil {
 		t.Fatal(err)
 	}
