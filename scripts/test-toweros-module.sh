@@ -3,9 +3,10 @@
 # towerOS tree (a checkout, or `git archive` of one). The module is packaged as a release packages it
 # (scripts/toweros-module.sh, with a binary built here); then deploy/toweros/module.test.sh runs in Tower's userland
 # (scripts/toweros-test.Dockerfile's image) as root, with no network: a site's [module towerui] validated
-# (mod_decls, sc_validate), applied into a BusyBox root (mod_apply, TW_FETCH_SKIP=1, the binary copied where its
-# [fetch] puts it, render.sh run in the chroot), checked (mod_checks), and the init script's start_pre and stop_post
-# run under BusyBox ash with zfs and mount stubbed. Not part of check.sh: it needs a towerOS tree.
+# (mod_decls, sc_validate), applied into a BusyBox root (mod_apply as layer-build applies a site's own module, plain:
+# its files 0644 but what its perms sets; the binary copied where its [fetch] puts it, render.sh run in the chroot),
+# checked (mod_checks), and the init script's start_pre and stop_post run under BusyBox ash with zfs and mount stubbed.
+# Not part of check.sh: it needs a towerOS tree.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tos=$(cd "${1:?usage: $0 TOWEROS (a towerOS tree)}" && pwd)

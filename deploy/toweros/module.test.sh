@@ -12,7 +12,7 @@ export TW_SYSCONF_AWK
 . /t/rootfs/usr/lib/toweros/site.sh
 . /t/rootfs/usr/lib/toweros/sections.sh
 . /t/rootfs/usr/lib/toweros/modules.sh
-mkdir -p "$W/site" "$W/cache"
+mkdir -p "$W/site"
 tar -xzf /m/module.tar.gz -C "$W/site"
 MODS="/t/modules $W/site"
 M=$W/site/towerui
@@ -37,8 +37,9 @@ mkroot() { # DIR: a BusyBox root to chroot into, with the base's crontab
 	printf '# the base\n0\t4\t1\t*\t*\t/usr/local/sbin/tower-stick-check\n' > "$1/etc/crontabs/root"
 	chmod 0600 "$1/etc/crontabs/root"
 }
-apply() { # NAME ROOT: the module applied as a build applies it, then the binary where its [fetch] puts it
-	mkroot "$2" && TW_FETCH_SKIP=1 mod_apply "$W/$1" towerui "$M" "$2" "$W/cache" 1700000000 > "$W/$1.apply" 2>&1 &&
+apply() { # NAME ROOT: the module applied as layer-build applies a site's own module (plain: every file 0644 but
+	# what its perms sets, as from a stick's FAT), then the binary where its [fetch] puts it
+	mkroot "$2" && mod_apply "$W/$1" towerui "$M" "$2" 1700000000 plain > "$W/$1.apply" 2>&1 &&
 		mkdir -p "$2/usr/local/bin" && cp /m/towerui-linux-amd64 "$2/usr/local/bin/towerui" && chmod 0755 "$2/usr/local/bin/towerui"
 }
 
@@ -107,6 +108,14 @@ check 'mod_checks refuse password off without access' refused nologin 'password 
 check 'mod_checks refuse tls off on a LAN listen' refused plainlan 'tls = off
 listen = 198.51.100.10:8095' 'tls off needs a loopback listen'
 check 'mod_checks refuse tls off with no listen' refused plaindefault 'tls = off' 'tls off needs a loopback listen'
+tampered() { # LABEL NAME ROOT MESSAGE SCRIPT: a copy of ROOT (site NAME's), changed by sh -c SCRIPT run in it, fails
+	# mod_checks with MESSAGE
+	cp -a "$3" "$W/t-$1" && (cd "$W/t-$1" && sh -c "$5") || return 1
+	mod_checks "$W/$2" towerui "$M" "$W/t-$1" > "$W/t-$1.checks"
+	grep -qF "check: FAIL module towerui: $4" "$W/t-$1.checks" || { cat "$W/t-$1.checks"; return 1; }
+}
+check 'mod_checks refuse an init script that is not executable' tampered noexec ok "$R" \
+	'etc/init.d/towerui is not an executable file (its perms line: 0755 /etc/init.d/towerui)' 'chmod 0644 etc/init.d/towerui'
 
 recs bigport 'port = 70000'
 check 'mod_apply with port 70000' apply bigport "$W/root2" || cat "$W/bigport.apply"

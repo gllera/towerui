@@ -1,6 +1,7 @@
 # checks.sh, towerui's towerOS module: the port is a TCP port; the access options come all or none, the audience tag
 # is 64 lowercase hex, some login is left, and plain HTTP is only on a loopback listen; the binary runs and is the pinned version (that it is
-# the pinned binary, its sha256, is the generic fetch check); the config has its local mode and the [vms] render.sh
+# the pinned binary, its sha256, is the generic fetch check); the init script is executable (a site's own module's
+# files are laid 0644, and perms keeps its exec bit); the config has its local mode and the [vms] render.sh
 # appends; root's crontab has the health line.
 # shellcheck shell=sh disable=SC2154 # OPT_*, R and M come from the engine (mod_checks)
 checks() {
@@ -28,6 +29,8 @@ checks() {
 	[ -n "$_v" ] || fail "no version in the module.conf"
 	[ ! -x "$R/usr/local/bin/towerui" ] || [ "$("$R/usr/local/bin/towerui" version 2>&1)" = "$_v" ] ||
 		fail "towerui version is not $_v"
+	{ [ -f "$R/etc/init.d/towerui" ] && [ -x "$R/etc/init.d/towerui" ]; } ||
+		fail "etc/init.d/towerui is not an executable file (its perms line: 0755 /etc/init.d/towerui)"
 	_m=$(has "$R/etc/towerui/config.toml" '^mode = "local"' '^\[vms\]$' '^isos = "/') ||
 		fail "etc/towerui/config.toml lacks: $_m"
 	grep -q 'tower-health once' "$R/etc/crontabs/root" 2> /dev/null || fail "root's crontab has no health line"
