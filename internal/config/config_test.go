@@ -215,3 +215,16 @@ func TestVMsExplicit(t *testing.T) {
 		t.Fatalf("relative isos: %v", err)
 	}
 }
+
+func TestTowerOSTunnelConfigLoads(t *testing.T) {
+	c, err := Load("../../deploy/toweros/testdata/tunnel.config.toml", env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Mode != "local" || c.Listen != "127.0.0.1:8095" || !c.Access.Enabled || c.Password.Enabled || c.TLS.Enabled() {
+		t.Fatalf("tunnel config: %+v", c)
+	}
+	if c.Access.Team != "example" || len(c.Access.Emails) != 2 {
+		t.Fatalf("access: %+v", c.Access)
+	}
+}

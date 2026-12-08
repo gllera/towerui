@@ -203,6 +203,26 @@ After the reboot, run `towerui set-password` on the host, then sign in at
 - `towerui check` and `towerui set-password` read `/etc/towerui/config.toml` when the user has no
   `~/.config/towerui/config.toml`.
 
+### Behind a tunnel the host runs
+
+A host that runs its own tunnel (cloudflared, say) can serve towerui on loopback and leave the
+login to Cloudflare Access: no certificate, no password. The tunnel's ingress points at
+`http://127.0.0.1:8095`; the Access application's team, audience tag and allowed emails go in the
+module's options:
+
+    [module towerui]
+    listen = 127.0.0.1:8095
+    tls = off                        # plain HTTP, only on a loopback listen
+    password = off
+    access-team = my-team
+    access-aud = <the application's 64 hex digit audience tag>
+    access-emails = me@example.com   # repeat for more
+
+The build refuses `tls = off` with a `listen` outside `127.0.0.0/8` (or with none), `password = off`
+without the access options, access options given only in part, and an `access-aud` that is not 64
+lowercase hex digits. A site that gives none of these options renders the same config as before.
+`password` and `tls` stay on by default.
+
 ## Deploy from a dev box
 
 A GitHub release can take minutes to build and come back down, so the usual path is to ship

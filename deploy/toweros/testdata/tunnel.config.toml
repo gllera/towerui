@@ -1,0 +1,28 @@
+# /etc/towerui/config.toml, from towerui's towerOS module: towerui on this host, in local mode. Its state (the
+# certificate, the cookie secret, the password's hash, deleted VMs' definitions) is on nvme/sys/towerui, mounted at
+# /var/lib/towerui. Set or change the password on the host: towerui set-password.
+mode = "local"
+listen = "127.0.0.1:8095"
+
+[state]
+dir = "/var/lib/towerui"
+
+[password]
+enabled = false
+
+[health]
+report = "/run/towerui/tower-health.report"   # tower-health once, every minute, from root's crontab
+
+[shares]
+smb_conf = "/var/lib/samba/shares.conf"
+nfs_exports = "/var/lib/nfs/shares.exports"
+
+# [vms] follows, from the module's isos and protected (render.sh): keep it the last table.
+[access]
+enabled = true
+team = "example"
+aud = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+emails = ["a@example.com", "b@example.com"]
+
+[vms]
+isos = "/mnt/hdd/isos"

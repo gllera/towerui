@@ -1,5 +1,8 @@
-# render.sh, towerui's towerOS module: runs in the chroot (LAYER=/) with OPT_isos and OPT_protected (a list, one VM
-# per line). Appends [vms] to etc/towerui/config.toml, each value a TOML basic string (\ and " escaped), protected
+# render.sh, towerui's towerOS module: runs in the chroot (LAYER=/) with OPT_* (a list, one value per line). Edits the
+# template's own tables in place, so a site that gives none of listen, tls, password and access-* gets the template as
+# it is: listen replaces the listen line; tls off drops [tls]; password off makes [password] enabled = false with no
+# hash_file. Appends [access] (when access-team is given: enabled, team, aud, emails, each a TOML basic string) and
+# [vms] to etc/towerui/config.toml, each value a TOML basic string (\ and " escaped), protected
 # only when the site gives one (else towerui's default); and to etc/crontabs/root the health report's line: every
 # minute, under flock -n (a slow run is skipped, never stacked), tower-health once into /run/towerui by a rename, so
 # towerui never reads half a report. The crontab is made 0600 when missing. Exit 0 done, 1 failed.
@@ -7,6 +10,18 @@
 f=$LAYER/etc/towerui/config.toml
 c=$LAYER/etc/crontabs/root
 q() { printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')"; }
+# edit SED-ARGS: sed over the config, in place by a temporary file
+edit() { sed "$@" "$f" > "$f.new" && mv "$f.new" "$f"; }
+[ -z "$OPT_listen" ] || edit "s|^listen = .*|listen = $(q "$OPT_listen")|" || exit 1
+[ "$OPT_tls" != off ] || edit '/^\[tls\]$/,/^$/d' || exit 1
+[ "$OPT_password" != off ] || edit '/^\[password\]$/,/^$/{/^hash_file = /d;s/^enabled = true/enabled = false/;}' || exit 1
+e=
+while IFS= read -r v; do
+	[ -n "$v" ] || continue
+	e="${e:+$e, }$(q "$v")"
+done <<EOV
+$OPT_access_emails
+EOV
 l=
 while IFS= read -r v; do
 	[ -n "$v" ] || continue
@@ -15,6 +30,8 @@ done <<EOV
 $OPT_protected
 EOV
 {
+	[ -z "$OPT_access_team" ] || printf '[access]\nenabled = true\nteam = %s\naud = %s\nemails = [%s]\n\n' \
+		"$(q "$OPT_access_team")" "$(q "$OPT_access_aud")" "$e"
 	printf '[vms]\nisos = %s\n' "$(q "$OPT_isos")"
 	[ -z "$l" ] || printf 'protected = [%s]\n' "$l"
 } >> "$f" || exit 1

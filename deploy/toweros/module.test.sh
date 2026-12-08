@@ -19,7 +19,7 @@ M=$W/site/towerui
 
 # recs NAME 'MODULE KEYS': a static-address site with [module towerui] and its keys, parsed into $W/NAME
 recs() {
-	printf '[host]\nname = tower\nip4 = 198.51.100.10/24\nupdate-gate = none\n[nic lan0]\nmac = 02:00:00:00:00:01\n[bridge br0]\nports = lan0\n[module towerui]\n%s\n' "$2" > "$W/$1.conf"
+	printf '[host]\nname = tower\nip4 = 198.51.100.10/24\n[nic lan0]\nmac = 02:00:00:00:00:01\n[bridge br0]\nports = lan0\n[module towerui]\n%s\n' "$2" > "$W/$1.conf"
 	sc_parse "$W/$1.conf" > "$W/$1"
 }
 valid() { # NAME: the schema's and the module's declarations accept it
@@ -73,6 +73,40 @@ mkdir -p "$W/state"
 sed "s|/var/lib/towerui|$W/state|g" "$R/etc/towerui/config.toml" > "$W/config.toml"
 printf 'pw\n' | "$R/usr/local/bin/towerui" set-password --config "$W/config.toml" > "$W/setpw" 2>&1
 check 'the rendered config serves: set-password writes the hash' grep -q '^\$2' "$W/state/password.hash" || cat "$W/setpw"
+
+check 'config: a site giving no new option renders the on-box config.toml byte for byte' eq "$(cat "$R/etc/towerui/config.toml")" "$(cat /d/default.config.toml)"
+
+# the tunnel shape: loopback, no TLS, no password, Access as the login
+AUD=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+recs tunnel "port = 9443
+listen = 127.0.0.1:8095
+tls = off
+password = off
+access-team = example
+access-aud = $AUD
+access-emails = a@example.com
+access-emails = b@example.com"
+check 'the tunnel site validates' valid tunnel || cat "$W/tunnel.val"
+check 'mod_apply of the tunnel site' apply tunnel "$W/rootT" || cat "$W/tunnel.apply"
+check 'config: the tunnel site renders testdata/tunnel.config.toml' eq "$(cat "$W/rootT/etc/towerui/config.toml")" "$(cat /d/tunnel.config.toml)"
+mod_checks "$W/tunnel" towerui "$M" "$W/rootT" > "$W/tunnel.checks"
+check 'mod_checks pass for the tunnel site' eq "$?" 0 || cat "$W/tunnel.checks"
+refused() { # NAME 'KEYS' MESSAGE: the site validates, applies, and mod_checks fail with MESSAGE
+	recs "$1" "$2"
+	valid "$1" || { cat "$W/$1.val"; return 1; }
+	apply "$1" "$W/root-$1" || { cat "$W/$1.apply"; return 1; }
+	mod_checks "$W/$1" towerui "$M" "$W/root-$1" > "$W/$1.checks"
+	grep -q "check: FAIL module towerui: $3" "$W/$1.checks" || { cat "$W/$1.checks"; return 1; }
+}
+check 'mod_checks refuse access-team alone' refused partial1 'access-team = example' 'the access options go together: access-team, access-aud and access-emails'
+check 'mod_checks refuse access-emails alone' refused partial2 'access-emails = a@example.com' 'the access options go together: access-team, access-aud and access-emails'
+check 'mod_checks refuse an access-aud that is not 64 lowercase hex' refused badaud "access-team = example
+access-aud = ${AUD}A
+access-emails = a@example.com" 'access-aud is not 64 lowercase hex digits'
+check 'mod_checks refuse password off without access' refused nologin 'password = off' 'no login: turn password on or give the access options'
+check 'mod_checks refuse tls off on a LAN listen' refused plainlan 'tls = off
+listen = 198.51.100.10:8095' 'tls off needs a loopback listen'
+check 'mod_checks refuse tls off with no listen' refused plaindefault 'tls = off' 'tls off needs a loopback listen'
 
 recs bigport 'port = 70000'
 check 'mod_apply with port 70000' apply bigport "$W/root2" || cat "$W/bigport.apply"

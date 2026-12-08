@@ -22,4 +22,4 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main
   -o "$work/towerui-linux-amd64" ./cmd/towerui
 scripts/toweros-module.sh example/towerui v0.0.0-module "$work/towerui-linux-amd64" "$work/module.tar.gz" >/dev/null
 docker run --rm --network none --user 0:0 -v "$tos:/t:ro" -v "$work:/m:ro" \
-  -v "$PWD/deploy/toweros/module.test.sh:/module.test.sh:ro" "$image" sh /module.test.sh
+  -v "$PWD/deploy/toweros/testdata:/d:ro" -v "$PWD/deploy/toweros/module.test.sh:/module.test.sh:ro" "$image" sh /module.test.sh
