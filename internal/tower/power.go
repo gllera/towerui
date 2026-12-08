@@ -18,7 +18,7 @@ const (
 	StickBusyExit = 76
 )
 
-var ErrStickBusy = errors.New("towerOS is writing its boot stick (tower-update or bless); try again when it finishes")
+var ErrStickBusy = errors.New("towerOS is writing its boot stick (tower-update, tower-config or bless); try again when it finishes")
 
 // powerTmpl takes the stick lock shared, so a reader does not stop it and a writer does, then
 // runs busybox's reboot or poweroff, which signals init and returns: init runs the ::shutdown:

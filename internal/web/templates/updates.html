@@ -2,10 +2,10 @@
 <h2>Staged towerOS versions</h2>
 {{range .Data}}
 <section class="card dense update">
-  <h3>{{if .Smoke}}<span class="tick" role="img" aria-label="smoke test passed"></span>{{else}}<span class="tick none"></span>{{end}}{{.ID}}</h3>
+  <h3>{{.ID}}</h3>
   <div class="dshead">
-  {{if or .Booted (not .Smoke)}}<p class="readout">{{if .Booted}}<span>booted</span>{{end}}{{if not .Smoke}}<span>{{if .Ungated}}no smoke file: this host installs without one{{else}}no smoke file: cannot be installed{{end}}</span>{{end}}</p>{{end}}
-  {{if and (or .Smoke .Ungated) (not .Booted)}}
+  {{if .Booted}}<p class="readout"><span>booted</span></p>{{end}}
+  {{if not .Booted}}
   <div class="actions small"><details class="danger"><summary>Install</summary>
     <form method="post" action="/updates/install">
       <input type="hidden" name="id" value="{{.ID}}">

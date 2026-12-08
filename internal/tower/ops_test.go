@@ -114,34 +114,15 @@ func TestParseUpdates(t *testing.T) {
 	got := ParseUpdates([]byte(out), "toweros-20261007.2")
 	want := []UpdateEntry{
 		{ID: "toweros-20261015.1"},
-		{ID: "toweros-20261012.1", Smoke: true},
-		{ID: "toweros-20261007.2", Smoke: true, Booted: true},
+		{ID: "toweros-20261012.1"},
+		{ID: "toweros-20261007.2", Booted: true},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %+v", got)
 	}
-}
-
-// ParseUpdateGate reads host.conf as tower-update does (sed -n 's/^UPDATE_GATE=//p' | tail -n 1 |
-// tr -d "\"'"): the last line that starts UPDATE_GATE=, every quote removed, nothing else trimmed.
-func TestParseUpdateGate(t *testing.T) {
-	for _, c := range []struct{ in, want string }{
-		{"", ""},
-		{"HOST_IP4=\"192.0.2.2/24\"\n", ""},
-		{"UPDATE_GATE=none\n", "none"},
-		{"UPDATE_GATE=\"none\"\n", "none"},
-		{"UPDATE_GATE='none'\n", "none"},
-		{"UPDATE_GATE=smoke\n", "smoke"},
-		{"UPDATE_GATE=none\nUPDATE_GATE=smoke\n", "smoke"},
-		{"UPDATE_GATE=smoke\nUPDATE_GATE=\"none\"", "none"},
-		{"# UPDATE_GATE=none\n", ""},
-		{" UPDATE_GATE=none\n", ""},
-		{"UPDATE_GATE=none \n", "none "},
-		{"UPDATE_GATE=no\"n\"e\n", "none"},
-	} {
-		if got := ParseUpdateGate([]byte(c.in)); got != c.want {
-			t.Errorf("ParseUpdateGate(%q) = %q, want %q", c.in, got, c.want)
-		}
+	// a stamp without its directory is no staged version
+	if got := ParseUpdates([]byte("toweros-20261012.1.smoke\n"), ""); len(got) != 0 {
+		t.Fatalf("a lone stamp: %+v", got)
 	}
 }
 

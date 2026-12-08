@@ -34,15 +34,23 @@
 <h2>Staged towerOS versions</h2>
 
 <section class="card dense update">
-  <h3><span class="tick none"></span>toweros-20261015.1</h3>
+  <h3>toweros-20261015.1</h3>
   <div class="dshead">
-  <p class="readout"><span>no smoke file: cannot be installed</span></p>
+  
+  
+  <div class="actions small"><details class="danger"><summary>Install</summary>
+    <form method="post" action="/updates/install">
+      <input type="hidden" name="id" value="toweros-20261015.1">
+      <p>Writes the boot stick. Nothing reboots: once it is done, restart Tower from the power button on the Overview.</p>
+      <label><span>Type <b>toweros-20261015.1</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required></label>
+      <button class="red">Install</button></form>
+  </details></div>
   
   </div>
 </section>
 
 <section class="card dense update">
-  <h3><span class="tick" role="img" aria-label="smoke test passed"></span>toweros-20261012.1</h3>
+  <h3>toweros-20261012.1</h3>
   <div class="dshead">
   
   
@@ -58,7 +66,7 @@
 </section>
 
 <section class="card dense update">
-  <h3><span class="tick" role="img" aria-label="smoke test passed"></span>toweros-20261007.2</h3>
+  <h3>toweros-20261007.2</h3>
   <div class="dshead">
   <p class="readout"><span>booted</span></p>
   

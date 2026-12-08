@@ -205,13 +205,5 @@
     ],
     "exit": 0,
     "stdout": "  pool: hdd\n state: ONLINE\n  scan: scrub canceled on Wed Oct 21 03:24:35 2026\nconfig:\n\n\tNAME                              STATE     READ WRITE CKSUM\n\thdd                               ONLINE       0     0     0\n\t  mirror-0                        ONLINE       0     0     0\n\t    wwn-0x5000c50000000001-part1  ONLINE       0     0     0\n\t    wwn-0x5000c50000000002-part1  ONLINE       0     0     0\n\nerrors: No known data errors\n\n  pool: nvme\n state: ONLINE\n  scan: scrub repaired 0B in 00:14:05 with 0 errors on Tue Oct 20 17:50:36 2026\nconfig:\n\n\tNAME                                 STATE     READ WRITE CKSUM\n\tnvme                                 ONLINE       0     0     0\n\t  raidz1-0                           ONLINE       0     0     0\n\t    nvme-eui.6479a70000000001-part1  ONLINE       0     0     0\n\t    nvme-eui.6479a70000000003-part1  ONLINE       0     0     0\n\t    nvme-eui.6479a70000000002-part1  ONLINE       0     0     0\n\nerrors: No known data errors\n"
-  },
-  {
-    "argv": [
-      "cat",
-      "/etc/toweros/host.conf"
-    ],
-    "exit": 0,
-    "stdout": "# /etc/toweros/host.conf: the site facts bless judges a trial boot by (design \u00a73.6; R130), rendered at build\n# from config/site.conf (R135). Sourced by ash: NAME=value lines only.\nHOST_IP4=\"192.0.2.2/24\"\nHOST_GW4=\"192.0.2.1\"\nVFIO_BDFS=\"0000:02:00.0 0000:02:00.1\"\nHOST_USB_BDF=\"0000:05:00.0\"\n"
   }
 ]

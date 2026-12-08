@@ -84,10 +84,10 @@ How the files are written, checked and repaired is under [How shares are rendere
 
 ### Tower power & updates
 
-- **PWR-1** `tower-update` only for a staged version with a smoke file, or on a host whose `/etc/toweros/host.conf` says `UPDATE_GATE=none` (read as `tower-update` reads it; towerOS then installs a version unstamped, and the Updates tab says so); any other gate, or a `host.conf` that could not be read, keeps the smoke file required. Never `--untested`; it never reboots.
+- **PWR-1** `tower-update` only for a staged version that is not the booted one: the version is staged, not booted, and Tower's own `tower-update` checks it (towerOS has no update gate). Never `--untested`; it never reboots.
 - **PWR-2** Restart and Power off (the power button on the Overview's host line) need `tower` typed back and run towerOS's own `reboot` or `poweroff`, whose shutdown gives each running VM an ACPI shutdown and up to 180 s before forcing it off.
 - **PWR-3** Both are refused while a VM that does not autostart is in any state but shut off — running, paused, pmsuspended, crashed or shutting down (it may be in use, and a paused or suspended guest keeps its work in memory: shut it down, or force it off from its panel; gateway autostarts and comes back after a restart) — and while any VM could not be read.
-- **PWR-4** Both are refused while towerui's lock is held (another action or the job, a `tower-update` included), and while a stick writer (`tower-update` or bless) holds towerOS's `/run/toweros/stick.lock`.
+- **PWR-4** Both are refused while towerui's lock is held (another action or the job, a `tower-update` included), and while a stick writer (`tower-update`, `tower-config` or bless) holds towerOS's `/run/toweros/stick.lock`.
 - **PWR-5** Once `reboot` or `poweroff` has returned, towerui's lock stays held until Tower is down (a detached holder, 15 minutes at most, and the marker `/run/towerui/going-down`), so every later action, a job included, is refused as "Tower is restarting" or "Tower is powering off".
 - **PWR-6** Encrypted disks come back locked; a powered-off Tower stays off until its power button is pressed.
 
@@ -199,8 +199,7 @@ After the reboot, run `towerui set-password` on the host, then sign in at
 - **Address:** towerui listens on `[host] ip4`; on a DHCP host, on every address, and the
   certificate names the addresses the host had when it was made.
 - **Updates:** towerui is part of the image, so a new towerui version is a new tarball, an image
-  build and a reboot. A site with `update-gate = none` installs staged versions without a smoke
-  file from the Updates tab (PWR-1).
+  build and a reboot. The Updates tab installs any staged version but the booted one (PWR-1).
 - `towerui check` and `towerui set-password` read `/etc/towerui/config.toml` when the user has no
   `~/.config/towerui/config.toml`.
 

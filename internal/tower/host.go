@@ -1,6 +1,7 @@
 package tower
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"regexp"
@@ -55,6 +56,7 @@ func cpuCount(list string) int {
 func ParseHost(b []byte) (Host, error) {
 	var h Host
 	var total, avail, size, cmin bool
+	var base, id string // TowerOSID is the booted base build: the manifest's TOWEROS_BASE, else its TOWEROS_ID (a host from before R174)
 	for _, l := range lines(b) {
 		f := strings.Fields(l)
 		var err error
@@ -79,8 +81,10 @@ func ParseHost(b []byte) (Host, error) {
 				return Host{}, fmt.Errorf("host ARC c_min: %w", err)
 			}
 			cmin = true
+		case strings.HasPrefix(l, "TOWEROS_BASE="):
+			base = strings.Trim(strings.TrimPrefix(l, "TOWEROS_BASE="), `"'`)
 		case strings.HasPrefix(l, "TOWEROS_ID="):
-			h.TowerOSID = strings.Trim(strings.TrimPrefix(l, "TOWEROS_ID="), `"'`)
+			id = strings.Trim(strings.TrimPrefix(l, "TOWEROS_ID="), `"'`)
 		default:
 			if m := uptimeRe.FindStringSubmatch(l); m != nil {
 				s, _ := strconv.ParseInt(m[1], 10, 64)
@@ -100,5 +104,6 @@ func ParseHost(b []byte) (Host, error) {
 	case !cmin:
 		return Host{}, errors.New("host: no ARC c_min in arcstats")
 	}
+	h.TowerOSID = cmp.Or(base, id)
 	return h, nil
 }

@@ -36,7 +36,7 @@ func TestReadsPerPageAndSweep(t *testing.T) {
 		{"overview", false, get("/"), 13},
 		{"shares", false, get("/shares"), 5},
 		{"storage", false, get("/storage"), len(all.Calls())},
-		{"updates", false, get("/updates"), 3},
+		{"updates", false, get("/updates"), 2},
 		{"new VM", false, get("/vm/new"), 1},
 	} {
 		ts := newTestServer(t)

@@ -158,15 +158,12 @@ func TestCanRollback(t *testing.T) {
 
 func TestCanInstall(t *testing.T) {
 	st := scene()
-	ups := []tower.UpdateEntry{{ID: "toweros-20261015.1"}, {ID: "toweros-20261012.1", Smoke: true}, {ID: "toweros-20261007.2", Smoke: true, Booted: true}}
-	if err := CanInstall(st, ups, "toweros-20261012.1"); err != nil {
-		t.Fatal(err)
-	}
-	refused(t, CanInstall(st, ups, "toweros-20261015.1"), "smoke")
-	// a host whose image says UPDATE_GATE=none installs a version without a smoke file
-	ups[0].Ungated = true
-	if err := CanInstall(st, ups, "toweros-20261015.1"); err != nil {
-		t.Fatalf("ungated: %v", err)
+	ups := []tower.UpdateEntry{{ID: "toweros-20261015.1"}, {ID: "toweros-20261012.1"}, {ID: "toweros-20261007.2", Booted: true}}
+	// towerOS has no update gate (R175): any staged version but the booted one installs
+	for _, id := range []string{"toweros-20261012.1", "toweros-20261015.1"} {
+		if err := CanInstall(st, ups, id); err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
 	}
 	refused(t, CanInstall(st, ups, "toweros-20261007.2"), "already booted")
 	refused(t, CanInstall(st, ups, "toweros-20990101.1"), "not staged")
@@ -303,7 +300,7 @@ func TestDeviceConflictTreatsNonShutOffAsHolding(t *testing.T) {
 }
 
 func TestCanInstallFailsClosed(t *testing.T) {
-	ups := []tower.UpdateEntry{{ID: "toweros-20261012.1", Smoke: true}}
+	ups := []tower.UpdateEntry{{ID: "toweros-20261012.1"}}
 	st := scene()
 	st.Host.TowerOSID = ""
 	refused(t, CanInstall(st, ups, "toweros-20261012.1"), "booted")

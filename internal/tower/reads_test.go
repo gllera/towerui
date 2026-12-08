@@ -82,8 +82,8 @@ func TestReadsOutsideGatherAreMarked(t *testing.T) {
 			reads++
 		}
 	}
-	if reads != 14 || locked != 4 {
-		t.Fatalf("%d reads and %d locked commands, want 14 and 4: %+v", reads, locked, calls)
+	if reads != 13 || locked != 4 {
+		t.Fatalf("%d reads and %d locked commands, want 13 and 4: %+v", reads, locked, calls)
 	}
 }
 
@@ -95,7 +95,7 @@ func TestReadUpdates(t *testing.T) {
 	f := towertest.NewFake()
 	booted := func(u tower.UpdateEntry) bool { return u.Booted }
 	ups, err := tower.ReadUpdates(ctx, f)
-	if err != nil || len(ups) != 3 || len(f.Calls()) != 3 {
+	if err != nil || len(ups) != 3 || len(f.Calls()) != 2 {
 		t.Fatalf("%v %+v, %d commands", err, ups, len(f.Calls()))
 	}
 	if i := slices.IndexFunc(ups, booted); i < 0 || ups[i].ID != "toweros-20261007.2" {
@@ -115,44 +115,6 @@ func TestReadUpdates(t *testing.T) {
 	}
 }
 
-// The update reads also read host.conf: UPDATE_GATE=none marks every staged version Ungated (the
-// host installs it without a smoke file); another value, none, or a host.conf that cannot be read
-// marks none, and only Tower's being down is an error.
-func TestUpdatesReadTheGate(t *testing.T) {
-	ctx := context.Background()
-	ungated := func(u tower.UpdateEntry) bool { return u.Ungated }
-	for _, c := range []struct {
-		name string
-		res  runner.Result
-		want bool
-	}{
-		{"no gate", runner.Result{Stdout: []byte(towertest.HostConfOut)}, false},
-		{"gate none", runner.Result{Stdout: []byte(towertest.HostConfOut + "UPDATE_GATE=\"none\"\n")}, true},
-		{"gate smoke", runner.Result{Stdout: []byte("UPDATE_GATE=smoke\n")}, false},
-		{"unreadable", runner.Result{Exit: 1, Stderr: []byte("cat: can't open '/etc/toweros/host.conf': No such file or directory")}, false},
-	} {
-		f := towertest.NewFake()
-		f.Set(c.res, tower.ArgvHostConf...)
-		ups, err := tower.ReadUpdates(ctx, f)
-		if err != nil || len(ups) != 3 || slices.ContainsFunc(ups, ungated) != c.want || (c.want && !all(ups, ungated)) {
-			t.Errorf("%s: ReadUpdates %v %+v", c.name, err, ups)
-		}
-		ups, err = tower.ListUpdates(ctx, f, "toweros-20261007.2")
-		if err != nil || len(ups) != 3 || slices.ContainsFunc(ups, ungated) != c.want || (c.want && !all(ups, ungated)) {
-			t.Errorf("%s: ListUpdates %v %+v", c.name, err, ups)
-		}
-	}
-	f := towertest.NewFake()
-	f.SetErr(runner.ErrTransport, tower.ArgvHostConf...)
-	if _, err := tower.ListUpdates(ctx, f, ""); !errors.Is(err, runner.ErrTransport) {
-		t.Fatalf("Tower down on host.conf: %v", err)
-	}
-}
-
-func all[T any](s []T, f func(T) bool) bool {
-	return !slices.ContainsFunc(s, func(v T) bool { return !f(v) })
-}
-
 // A towerOS without the staged versions' directory (a fresh install, or no hdd pool) has nothing
 // staged: the listing prints nothing and succeeds, where a bare ls failed; with the directory it
 // is ls -1p's listing.
@@ -165,9 +127,8 @@ func TestUpdatesListingWithoutTheDirectory(t *testing.T) {
 		t.Fatalf("no directory: exit %d err %v stdout %q stderr %q", res.Exit, err, res.Stdout, res.Stderr)
 	}
 	mustWrite(t, filepath.Join(dir, "toweros-20261021.1", "kernel"), "")
-	mustWrite(t, filepath.Join(dir, "toweros-20261021.1.smoke"), "")
 	res, err = runner.Local{}.Run(context.Background(), argv, nil)
-	if ups := tower.ParseUpdates(res.Stdout, ""); err != nil || res.Exit != 0 || len(ups) != 1 || ups[0].ID != "toweros-20261021.1" || !ups[0].Smoke {
+	if ups := tower.ParseUpdates(res.Stdout, ""); err != nil || res.Exit != 0 || len(ups) != 1 || ups[0].ID != "toweros-20261021.1" {
 		t.Fatalf("a staged version: exit %d err %v stdout %q", res.Exit, err, res.Stdout)
 	}
 }

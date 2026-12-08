@@ -57,9 +57,6 @@ small{color:var(--dim);font-weight:400;font-size:.85rem}
 .led.off{background:var(--paper);box-shadow:inset 0 0 0 1.5px var(--line)}
 .led.on{background:var(--run);box-shadow:none}
 .led.bad{background:var(--fault);box-shadow:none}
-/* A tick: a staged towerOS version that passed its smoke test. */
-.tick{display:inline-block;width:.42rem;height:.75rem;margin:0 .55rem 0 .15rem;border:solid var(--run);border-width:0 2px 2px 0;transform:rotate(45deg);align-self:center;position:relative;top:-.1rem}
-.tick.none{border-color:transparent}
 
 /* Overview: the host line, then a row per VM and per pool. The host line's power button opens
    Tower's panel: at the card's top right on a phone, last on the line on a wide screen. */

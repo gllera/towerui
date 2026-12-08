@@ -63,7 +63,7 @@ var (
 		d := st.Dataset("nvme/vault")
 		d.KeyStatus, d.Mounted, d.MountedOn = "available", true, "/mnt/nvme/vault"
 	})
-	smokedUpdates = []tower.UpdateEntry{{ID: "toweros-20261012.1", Smoke: true}}
+	smokedUpdates = []tower.UpdateEntry{{ID: "toweros-20261012.1"}}
 	// withData is the scene with a plain filesystem nvme/data mounted at /mnt/nvme/data
 	withData = func(st *tower.State) {
 		st.Datasets = append(st.Datasets, tower.Dataset{Name: "nvme/data", Mountpoint: "/mnt/nvme/data", Mounted: true})

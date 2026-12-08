@@ -217,24 +217,21 @@ func TestRollbackStartsJob(t *testing.T) {
 func TestUpdatesAndInstall(t *testing.T) {
 	ts := newTestServer(t)
 	body := ts.do("GET", "/updates", nil, true).Body.String()
-	if !strings.Contains(body, "toweros-20261012.1") || !strings.Contains(body, "booted") || strings.Count(body, `action="/updates/install"`) != 1 {
+	if !strings.Contains(body, "toweros-20261012.1") || !strings.Contains(body, "booted") || strings.Count(body, `action="/updates/install"`) != 2 {
 		t.Fatalf("updates page: %s", body)
 	}
-	// A version that passed its smoke test carries a tick before its name; the booted one says so
-	// in the row's right-hand figures; one without a smoke file says why it cannot be installed.
+	// The booted version says so in the row's figures; every other staged version can be installed.
 	for _, want := range []string{
-		`<h3><span class="tick" role="img" aria-label="smoke test passed"></span>toweros-20261012.1</h3>`,
-		`<h3><span class="tick" role="img" aria-label="smoke test passed"></span>toweros-20261007.2</h3>`,
-		`<h3><span class="tick none"></span>toweros-20261015.1</h3>`,
+		`<h3>toweros-20261012.1</h3>`,
+		`<h3>toweros-20261015.1</h3>`,
 		`<p class="readout"><span>booted</span></p>`,
-		`<span>no smoke file: cannot be installed</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("updates page lacks %q", want)
 		}
 	}
-	if strings.Contains(body, ">smoke test passed<") || strings.Contains(body, "<small>booted</small>") {
-		t.Error("smoke test passed is a tick and booted is a figure, not words in the title")
+	if strings.Contains(body, "smoke") || strings.Contains(body, "<small>booted</small>") {
+		t.Error("no smoke wording, and booted is a figure, not words in the title")
 	}
 	launch := tower.ArgvStartJob(tower.ArgvInstall("toweros-20261012.1"))
 	ts.fake.Set(runner.Result{}, launch...)
@@ -245,31 +242,13 @@ func TestUpdatesAndInstall(t *testing.T) {
 	if !audited(ts, "password install toweros-20261012.1 -> started") {
 		t.Fatalf("a launch is audited as started, not ok: %q", ts.fake.Calls())
 	}
-	w = ts.do("POST", "/updates/install", url.Values{"id": {"toweros-20261015.1"}, "confirm": {"toweros-20261015.1"}}, true)
-	if !strings.Contains(errOf(t, w), "smoke") {
-		t.Fatalf("no smoke: %q", errOf(t, w))
+	w = ts.do("POST", "/updates/install", url.Values{"id": {"toweros-20261007.2"}, "confirm": {"toweros-20261007.2"}}, true)
+	if !strings.Contains(errOf(t, w), "already booted") {
+		t.Fatalf("booted version: %q", errOf(t, w))
 	}
 	w = ts.do("POST", "/updates/install", url.Values{"id": {"--untested"}, "confirm": {"--untested"}}, true)
 	if !strings.Contains(errOf(t, w), "invalid") {
 		t.Fatalf("--untested: %q", errOf(t, w))
-	}
-}
-
-// On a host whose image says UPDATE_GATE=none, a version without a smoke file can be installed:
-// the page offers Install and says the host needs no smoke file, and the install starts.
-func TestUpdatesUngated(t *testing.T) {
-	ts := newTestServer(t)
-	ts.fake.Set(runner.Result{Stdout: []byte(towertest.HostConfOut + "UPDATE_GATE=none\n")}, tower.ArgvHostConf...)
-	body := ts.do("GET", "/updates", nil, true).Body.String()
-	if strings.Count(body, `action="/updates/install"`) != 2 || !strings.Contains(body, `<span>no smoke file: this host installs without one</span>`) ||
-		strings.Contains(body, "cannot be installed") {
-		t.Fatalf("updates page: %s", body)
-	}
-	launch := tower.ArgvStartJob(tower.ArgvInstall("toweros-20261015.1"))
-	ts.fake.Set(runner.Result{}, launch...)
-	w := ts.do("POST", "/updates/install", url.Values{"id": {"toweros-20261015.1"}, "confirm": {"toweros-20261015.1"}}, true)
-	if errOf(t, w) != "" || !strings.HasPrefix(location(w), "/job") {
-		t.Fatalf("install: %q %q", errOf(t, w), location(w))
 	}
 }
 

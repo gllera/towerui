@@ -593,8 +593,8 @@ func CanRollback(st *tower.State, ds, snap string) (string, error) {
 	return owner, nil
 }
 
-// README: [PWR-1] tower-update only for a staged version with a smoke file, or on a host whose
-// host.conf says UPDATE_GATE=none (Ungated). (Never --untested: tower.ArgvInstall passes the id alone.)
+// README: [PWR-1] tower-update only for a staged version that is not the booted one; tower-update
+// itself checks the build (towerOS has no update gate, R175).
 func CanInstall(st *tower.State, ups []tower.UpdateEntry, id string) error {
 	if err := tower.ValidUpdateID(id); err != nil {
 		return refuse("%v", err)
@@ -605,9 +605,6 @@ func CanInstall(st *tower.State, ups []tower.UpdateEntry, id string) error {
 	i := slices.IndexFunc(ups, func(u tower.UpdateEntry) bool { return u.ID == id })
 	if i < 0 {
 		return refuse("%s is not staged in %s", id, tower.UpdatesDir)
-	}
-	if !ups[i].Smoke && !ups[i].Ungated {
-		return refuse("%s has no smoke file: it has not passed its smoke test", id)
 	}
 	if id == st.Host.TowerOSID {
 		return refuse("%s is already booted", id)

@@ -211,6 +211,22 @@ func TestParseDomainXML(t *testing.T) {
 	}
 }
 
+// The booted version is the base build: TOWEROS_BASE when the manifest has it (towerOS R174, a host
+// whose settings are a generation), TOWEROS_ID otherwise, whichever line comes first.
+func TestParseHostBootedBase(t *testing.T) {
+	for _, c := range []struct{ name, manifest, want string }{
+		{"base and generation", "TOWEROS_BASE=toweros-20261208.1\nTOWEROS_ID=toweros-20261209.1\n", "toweros-20261208.1"},
+		{"generation first", "TOWEROS_ID=toweros-20261209.1\nTOWEROS_BASE=\"toweros-20261208.1\"\n", "toweros-20261208.1"},
+		{"id alone", "TOWEROS_ID=toweros-20261007.2\n", "toweros-20261007.2"},
+	} {
+		out := strings.ReplaceAll(towertest.HostOut, "TOWEROS_ID=toweros-20261007.2\n", c.manifest)
+		h, err := tower.ParseHost([]byte(out))
+		if err != nil || h.TowerOSID != c.want {
+			t.Errorf("%s: %q, %v, want %q", c.name, h.TowerOSID, err, c.want)
+		}
+	}
+}
+
 func TestParseHost(t *testing.T) {
 	h, err := tower.ParseHost([]byte(towertest.HostOut))
 	if err != nil {
