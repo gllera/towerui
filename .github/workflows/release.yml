@@ -8,8 +8,8 @@ jobs:
   release:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       # the gate deploy.sh runs, with golangci-lint pinned to the dev box's version: another
@@ -20,7 +20,7 @@ jobs:
           PATH=$(go env GOPATH)/bin:$PATH scripts/check.sh
       # here only: it needs the network for its database
       - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
       - name: build
         run: |
           mkdir dist
