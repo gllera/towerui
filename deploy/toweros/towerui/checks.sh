@@ -2,7 +2,7 @@
 # is 64 lowercase hex, some login is left, and plain HTTP is only on a loopback listen; the binary runs and is the pinned version (that it is
 # the pinned binary, its sha256, is the generic fetch check); the init script is executable (a site's own module's
 # files are laid 0644, and perms keeps its exec bit); the config has its local mode and the [vms] render.sh
-# appends; root's crontab has the health line.
+# appends; root's crontab has the health lines (SMART every 30 minutes, the report every minute without it).
 # shellcheck shell=sh disable=SC2154 # OPT_*, R and M come from the engine (mod_checks)
 checks() {
 	case $OPT_port in
@@ -33,5 +33,7 @@ checks() {
 		fail "etc/init.d/towerui is not an executable file (its perms line: 0755 /etc/init.d/towerui)"
 	_m=$(has "$R/etc/towerui/config.toml" '^mode = "local"' '^\[vms\]$' '^isos = "/') ||
 		fail "etc/towerui/config.toml lacks: $_m"
-	grep -q 'tower-health once' "$R/etc/crontabs/root" 2> /dev/null || fail "root's crontab has no health line"
+	_m=$(has "$R/etc/crontabs/root" '^\*/30 \* \* \* \* .*/tower-health once \| grep "\^smart " > /run/towerui/\.smart;' \
+		'^\* \* \* \* \* .*TH_BYID=/nonexistent /usr/local/bin/tower-health once \| grep -vx end ') ||
+		fail "root's crontab lacks the health line: $_m"
 }

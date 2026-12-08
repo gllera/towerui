@@ -195,7 +195,10 @@ After the reboot, run `towerui set-password` on the host, then sign in at
   `[dataset]`, a missing one would make towerOS roll back the host's other state mounts); without
   it the service refuses to start rather than keep the password and the key on the RAM root.
 - **Health:** root's crontab runs `tower-health once` every minute into
-  `/run/towerui/tower-health.report`, so the overview has its health panel.
+  `/run/towerui/tower-health.report`, so the overview has its health panel. It reads SMART no more
+  often than `tower-health stream` does, every 30 minutes, into `/run/towerui/smart`, and each
+  minute's report carries those lines: a SMART read of an idle disk loads its heads, so one every
+  minute would keep a disk that spins down from ever reaching standby.
 - **Address:** towerui listens on `[host] ip4`; on a DHCP host, on every address, and the
   certificate names the addresses the host had when it was made.
 - **Updates:** towerui is part of the image, so a new towerui version is a new tarball, an image

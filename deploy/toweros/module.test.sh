@@ -66,8 +66,39 @@ protected = ["gateway", "win \"11\""]'
 check 'config: 0644 root' eq "$(stat -c '%a %u:%g' "$R/etc/towerui/config.toml")" '644 0:0'
 check 'init script: 0755 root' eq "$(stat -c '%a %u:%g' "$R/etc/init.d/towerui")" '755 0:0'
 check 'init script: in the default runlevel' eq "$(readlink "$R/etc/runlevels/default/towerui")" /etc/init.d/towerui
-check "root's crontab: the base's lines kept, the health lines added, 0600" eq "$(grep -c . "$R/etc/crontabs/root") $(stat -c %a "$R/etc/crontabs/root")" '4 600'
-check "root's crontab: the health line" grep -q '^\*	\*	\*	\*	\*	mkdir -p /run/towerui && flock -n /run/towerui/health.lock sh -c' "$R/etc/crontabs/root"
+check "root's crontab: the base's lines kept, the health lines added, 0600" eq "$(grep -c . "$R/etc/crontabs/root") $(stat -c %a "$R/etc/crontabs/root")" '6 600'
+# SMART no more often than every 1800 s (as tower-health stream caches it): a SMART read wakes an idle disk's heads,
+# so one every minute would keep a disk that spins down after 15 quiet minutes from ever reaching standby
+check "root's crontab: SMART every 30 minutes into a cache, the report every minute without SMART, the cache added" \
+	eq "$(grep -v '^#' "$R/etc/crontabs/root" | tail -n 2)" "*/30	*	*	*	*	mkdir -p /run/towerui && flock -n /run/towerui/smart.lock sh -c '/usr/local/bin/tower-health once | grep \"^smart \" > /run/towerui/.smart; mv /run/towerui/.smart /run/towerui/smart'
+*	*	*	*	*	mkdir -p /run/towerui && flock -n /run/towerui/health.lock sh -c 'TH_BYID=/nonexistent /usr/local/bin/tower-health once | grep -vx end > /run/towerui/.tower-health.report && { cat /run/towerui/smart 2> /dev/null; echo end; } >> /run/towerui/.tower-health.report && mv /run/towerui/.tower-health.report /run/towerui/tower-health.report'"
+# the two lines run in a copy of the root with towerOS's own tower-health, one disk and smartctl stubbed (the disk in
+# standby), as crond runs them (sh -c in the root)
+H=$W/rootH
+cp -a "$R" "$H"
+cp /t/rootfs/usr/local/bin/tower-health "$H/usr/local/bin/tower-health" && chmod 0755 "$H/usr/local/bin/tower-health"
+printf '#!/bin/sh\necho "$*" >> /tmp/smartctl.log\necho "Device is in STANDBY mode, exit(2)"\nexit 2\n' > "$H/usr/sbin/smartctl"
+chmod 0755 "$H/usr/sbin/smartctl"
+mkdir -p "$H/dev/disk/by-id" && ln -s ../../sda "$H/dev/disk/by-id/ata-DISK_1" && mknod -m 0666 "$H/dev/null" c 1 3
+cron() { # PATTERN: the command of root's crontab line whose minute field is PATTERN and that runs tower-health, run in H
+	_cmd=$(awk -F '\t' -v m="$1" '$1 == m && $6 ~ /tower-health/ { print $6 }' "$H/etc/crontabs/root")
+	[ -n "$_cmd" ] || { echo "     no crontab line with minute $1"; return 1; }
+	# a run's locks free first: BusyBox timeout's watcher outlives its command by up to 1 s and holds the lock's fd
+	# (crond starts the lines a minute apart)
+	for _l in "$H"/run/towerui/*.lock; do [ ! -e "$_l" ] || flock "$_l" true; done
+	PATH=/usr/sbin:/usr/bin:/sbin:/bin chroot "$H" /bin/sh -c "$_cmd"
+}
+calls() { if [ -s "$H/tmp/smartctl.log" ]; then grep -c . "$H/tmp/smartctl.log"; else echo 0; fi; }
+rep=$H/run/towerui/tower-health.report
+check 'health, every minute, 3 runs: a complete report, no smart line, smartctl never run' \
+	eq "$(cron '*' && cron '*' && cron '*' && head -n 1 "$rep") $(tail -n 1 "$rep") $(grep -c '^smart ' "$rep") $(calls)" 'tower-health 1 end 0 0'
+check 'SMART, every 30 minutes: smartctl -n standby once for the one disk, its line cached' \
+	eq "$(cron '*/30' && cat "$H/tmp/smartctl.log") $(sed 's/ [0-9][0-9]* / E /' "$H/run/towerui/smart")" \
+	'-n standby -H -A -l selftest /dev/disk/by-id/ata-DISK_1 smart ata-DISK_1 ata E standby'
+check 'health, the next minute: the cached smart line last before end, smartctl not run again' \
+	eq "$(cron '*' && tail -n 2 "$rep" | sed 's/ [0-9][0-9]* / E /') $(calls)" 'smart ata-DISK_1 ata E standby
+end 1'
+rm -f "$H/dev/null"
 mod_checks "$W/ok" towerui "$M" "$R" > "$W/ok.checks"
 check 'mod_checks pass' eq "$?" 0 || cat "$W/ok.checks"
 mkdir -p "$W/state"
@@ -116,6 +147,10 @@ tampered() { # LABEL NAME ROOT MESSAGE SCRIPT: a copy of ROOT (site NAME's), cha
 }
 check 'mod_checks refuse an init script that is not executable' tampered noexec ok "$R" \
 	'etc/init.d/towerui is not an executable file (its perms line: 0755 /etc/init.d/towerui)' 'chmod 0644 etc/init.d/towerui'
+check "mod_checks refuse a crontab without the SMART line" tampered nosmart ok "$R" \
+	"root's crontab lacks the health line: ^\*/30" "sed -i '/^\*\/30	/d' etc/crontabs/root"
+check "mod_checks refuse a crontab whose every-minute line reads SMART" tampered minsmart ok "$R" \
+	"root's crontab lacks the health line: ^\* \* \* \* \* .*TH_BYID=" "sed -i 's|TH_BYID=/nonexistent ||' etc/crontabs/root"
 
 recs bigport 'port = 70000'
 check 'mod_apply with port 70000' apply bigport "$W/root2" || cat "$W/bigport.apply"

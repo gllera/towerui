@@ -76,8 +76,14 @@ func TestTowerOSModuleConfig(t *testing.T) {
 			c.VMs.ISOs != `/mnt/hdd/my "isos"` || !slices.Equal(c.VMs.Protected, []string{"gateway", `win "11" \ vm`}) {
 			t.Errorf("%q: %+v", h.addr, c)
 		}
-		if !strings.Contains(cron, "*\t*\t*\t*\t*\tmkdir -p /run/towerui && flock -n /run/towerui/health.lock sh -c '/usr/local/bin/tower-health once > /run/towerui/.tower-health.report && mv /run/towerui/.tower-health.report /run/towerui/tower-health.report'\n") {
-			t.Errorf("crontab: %q", cron)
+		// SMART every 30 minutes into a cache; the report every minute without SMART (no disk under TH_BYID), the cache added
+		for _, line := range []string{
+			"*/30\t*\t*\t*\t*\tmkdir -p /run/towerui && flock -n /run/towerui/smart.lock sh -c '/usr/local/bin/tower-health once | grep \"^smart \" > /run/towerui/.smart; mv /run/towerui/.smart /run/towerui/smart'\n",
+			"*\t*\t*\t*\t*\tmkdir -p /run/towerui && flock -n /run/towerui/health.lock sh -c 'TH_BYID=/nonexistent /usr/local/bin/tower-health once | grep -vx end > /run/towerui/.tower-health.report && { cat /run/towerui/smart 2> /dev/null; echo end; } >> /run/towerui/.tower-health.report && mv /run/towerui/.tower-health.report /run/towerui/tower-health.report'\n",
+		} {
+			if !strings.Contains(cron, line) {
+				t.Errorf("crontab lacks %q:\n%s", line, cron)
+			}
 		}
 	}
 	text, _ := renderModule(t, "192.0.2.10", "8443", "/mnt/hdd/isos", "")
