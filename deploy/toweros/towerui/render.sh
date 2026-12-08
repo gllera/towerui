@@ -9,7 +9,8 @@
 # smartctl), those cached smart lines added before its end line, into /run/towerui by a rename, so towerui never reads
 # half a report. SMART is read no more often than tower-health stream reads it (TH_SMART_EVERY, 1800 s): smartctl -n
 # standby leaves a sleeping disk alone, but a read of an idle one loads its heads, and one every minute would keep a
-# disk that spins down after some quiet minutes from ever reaching standby. The crontab is made 0600 when missing.
+# disk that spins down after some quiet minutes from ever reaching standby. With smart = off there is no 30-minute
+# line and no cache: the minute line writes the report without SMART and adds nothing, so no line runs smartctl. The crontab is made 0600 when missing.
 # Exit 0 done, 1 failed.
 # shellcheck shell=sh disable=SC2154 # OPT_* come from the engine
 f=$LAYER/etc/towerui/config.toml
@@ -43,9 +44,16 @@ EOV
 r=/run/towerui
 h=/usr/local/bin/tower-health
 [ -f "$c" ] || { : > "$c" && chmod 0600 "$c" || exit 1; }
-{
-	printf '%s\n' '# towerui (its towerOS module): the health report its overview shows, every minute, without SMART;' \
-		'# its smart lines are read every 30 minutes, as tower-health stream reads them, and added from /run/towerui/smart.'
-	printf '*/30\t*\t*\t*\t*\t%s\n' "mkdir -p $r && flock -n $r/smart.lock sh -c '$h once | grep \"^smart \" > $r/.smart; mv $r/.smart $r/smart'"
-	printf '*\t*\t*\t*\t*\t%s\n' "mkdir -p $r && flock -n $r/health.lock sh -c 'TH_BYID=/nonexistent $h once | grep -vx end > $r/.tower-health.report && { cat $r/smart 2> /dev/null; echo end; } >> $r/.tower-health.report && mv $r/.tower-health.report $r/tower-health.report'"
-} >> "$c" || exit 1
+if [ "$OPT_smart" = off ]; then
+	{
+		printf '%s\n' '# towerui (its towerOS module): the health report its overview shows, every minute, without SMART (smart = off).'
+		printf '*\t*\t*\t*\t*\t%s\n' "mkdir -p $r && flock -n $r/health.lock sh -c 'TH_BYID=/nonexistent $h once | grep -vx end > $r/.tower-health.report && echo end >> $r/.tower-health.report && mv $r/.tower-health.report $r/tower-health.report'"
+	} >> "$c" || exit 1
+else
+	{
+		printf '%s\n' '# towerui (its towerOS module): the health report its overview shows, every minute, without SMART;' \
+			'# its smart lines are read every 30 minutes, as tower-health stream reads them, and added from /run/towerui/smart.'
+		printf '*/30\t*\t*\t*\t*\t%s\n' "mkdir -p $r && flock -n $r/smart.lock sh -c '$h once | grep \"^smart \" > $r/.smart; mv $r/.smart $r/smart'"
+		printf '*\t*\t*\t*\t*\t%s\n' "mkdir -p $r && flock -n $r/health.lock sh -c 'TH_BYID=/nonexistent $h once | grep -vx end > $r/.tower-health.report && { cat $r/smart 2> /dev/null; echo end; } >> $r/.tower-health.report && mv $r/.tower-health.report $r/tower-health.report'"
+	} >> "$c" || exit 1
+fi

@@ -162,6 +162,38 @@ check "mod_checks refuse a crontab without the SMART line" tampered nosmart ok "
 check "mod_checks refuse a crontab whose every-minute line reads SMART" tampered minsmart ok "$R" \
 	"root's crontab lacks the health line: ^\* \* \* \* \* .*TH_BYID=" "sed -i 's|TH_BYID=/nonexistent ||' etc/crontabs/root"
 
+# smart = off: a host whose SMART another monitor reads: the report has none, and no line can run smartctl
+recs nosmartopt 'smart = off'
+check 'smart off validates' valid nosmartopt || cat "$W/nosmartopt.val"
+recs badsmart 'smart = sometimes'
+check 'smart takes on or off' invalid badsmart
+check 'mod_apply with smart off' apply nosmartopt "$W/rootS" || cat "$W/nosmartopt.apply"
+check "smart off: root's crontab holds only the SMART-free minute line" \
+	eq "$(grep -c 'tower-health' "$W/rootS/etc/crontabs/root") $(grep -c '^\*/30' "$W/rootS/etc/crontabs/root") $(grep -c 'run/towerui/smart' "$W/rootS/etc/crontabs/root")" '1 0 0'
+check 'smart off: the minute line is the report without SMART and without a cache' \
+	eq "$(grep -v '^#' "$W/rootS/etc/crontabs/root" | tail -n 1)" "*	*	*	*	*	mkdir -p /run/towerui && flock -n /run/towerui/health.lock sh -c 'TH_BYID=/nonexistent /usr/local/bin/tower-health once | grep -vx end > /run/towerui/.tower-health.report && echo end >> /run/towerui/.tower-health.report && mv /run/towerui/.tower-health.report /run/towerui/tower-health.report'"
+mod_checks "$W/nosmartopt" towerui "$M" "$W/rootS" > "$W/nosmartopt.checks"
+check 'mod_checks pass for smart off' eq "$?" 0 || cat "$W/nosmartopt.checks"
+# that line, run with towerOS's own tower-health and a stubbed smartctl, writes a complete report and runs no smartctl
+HS=$W/rootHS
+cp -a "$W/rootS" "$HS"
+cp /t/rootfs/usr/local/bin/tower-health "$HS/usr/local/bin/tower-health" && chmod 0755 "$HS/usr/local/bin/tower-health"
+cp "$H/usr/sbin/smartctl" "$HS/usr/sbin/smartctl"
+mkdir -p "$HS/dev/disk/by-id" && ln -s ../../sda "$HS/dev/disk/by-id/ata-DISK_1" && mknod -m 0666 "$HS/dev/null" c 1 3
+smartoff_run() {
+	_cmd=$(awk -F '\t' '$1 == "*" && $6 ~ /tower-health/ { print $6 }' "$HS/etc/crontabs/root")
+	[ -n "$_cmd" ] || return 1
+	PATH=/usr/sbin:/usr/bin:/sbin:/bin chroot "$HS" /bin/sh -c "$_cmd"
+}
+hsrep=$HS/run/towerui/tower-health.report
+check 'smart off, every minute: a complete report, no smart line, smartctl never run' \
+	eq "$(smartoff_run && head -n 1 "$hsrep") $(tail -n 1 "$hsrep") $(grep -c '^smart ' "$hsrep") $(if [ -s "$HS/tmp/smartctl.log" ]; then grep -c . "$HS/tmp/smartctl.log"; else echo 0; fi)" 'tower-health 1 end 0 0'
+check "mod_checks refuse smart off with a SMART cache line in the crontab" tampered offcache nosmartopt "$W/rootS" \
+	"smart is off, but root's crontab has a line that reads SMART" \
+	"printf '*/30\t*\t*\t*\t*\tflock -n /run/towerui/smart.lock sh -c \"tower-health once | grep ^smart > /run/towerui/.smart\"\n' >> etc/crontabs/root"
+check "mod_checks refuse smart off with the cached file appended" tampered offappend nosmartopt "$W/rootS" \
+	"smart is off, but root's crontab has a line that reads SMART" "sed -i 's|echo end >>|cat /run/towerui/smart; echo end >>|' etc/crontabs/root"
+
 recs bigport 'port = 70000'
 check 'mod_apply with port 70000' apply bigport "$W/root2" || cat "$W/bigport.apply"
 mod_checks "$W/bigport" towerui "$M" "$W/root2" > "$W/bigport.checks"

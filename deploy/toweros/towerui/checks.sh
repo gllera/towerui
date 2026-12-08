@@ -3,7 +3,8 @@
 # the pinned binary, its sha256, is the generic fetch check); the init script is executable (a site's own module's
 # files are laid 0644, and perms keeps its exec bit); the config has its local mode and the [vms] render.sh
 # appends, and carries the site's choices ([tls] with tls on and none with it off, [access] enabled with the access
-# options); root's crontab has the health lines (SMART every 30 minutes, the report every minute without it).
+# options); root's crontab has the health lines (SMART every 30 minutes, the report every minute without it; with smart off, the
+# report line alone and no line that reads SMART).
 # shellcheck shell=sh disable=SC2154 # OPT_*, R and M come from the engine (mod_checks)
 checks() {
 	case $OPT_port in
@@ -46,7 +47,15 @@ checks() {
 		sed -n '/^\[access\]$/,/^\[/p' "$_c" 2> /dev/null | grep -Eq '^enabled[[:space:]]*=[[:space:]]*true([[:space:]]|#|$)' ||
 			fail "the access options are given, but etc/towerui/config.toml has no [access] table with enabled = true"
 	fi
-	_m=$(has "$R/etc/crontabs/root" '^\*/30 \* \* \* \* .*/tower-health once \| grep "\^smart " > /run/towerui/\.smart;' \
-		'^\* \* \* \* \* .*TH_BYID=/nonexistent /usr/local/bin/tower-health once \| grep -vx end ') ||
-		fail "root's crontab lacks the health line: $_m"
+	if [ "$OPT_smart" = off ]; then
+		# no line may read SMART: no 30-minute cache line, no cached file added to the report
+		_m=$(has "$R/etc/crontabs/root" '^\* \* \* \* \* .*TH_BYID=/nonexistent /usr/local/bin/tower-health once \| grep -vx end ') ||
+			fail "root's crontab lacks the health line: $_m"
+		! grep -v '^#' "$R/etc/crontabs/root" 2> /dev/null | grep -Eq '^\*/30[[:space:]]|/run/towerui/smart' ||
+			fail "smart is off, but root's crontab has a line that reads SMART"
+	else
+		_m=$(has "$R/etc/crontabs/root" '^\*/30 \* \* \* \* .*/tower-health once \| grep "\^smart " > /run/towerui/\.smart;' \
+			'^\* \* \* \* \* .*TH_BYID=/nonexistent /usr/local/bin/tower-health once \| grep -vx end ') ||
+			fail "root's crontab lacks the health line: $_m"
+	fi
 }

@@ -199,7 +199,9 @@ After the reboot, run `towerui set-password` on the host, then sign in at
   `/run/towerui/tower-health.report`, so the overview has its health panel. It reads SMART no more
   often than `tower-health stream` does, every 30 minutes, into `/run/towerui/smart`, and each
   minute's report carries those lines: a SMART read of an idle disk loads its heads, so one every
-  minute would keep a disk that spins down from ever reaching standby.
+  minute would keep a disk that spins down from ever reaching standby. `smart = off` (default `on`)
+  drops the SMART read and its cache: the report carries none, for a host whose SMART another
+  monitor reads.
 - **Address:** towerui listens on `[host] ip4`, at `port`; on a DHCP host, on every address, and
   the certificate names the addresses the host had when it was made. `listen` (an address and a
   port, such as `127.0.0.1:8095`) replaces both, and `port` is then ignored.
