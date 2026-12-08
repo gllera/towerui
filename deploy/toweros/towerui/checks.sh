@@ -2,7 +2,8 @@
 # is 64 lowercase hex, some login is left, and plain HTTP is only on a loopback listen; the binary runs and is the pinned version (that it is
 # the pinned binary, its sha256, is the generic fetch check); the init script is executable (a site's own module's
 # files are laid 0644, and perms keeps its exec bit); the config has its local mode and the [vms] render.sh
-# appends; root's crontab has the health lines (SMART every 30 minutes, the report every minute without it).
+# appends, and carries the site's choices ([tls] with tls on and none with it off, [access] enabled with the access
+# options); root's crontab has the health lines (SMART every 30 minutes, the report every minute without it).
 # shellcheck shell=sh disable=SC2154 # OPT_*, R and M come from the engine (mod_checks)
 checks() {
 	case $OPT_port in
@@ -31,8 +32,20 @@ checks() {
 		fail "towerui version is not $_v"
 	{ [ -f "$R/etc/init.d/towerui" ] && [ -x "$R/etc/init.d/towerui" ]; } ||
 		fail "etc/init.d/towerui is not an executable file (its perms line: 0755 /etc/init.d/towerui)"
-	_m=$(has "$R/etc/towerui/config.toml" '^mode = "local"' '^\[vms\]$' '^isos = "/') ||
+	_c=$R/etc/towerui/config.toml
+	_m=$(has "$_c" '^mode = "local"' '^\[vms\]$' '^isos = "/') ||
 		fail "etc/towerui/config.toml lacks: $_m"
+	# the rendered config carries the site's choices: [tls] with tls on and none with it off; with the access options,
+	# an [access] table that enables them
+	if [ "$OPT_tls" = off ]; then
+		! grep -qx '\[tls\]' "$_c" 2> /dev/null || fail "tls is off, but etc/towerui/config.toml has a [tls] table"
+	else
+		grep -qx '\[tls\]' "$_c" 2> /dev/null || fail "tls is on, but etc/towerui/config.toml has no [tls] table"
+	fi
+	if [ "$_n" -eq 3 ]; then
+		sed -n '/^\[access\]$/,/^\[/p' "$_c" 2> /dev/null | grep -Eq '^enabled[[:space:]]*=[[:space:]]*true([[:space:]]|#|$)' ||
+			fail "the access options are given, but etc/towerui/config.toml has no [access] table with enabled = true"
+	fi
 	_m=$(has "$R/etc/crontabs/root" '^\*/30 \* \* \* \* .*/tower-health once \| grep "\^smart " > /run/towerui/\.smart;' \
 		'^\* \* \* \* \* .*TH_BYID=/nonexistent /usr/local/bin/tower-health once \| grep -vx end ') ||
 		fail "root's crontab lacks the health line: $_m"

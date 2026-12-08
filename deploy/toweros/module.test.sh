@@ -147,6 +147,16 @@ tampered() { # LABEL NAME ROOT MESSAGE SCRIPT: a copy of ROOT (site NAME's), cha
 }
 check 'mod_checks refuse an init script that is not executable' tampered noexec ok "$R" \
 	'etc/init.d/towerui is not an executable file (its perms line: 0755 /etc/init.d/towerui)' 'chmod 0644 etc/init.d/towerui'
+check 'mod_checks refuse tls on with no [tls] table in the config' tampered notls ok "$R" \
+	'tls is on, but etc/towerui/config.toml has no [tls] table' "sed -i '/^\[tls\]\$/,/^\$/d' etc/towerui/config.toml"
+check 'mod_checks refuse tls off with a [tls] table in the config' tampered tlsleft tunnel "$W/rootT" \
+	'tls is off, but etc/towerui/config.toml has a [tls] table' "printf '\n[tls]\nself_signed = true\n' >> etc/towerui/config.toml"
+check 'mod_checks refuse the access options with no [access] table in the config' tampered noaccess tunnel "$W/rootT" \
+	'the access options are given, but etc/towerui/config.toml has no [access] table with enabled = true' \
+	"sed -i '/^\[access\]\$/,/^\$/d' etc/towerui/config.toml"
+check 'mod_checks refuse the access options with [access] not enabled' tampered accessoff tunnel "$W/rootT" \
+	'the access options are given, but etc/towerui/config.toml has no [access] table with enabled = true' \
+	"sed -i 's/^enabled = true\$/enabled = false/' etc/towerui/config.toml"
 check "mod_checks refuse a crontab without the SMART line" tampered nosmart ok "$R" \
 	"root's crontab lacks the health line: ^\*/30" "sed -i '/^\*\/30	/d' etc/crontabs/root"
 check "mod_checks refuse a crontab whose every-minute line reads SMART" tampered minsmart ok "$R" \

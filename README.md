@@ -40,7 +40,7 @@ rule of its own. `internal/policy/readme_test.go` fails on a rule without an ID,
   - **VM-6.7** a definition with an element in libvirt's QEMU namespace (`qemu:commandline`, `qemu:override`, …, whatever its prefix, or none) is refused, since libvirt hands it to QEMU past these rules;
   - **VM-6.8** a definition libvirt would read otherwise than towerui is refused: a `<!DOCTYPE>`; an attribute written twice under different prefixes, or a namespace declaration named like an attribute towerui reads (such as `xmlns:device`); an element towerui reads (`<name>`, `<uuid>`, `<memory>`, `<vcpu>`, `<os>`, `<loader>`, `<nvram>`, `<kernel>`, `<initrd>`, `<dtb>`, ACPI tables, sysinfo entries, the disks, filesystems, consoles, character devices, interfaces, audio, memory, input and TPM devices, hostdevs and vCPU pins and what it reads in them) in a namespace, which libvirt does not read; a second of one it reads once (`<name>`, `<uuid>`, `<memory>`, `<vcpu>`, `<os>`, `<loader>`, `<nvram>`, `<kernel>`, `<initrd>`, `<dtb>`, a disk's or filesystem's `<target>`, an rng's or a TPM's `<backend>`, a hostdev's `<source>` and the `<address>` in it), of which libvirt reads the first and towerui the last; and an element inside one whose text towerui reads, whose text libvirt reads too;
   - **VM-6.9** no attribute may sit under a namespace prefix outside the `<metadata>` (libvirt reads some attributes only unprefixed, such as a disk's `type`, `device`, `file` and `dev`, `<memory unit>` or a console's `listen`), and no element may be in a namespace there.
-- **VM-7** Delete needs the name typed back, the VM shut off, every disk in its own tree (`nvme/vms/<name>`), no other VM using that tree (a disk, a hand-defined VM's lun or floppy, a shared folder or a boot file in it) and none with a disk or path towerui cannot place, which could be the very zvol, and removes the definition, NVRAM, TPM state and everything under `nvme/vms/<name>`, protected snapshots included; a clone made from the VM is promoted first and the older snapshots that land on it are destroyed too (the clone keeps the one it was made from); the removal then checks again on Tower, under Tower's lock, that the VM is shut off (`virsh domstate`) and refuses otherwise. The definition is saved under `~/.local/state/towerui/deleted/` on towerui's host first.
+- **VM-7** Delete needs the name typed back, the VM shut off, every disk in its own tree (`nvme/vms/<name>`), no other VM using that tree (a disk, a hand-defined VM's lun or floppy, a shared folder or a boot file in it) and none with a disk or path towerui cannot place, which could be the very zvol, and removes the definition, NVRAM, TPM state and everything under `nvme/vms/<name>`, protected snapshots included; a clone made from the VM is promoted first and the older snapshots that land on it are destroyed too (the clone keeps the one it was made from); the removal then checks again on Tower, under Tower's lock, that the VM is shut off (`virsh domstate`) and refuses otherwise. The definition is saved first under `deleted/` in towerui's `[state] dir` on its host (`~/.local/state/towerui` by default, `/var/lib/towerui` on a towerOS host).
 - **VM-8** `[vms] protected` (default `["gateway"]`) names VMs that are never deleted or redefined from the UI.
 - **VM-9** Restore disk brings a VM disk back from its nightly copy, the zvol towerOS's `tower-vm-backup` keeps under `hdd/backups` (`hdd/backups/vms/<vm>/disk0`): its newest `bk-` snapshot is received raw into `nvme/vms/<name>/disk0`, for a name free as in VM-4 (so `Windows 11` comes back as `Windows-11`), only when nvme has room for it, as the job, and refused while the nightly backup runs (it holds `/run/toweros/vm-backup.lock`). The copy is never changed. An encrypted disk stays encrypted under its own key (Unlock loads it), and the received `bk-` snapshot lets the next nightly run continue incrementally. A restore that fails is undone. The VM itself is then made by New VM on that disk (VM-10).
 - **VM-10** New VM may define the VM on the disk already at `nvme/vms/<name>/disk0`, the one Restore made, instead of a new one: only when no VM has that name, no VM uses that disk, every VM was read, and `nvme/vms/<name>` holds nothing else (deleting the VM destroys its whole tree). The disk keeps its own size and encryption, so Encrypt is refused with it; a locked disk is defined as it is and unlocked before the VM starts. A create on it that is undone keeps the disk.
@@ -186,11 +186,12 @@ After the reboot, run `towerui set-password` on the host, then sign in at
   and name, and logs its SHA-256 fingerprint to the system log (`grep towerui /var/log/messages`):
   check the browser's warning against it once. It is made again at a start within 30 days of its
   end, or when the host's address is no longer in it. A certificate of your own (`[tls] cert` and
-  `key`) is used as it is and never replaced. There is no plain HTTP.
-- **Sign-in:** a password, its bcrypt hash in `/var/lib/towerui/password.hash`, read at each
-  sign-in. Until `towerui set-password` has written it the sign-in page says to run it; run it
-  again to change the password, with no restart. The cookie secret is made on the dataset at the
-  first start.
+  `key`) is used as it is and never replaced. There is no plain HTTP unless `tls = off`, which
+  only a loopback `listen` takes (behind a tunnel, below).
+- **Sign-in:** a password (unless `password = off`, below), its bcrypt hash in
+  `/var/lib/towerui/password.hash`, read at each sign-in. Until `towerui set-password` has written
+  it the sign-in page says to run it; run it again to change the password, with no restart. The
+  cookie secret is made on the dataset at the first start.
 - **State:** `nvme/sys/towerui`, which towerui's service mounts at `/var/lib/towerui` itself (as a
   `[dataset]`, a missing one would make towerOS roll back the host's other state mounts); without
   it the service refuses to start rather than keep the password and the key on the RAM root.
@@ -199,8 +200,9 @@ After the reboot, run `towerui set-password` on the host, then sign in at
   often than `tower-health stream` does, every 30 minutes, into `/run/towerui/smart`, and each
   minute's report carries those lines: a SMART read of an idle disk loads its heads, so one every
   minute would keep a disk that spins down from ever reaching standby.
-- **Address:** towerui listens on `[host] ip4`; on a DHCP host, on every address, and the
-  certificate names the addresses the host had when it was made.
+- **Address:** towerui listens on `[host] ip4`, at `port`; on a DHCP host, on every address, and
+  the certificate names the addresses the host had when it was made. `listen` (an address and a
+  port, such as `127.0.0.1:8095`) replaces both, and `port` is then ignored.
 - **Updates:** towerui is part of the image, so a new towerui version is a new tarball, an image
   build and a reboot. The Updates tab installs any staged version but the booted one (PWR-1).
 - `towerui check` and `towerui set-password` read `/etc/towerui/config.toml` when the user has no
