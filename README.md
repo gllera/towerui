@@ -84,12 +84,12 @@ How the files are written, checked and repaired is under [How shares are rendere
 
 ### Tower power & updates
 
-- **PWR-1** `tower-update` only for a staged version that is not the booted one: the version is staged, not booted, and Tower's own `tower-update` checks it (towerOS has no update gate). Never `--untested`; it never reboots.
+- **PWR-1** `tower-update` only for a staged version that is not the booted one: the version is staged, not booted, and Tower's own `tower-update` checks it (towerOS has no update gate). Never `--untested`; it never reboots. Its own refusals, which the job's log shows, include a pending trial or live switch (`tower-config switch`), a twin on the stick (two names a power cut left on one file's data, which only a repair on another computer removes) and an install that would keep a trial bless marked failed (towerOS R177, R178).
 - **PWR-2** Restart and Power off (the power button on the Overview's host line) need `tower` typed back and run towerOS's own `reboot` or `poweroff`, whose shutdown gives each running VM an ACPI shutdown and up to 180 s before forcing it off.
 - **PWR-3** Both are refused while a VM that does not autostart is in any state but shut off — running, paused, pmsuspended, crashed or shutting down (it may be in use, and a paused or suspended guest keeps its work in memory: shut it down, or force it off from its panel; gateway autostarts and comes back after a restart) — and while any VM could not be read.
-- **PWR-4** Both are refused while towerui's lock is held (another action or the job, a `tower-update` included), and while a stick writer (`tower-update`, `tower-config` or bless) holds towerOS's `/run/toweros/stick.lock`.
+- **PWR-4** Both are refused while towerui's lock is held (another action or the job, a `tower-update` included), and while towerOS's `/run/toweros/stick.lock` is held exclusively: while `tower-update`, `tower-config`'s `edit`, `boot` or `confirm`, or bless writes the boot stick, and while `tower-config switch` checks and applies its change to the running Tower (a switch then waiting to be confirmed holds no lock: PWR-6).
 - **PWR-5** Once `reboot` or `poweroff` has returned, towerui's lock stays held until Tower is down (a detached holder, 15 minutes at most, and the marker `/run/towerui/going-down`), so every later action, a job included, is refused as "Tower is restarting" or "Tower is powering off".
-- **PWR-6** Encrypted disks come back locked; a powered-off Tower stays off until its power button is pressed.
+- **PWR-6** Encrypted disks come back locked; a powered-off Tower stays off until its power button is pressed. A live switch still pending (applied by `tower-config switch`, not yet confirmed) is undone: the reboot is that switch's own undo, as its timer's would be, so Tower comes back without the change, which stays in the stick's `site/` for a later switch or `tower-config boot`. Neither action looks for one (towerOS R177).
 
 ### Every action
 

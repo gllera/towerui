@@ -10,15 +10,17 @@ import (
 	"github.com/gllera/towerui/internal/runner"
 )
 
-// StickLock is towerOS's own: tower-update and bless hold it (exclusive) while they write the boot
-// stick, tower-stick-check (shared) while it reads it. StickBusyExit is the power script's exit
-// when a writer holds it.
+// StickLock is towerOS's own. tower-update, tower-config's edit, boot and confirm, and bless hold it
+// (exclusive) while they write the boot stick, and tower-config switch from its checks until its
+// change is applied to the running host; tower-stick-check holds it shared while it reads the stick.
+// A switch waiting to be confirmed holds none: a reboot then undoes it (towerOS R177).
+// StickBusyExit is the power script's exit when an exclusive holder has it.
 const (
 	StickLock     = "/run/toweros/stick.lock"
 	StickBusyExit = 76
 )
 
-var ErrStickBusy = errors.New("towerOS is writing its boot stick (tower-update, tower-config or bless); try again when it finishes")
+var ErrStickBusy = errors.New("towerOS is writing its boot stick or applying a live switch (tower-update, tower-config or bless); try again when it finishes")
 
 // powerTmpl takes the stick lock shared, so a reader does not stop it and a writer does, then
 // runs busybox's reboot or poweroff, which signals init and returns: init runs the ::shutdown:

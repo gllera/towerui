@@ -66,7 +66,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 
 // towerPower restarts or powers off Tower once "tower" is typed back, through towerOS's own
 // shutdown. Policy keeps it from stopping a VM started by hand; Tower refuses while its boot stick
-// is being written.
+// is being written or a live switch applied, and the reboot undoes a switch still unconfirmed.
 func (s *Server) towerPower(w http.ResponseWriter, r *http.Request) {
 	action := r.PathValue("action")
 	var okMsg string

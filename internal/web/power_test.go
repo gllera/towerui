@@ -138,7 +138,7 @@ func TestPowerOffRefusedWhileTheStickIsWritten(t *testing.T) {
 	setDominfo(ts, "puck.v2", "shut off")
 	ts.fake.Set(runner.Result{Exit: tower.StickBusyExit}, tower.Locked(powerArgv(t, "poweroff"))...)
 	w := ts.do("POST", "/tower/poweroff", url.Values{"confirm": {"tower"}}, true)
-	if !strings.Contains(errOf(t, w), "writing its boot stick (tower-update, tower-config or bless)") {
+	if !strings.Contains(errOf(t, w), "writing its boot stick or applying a live switch (tower-update, tower-config or bless)") {
 		t.Fatalf("err %q", errOf(t, w))
 	}
 }
