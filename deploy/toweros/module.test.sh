@@ -52,8 +52,11 @@ recs defaults ''
 check 'every option has a default or is optional' valid defaults || cat "$W/defaults.val"
 recs badport 'port = 94x3'
 check 'a port that is no number is refused' invalid badport
+# a live switch (towerOS R177) that changes the config restarts towerui (its init script offers no reload), and one
+# that changes the init script, what its start reads, restarts it in full
 check 'the manifest records' eq "$(mod_records towerui "$M")" "service default towerui
 restart towerui towerui /etc/towerui/config.toml
+restart-full towerui towerui /etc/init.d/towerui
 fetch towerui v0.0.0-module /usr/local/bin/towerui $(sha256sum /m/towerui-linux-amd64 | cut -d' ' -f1) -"
 
 # ------------------------------------------------------------------------------------------- apply and checks
