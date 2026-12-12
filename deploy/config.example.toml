@@ -41,6 +41,6 @@ protected = ["gateway"]            # never deleted or redefined from the UI (def
 isos = "/mnt/hdd/isos"             # the ISO directory on Tower listed on the New VM form (default)
 
 [shares]
-smb_conf = "/var/lib/samba/towerui-shares.conf"   # the Samba include towerui renders the folder shares' SMB part into (default)
-nfs_exports = "/var/lib/nfs/towerui.exports"       # the NFS exports file it renders the folder shares' NFS part into, on nvme/sys/nfs, linked from /etc/exports.d by towerOS (default)
+smb_conf = "/var/lib/samba/shares.conf"   # the Samba include towerui renders the folder shares' SMB part into (default; /var/lib/samba/towerui-shares.conf on a towerOS from before its public base, R173)
+nfs_exports = "/var/lib/nfs/shares.exports" # the NFS exports file it renders the folder shares' NFS part into, on nvme/sys/nfs, linked from /etc/exports.d by towerOS (default; /var/lib/nfs/towerui.exports before R173)
 repair = true                      # the sweep rewrites a file that drifted from the properties: a hand edit, a deleted dataset, a missing folder, an exportfs that rejected the last render (default)

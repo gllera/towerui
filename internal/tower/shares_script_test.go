@@ -41,9 +41,9 @@ func permOf(t *testing.T, path string) os.FileMode {
 
 func TestShareProbeScript(t *testing.T) {
 	root, _ := stubRoot(t)
-	mustWrite(t, filepath.Join(root, "etc/samba/smb.conf"), "[global]\n\tx = 1\n\ninclude = /var/lib/samba/towerui-shares.conf\n"+
+	mustWrite(t, filepath.Join(root, "etc/samba/smb.conf"), "[global]\n\tx = 1\n\ninclude = /var/lib/samba/shares.conf\n"+
 		"[studio]\n\tpath = /mnt/hdd/studio\n\twrite list = studio, bob\n\tvalid users = studio @staff\n   read list=anne\n")
-	mustWrite(t, filepath.Join(root, "var/lib/samba/towerui-shares.conf"), "# smb text\n")
+	mustWrite(t, filepath.Join(root, "var/lib/samba/shares.conf"), "# smb text\n")
 	nfsdUp(t, root)
 	mustWrite(t, filepath.Join(root, "etc/group"), "root:x:0:\nusers:x:100:\nnobody:x:65534:\n")
 	// Gerald, g.smith, 1x (a leading digit) and a 33-character name are accounts whose names are
@@ -95,14 +95,14 @@ func TestShareProbeScript(t *testing.T) {
 	// nfsd not up (stopped by hand): the tools are there, the server is not. A commented-out
 	// include, an include with a longer path, or one in a comment line is no include.
 	nfsdThreads(t, root, "0\n")
-	mustWrite(t, filepath.Join(root, "etc/samba/smb.conf"), "[global]\n; include = /var/lib/samba/towerui-shares.conf\n# include = /var/lib/samba/towerui-shares.conf\n\tinclude = /var/lib/samba/towerui-shares.conf.old\n")
+	mustWrite(t, filepath.Join(root, "etc/samba/smb.conf"), "[global]\n; include = /var/lib/samba/shares.conf\n# include = /var/lib/samba/shares.conf\n\tinclude = /var/lib/samba/shares.conf.old\n")
 	res, _ = runner.Local{}.Run(context.Background(), tower.ArgvShareProbe(tower.DefaultSMBFile, tower.DefaultNFSFile), nil)
 	sh = tower.Shares{}
 	if err := tower.ParseShareProbe(res.Stdout, &sh); err != nil || sh.SMBIncluded || sh.NFSServer || !sh.NFSTools || len(sh.Sections) != 1 || len(sh.ImageUsers) != 0 {
 		t.Fatalf("%v %+v", err, sh)
 	}
 	// Spacing around the = and a trailing blank are Samba's business, not a different include.
-	mustWrite(t, filepath.Join(root, "etc/samba/smb.conf"), "[global]\n  include=/var/lib/samba/towerui-shares.conf  \n")
+	mustWrite(t, filepath.Join(root, "etc/samba/smb.conf"), "[global]\n  include=/var/lib/samba/shares.conf  \n")
 	res, _ = runner.Local{}.Run(context.Background(), tower.ArgvShareProbe(tower.DefaultSMBFile, tower.DefaultNFSFile), nil)
 	sh = tower.Shares{}
 	if err := tower.ParseShareProbe(res.Stdout, &sh); err != nil || !sh.SMBIncluded {

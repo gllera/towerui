@@ -105,7 +105,7 @@ func Parse(data []byte, getenv func(string) string) (*Config, error) {
 		ZFS:    ZFS{AutoLock: true},
 		State:  State{Dir: "~/.local/state/towerui"},
 		VMs:    VMs{ISOs: "/mnt/hdd/isos"},
-		Shares: Shares{SMBConf: "/var/lib/samba/towerui-shares.conf", NFSExports: "/var/lib/nfs/towerui.exports", Repair: true},
+		Shares: Shares{SMBConf: "/var/lib/samba/shares.conf", NFSExports: "/var/lib/nfs/shares.exports", Repair: true},
 	}
 	md, err := toml.Decode(string(data), &c)
 	if err != nil {
@@ -124,11 +124,11 @@ func Parse(data []byte, getenv func(string) string) (*Config, error) {
 	if !strings.HasPrefix(c.Shares.SMBConf, "/") || !strings.HasPrefix(c.Shares.NFSExports, "/") {
 		return nil, errors.New("config: [shares] smb_conf and nfs_exports must be absolute paths")
 	}
-	// towerOS links /etc/exports.d/towerui.exports to the persistent file; towerui installs its
+	// towerOS links /etc/exports.d/shares.exports to the persistent file; towerui installs its
 	// files by rename, which would put a RAM file over that link.
 	for _, p := range []string{c.Shares.SMBConf, c.Shares.NFSExports} {
 		if cp := path.Clean(p); cp == "/etc/exports.d" || strings.HasPrefix(cp, "/etc/exports.d/") {
-			return nil, fmt.Errorf("config: [shares] %s is in /etc/exports.d, where towerOS links towerui.exports to /var/lib/nfs/towerui.exports: drop the key or set /var/lib/nfs/towerui.exports", p)
+			return nil, fmt.Errorf("config: [shares] %s is in /etc/exports.d, where towerOS links shares.exports to /var/lib/nfs/shares.exports: drop the key or set /var/lib/nfs/shares.exports", p)
 		}
 	}
 	home := getenv("HOME")

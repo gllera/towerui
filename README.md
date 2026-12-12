@@ -12,7 +12,7 @@ the pool `nvme`, with towerOS's state on `nvme/sys` and the VMs under `nvme/vms/
 pool `hdd`, with the replica on `hdd/backups`, the ISOs and the staged towerOS versions. It is
 published as it runs on the machine it was written for, and it also manages a towerOS as it first
 boots (see [A fresh towerOS](#a-fresh-toweros)). What it asks of towerOS: smb.conf includes
-towerui's file (REN-1), and an NFS server (towerOS R149 and later). The safety rules below are
+the shares file (REN-1), and an NFS server (towerOS R149 and later). The safety rules below are
 the rules in force.
 
 ## Safety rules (enforced by towerui, not by Tower)
@@ -98,7 +98,7 @@ How the files are written, checked and repaired is under [How shares are rendere
 
 ### How shares are rendered and repaired
 
-- **REN-1** towerui renders every share into `/var/lib/samba/towerui-shares.conf` (which towerOS's smb.conf must `include`) and `/var/lib/nfs/towerui.exports` (on `nvme/sys/nfs`, which towerOS's nfs service mounts at `/var/lib/nfs` and links from `/etc/exports.d`), checks the Samba one with `testparm`, and reloads smbd / runs `exportfs -ra`.
+- **REN-1** towerui renders every share into `/var/lib/samba/shares.conf` (which towerOS's smb.conf must `include`) and `/var/lib/nfs/shares.exports` (on `nvme/sys/nfs`, which towerOS's nfs service mounts at `/var/lib/nfs` and links from `/etc/exports.d`), checks the Samba one with `testparm`, and reloads smbd / runs `exportfs -ra`. The two names are towerOS's since its public base (R173); a towerOS from before it used `towerui-shares.conf` and `towerui.exports`, so set `[shares]` to those there.
 - **REN-2** The exports file is never removed, since `exportfs` fails on a dangling link: an `exportfs` that rejects a render puts the previous file back, or the header alone when there was none. Neither path may be set inside `/etc/exports.d`.
 - **REN-3** The shares probe reads smb.conf, the passdb, the accounts and both rendered files; the folders round checks, from each holder's mount point, which shares' folders are there.
 - **REN-4** While nfsd is down (no nfsd threads: `/proc/fs/nfsd/threads` is absent or 0; towerOS's nfs service unmounts `/var/lib/nfs` when it stops), NFS reads "not running" and a share change (an unshare, say) writes the record and the mode but not the exports file, which the sweep writes once nfsd is back.

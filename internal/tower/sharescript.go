@@ -43,7 +43,7 @@ const (
 // too, so a later share of the same key does not inherit a stale mode, and with ModeRestore says
 // why in a NOTE. When exportfs rejects the new exports the previous file is put back (and
 // re-exported), or, with none before, the header alone (the exports file is never removed: towerOS
-// links /etc/exports.d/towerui.exports to it, and exportfs -r fails on a dangling link), so the
+// links /etc/exports.d/shares.exports to it, and exportfs -r fails on a dangling link), so the
 // file on Tower keeps differing from the properties and the sweep retries. The temporary and
 // previous copies sit beside the file, never in /etc/exports.d.
 // Exit 2 refused, 1 failed with what stands.
@@ -202,7 +202,7 @@ if [ "$PROTO" = smb ]; then
 	rm -f "$prev"
 	smbcontrol smbd reload-config >/dev/null 2>&1 || echo "WARN: smbd not reloaded (not running?); it re-reads the file on its next connection" >&2
 elif ! e=$(exportfs -ra 2>&1); then
-	# never no file: towerOS links /etc/exports.d/towerui.exports here, and exportfs fails on a dangling link
+	# never no file: towerOS links /etc/exports.d/shares.exports here, and exportfs fails on a dangling link
 	if [ -f "$prev" ]; then mv "$prev" "$FILE"; else printf '%s' '` + fileHeader + `' > "$FILE"; fi
 	exportfs -ra >/dev/null 2>&1
 	fail "exportfs -ra rejected the new exports (the property is written; $FILE is back as it was, the header alone if it was absent): $e"

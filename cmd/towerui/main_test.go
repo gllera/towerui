@@ -278,7 +278,7 @@ vm    Desktop 11   shut off  16.0 GiB  8 vCPU  hostdevs [0000:01:00.0 0000:01:00
 vm    puck         shut off  4.0 GiB  4 vCPU  hostdevs []
 zfs   14 datasets, 9 snapshots
 vms   protected=[gateway] isos=/mnt/hdd/isos
-shares smb=served nfs=not installed on Tower (nfs-utils): no NFS server files /var/lib/samba/towerui-shares.conf /var/lib/nfs/towerui.exports
+shares smb=served nfs=not installed on Tower (nfs-utils): no NFS server files /var/lib/samba/shares.conf /var/lib/nfs/shares.exports
 share studio           /mnt/hdd/studio                  smb     towerOS's
 share Frames           /mnt/hdd/studio/Gallery Frames   smb
 share tank             /mnt/hdd/tank                    smb,nfs
@@ -303,7 +303,7 @@ func TestCheckOnAFreshTower(t *testing.T) {
 pool  nvme   ONLINE   1.9 GiB/931.5 GiB  scan: none
 zfs   6 datasets, 0 snapshots
 vms   protected=[gateway] isos=/mnt/hdd/isos
-shares smb=served nfs=not running on Tower (nfsd is not up) files /var/lib/samba/towerui-shares.conf /var/lib/nfs/towerui.exports
+shares smb=served nfs=not running on Tower (nfsd is not up) files /var/lib/samba/shares.conf /var/lib/nfs/shares.exports
 job   none=true done=false rc=0 
 `
 	if out.String() != want {

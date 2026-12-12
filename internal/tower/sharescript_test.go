@@ -175,7 +175,7 @@ func TestShareFolderFileOnly(t *testing.T) {
 	if err != nil || res.Exit != 0 {
 		t.Fatalf("exit %d err %v stderr %s", res.Exit, err, res.Stderr)
 	}
-	if got, _ := readFile(t, filepath.Join(root, "var/lib/nfs/towerui.exports")); got != text {
+	if got, _ := readFile(t, filepath.Join(root, "var/lib/nfs/shares.exports")); got != text {
 		t.Fatalf("file %q", got)
 	}
 	if c := calls(); strings.Contains(c, "zfs ") || strings.Contains(c, "chown") || !strings.Contains(c, "exportfs -ra\n") {
@@ -186,7 +186,7 @@ func TestShareFolderFileOnly(t *testing.T) {
 func TestShareFolderNFSRollback(t *testing.T) {
 	root, calls := stubRoot(t)
 	nfsdUp(t, root)
-	exports := filepath.Join(root, "var/lib/nfs/towerui.exports")
+	exports := filepath.Join(root, "var/lib/nfs/shares.exports")
 	text := "# towerui\n/mnt/hdd/tank 192.0.2.0/24(rw)\n"
 	if res, _ := runShareFolder(t, "nfs", "", "", "", tower.DefaultNFSFile, "", "", tower.ModeKeep, false, text); res.Exit != 0 {
 		t.Fatalf("install: exit %d stderr %s", res.Exit, res.Stderr)
@@ -278,7 +278,7 @@ func TestShareFolderBaseNotMounted(t *testing.T) {
 // file and the record already written, and the file is not left beside a temp copy.
 func TestShareFolderSMBFile(t *testing.T) {
 	root, calls := stubRoot(t)
-	file := filepath.Join(root, "var/lib/samba/towerui-shares.conf")
+	file := filepath.Join(root, "var/lib/samba/shares.conf")
 	mustWrite(t, file, "old\n")
 	mustWrite(t, filepath.Join(root, "mnt/hdd/tank/.keep"), "")
 	t.Setenv("STUB_FAIL", "smbcontrol:smbd")

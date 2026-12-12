@@ -18,10 +18,13 @@ import (
 // they are rendered into on Tower (the Samba include and the NFS exports file), the parsed SMB and
 // NFS settings and the probe of what Tower can serve.
 const (
-	DefaultSMBFile = "/var/lib/samba/towerui-shares.conf"
+	// The names are towerOS's (its public base, R173): the samba module's smb.conf includes the
+	// Samba file, and the nfs module links /etc/exports.d/shares.exports to the exports file. A
+	// towerOS from before it used towerui-shares.conf and towerui.exports: set [shares] there.
+	DefaultSMBFile = "/var/lib/samba/shares.conf"
 	// The exports file lives on nvme/sys/nfs, which towerOS's nfs script mounts at /var/lib/nfs
 	// and links from /etc/exports.d, so it outlives a boot like the Samba one (towerOS R149).
-	DefaultNFSFile = "/var/lib/nfs/towerui.exports"
+	DefaultNFSFile = "/var/lib/nfs/shares.exports"
 
 	// DefaultOwner is who writes through a share when no owner is chosen: nobody, in the group
 	// users (65534:100 on towerOS), the convention studio and every candidate on Tower follow.

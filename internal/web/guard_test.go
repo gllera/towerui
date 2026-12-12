@@ -156,7 +156,7 @@ func TestShownLeavesScriptTextOut(t *testing.T) {
 		want string
 	}{
 		{launch, `["towerui-launch" "towerui-merge" "hdd/tank/x" "/mnt/hdd/tank/x" "/mnt/hdd/tank"]`},
-		{share, `["towerui-lock" "towerui-share" "smb" "" "" "" "/var/lib/samba/towerui-shares.conf" "" "" "" "" ""]`},
+		{share, `["towerui-lock" "towerui-share" "smb" "" "" "" "/var/lib/samba/shares.conf" "" "" "" "" ""]`},
 		{tower.Locked(tower.ArgvStart("puck")), `["towerui-lock" "virsh" "start" "puck"]`},
 		{tower.ArgvVirshList, `["virsh" "list" "--all" "--name"]`},
 	} {

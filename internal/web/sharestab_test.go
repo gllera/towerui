@@ -840,7 +840,7 @@ func TestSharesSummary(t *testing.T) {
 	}
 	lines := ShareSummary(st, "192.0.2.2")
 	want := []string{
-		"shares smb=served nfs=not installed on Tower (nfs-utils): no NFS server files /var/lib/samba/towerui-shares.conf /var/lib/nfs/towerui.exports",
+		"shares smb=served nfs=not installed on Tower (nfs-utils): no NFS server files /var/lib/samba/shares.conf /var/lib/nfs/shares.exports",
 		"share studio           /mnt/hdd/studio                  smb     towerOS's",
 		"share Frames           /mnt/hdd/studio/Gallery Frames   smb     [folder missing]",
 		"share tank             /mnt/hdd/tank                    smb,nfs",

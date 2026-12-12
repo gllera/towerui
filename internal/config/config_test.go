@@ -31,7 +31,7 @@ report = "~/.local/state/srv-watchdog/tower-health.report"
 	if len(c.Secret) != 32 {
 		t.Fatalf("secret %d bytes", len(c.Secret))
 	}
-	if c.Shares.SMBConf != "/var/lib/samba/towerui-shares.conf" || c.Shares.NFSExports != "/var/lib/nfs/towerui.exports" || !c.Shares.Repair {
+	if c.Shares.SMBConf != "/var/lib/samba/shares.conf" || c.Shares.NFSExports != "/var/lib/nfs/shares.exports" || !c.Shares.Repair {
 		t.Fatalf("shares defaults: %+v", c.Shares)
 	}
 }
@@ -145,25 +145,27 @@ func TestReadOrMakeSecret(t *testing.T) {
 	}
 }
 
-// towerOS links /etc/exports.d/towerui.exports to /var/lib/nfs/towerui.exports: a share file
+// towerOS links /etc/exports.d/shares.exports to /var/lib/nfs/shares.exports: a share file
 // configured inside /etc/exports.d would be installed over that link (the old default did so).
 func TestSharesNotInExportsD(t *testing.T) {
 	base := "[password]\nenabled = true\nhash = \"$2a$12$x\"\n[shares]\n"
 	e := env(map[string]string{"TOWERUI_COOKIE_SECRET": secret})
 	for _, bad := range []string{
-		`nfs_exports = "/etc/exports.d/towerui.exports"`,
+		`nfs_exports = "/etc/exports.d/shares.exports"`,
 		`nfs_exports = "/etc/exports.d/other.exports"`,
-		`nfs_exports = "/etc//exports.d/./towerui.exports"`,
-		`nfs_exports = "/etc/nfs/../exports.d/towerui.exports"`,
+		`nfs_exports = "/etc//exports.d/./shares.exports"`,
+		`nfs_exports = "/etc/nfs/../exports.d/shares.exports"`,
 		`nfs_exports = "/etc/exports.d"`,
-		`smb_conf = "/etc/exports.d/towerui-shares.conf"`,
+		`smb_conf = "/etc/exports.d/shares.conf"`,
 	} {
 		_, err := Parse([]byte(base+bad+"\n"), e)
-		if err == nil || !strings.Contains(err.Error(), "/etc/exports.d") || !strings.Contains(err.Error(), "/var/lib/nfs/towerui.exports") {
+		if err == nil || !strings.Contains(err.Error(), "/etc/exports.d") || !strings.Contains(err.Error(), "/var/lib/nfs/shares.exports") {
 			t.Errorf("%s: %v", bad, err)
 		}
 	}
-	for _, ok := range []string{`nfs_exports = "/var/lib/nfs/towerui.exports"`, `nfs_exports = "/etc/exports.dx/towerui.exports"`, `smb_conf = "/var/lib/samba/x.conf"`} {
+	// the names of a towerOS from before its public base (R173) stay configurable
+	for _, ok := range []string{`nfs_exports = "/var/lib/nfs/shares.exports"`, `nfs_exports = "/etc/exports.dx/shares.exports"`, `smb_conf = "/var/lib/samba/x.conf"`,
+		`smb_conf = "/var/lib/samba/towerui-shares.conf"`, `nfs_exports = "/var/lib/nfs/towerui.exports"`} {
 		if _, err := Parse([]byte(base+ok+"\n"), e); err != nil {
 			t.Errorf("%s: %v", ok, err)
 		}
