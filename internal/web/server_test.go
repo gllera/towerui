@@ -23,6 +23,16 @@ import (
 
 var testSecret = []byte(strings.Repeat("s", 32))
 
+// testHash is the bcrypt hash of the test password, hunter2, made once: under -race a hash takes
+// about 10 ms, which every server of the package's tests would otherwise pay.
+var testHash = sync.OnceValue(func() []byte {
+	h, err := bcrypt.GenerateFromPassword([]byte("hunter2"), bcrypt.MinCost)
+	if err != nil {
+		panic(err)
+	}
+	return h
+})
+
 type testServer struct {
 	*Server
 	fake   *runner.Fake
@@ -31,15 +41,30 @@ type testServer struct {
 	cookie *http.Cookie
 }
 
-// newTestServer serves the towertest scene. Its runner is a guardRunner, so every test also fails
-// when a mutation runs without the action lock or a command that is not a read runs outside
-// Tower's lock.
+// parallelized holds the tests parallel was called for: true once it made one parallel, false
+// for one captureLog keeps serial. A test can build two servers, and a second t.Parallel panics.
+var parallelized sync.Map
+
+// parallel runs t alongside the package's other parallel tests, once the serial ones are done,
+// unless captureLog keeps it serial. A subtest is left as it is: its parent decides.
+func parallel(t *testing.T) {
+	if strings.Contains(t.Name(), "/") {
+		return
+	}
+	if _, seen := parallelized.LoadOrStore(t, true); !seen {
+		t.Parallel()
+	}
+}
+
+// newTestServer serves the towertest scene, in a parallel test (parallel). Its runner is a
+// guardRunner, so every test also fails when a mutation runs without the action lock or a command
+// that is not a read runs outside Tower's lock.
 func newTestServer(t *testing.T) *testServer {
 	t.Helper()
-	hash, _ := bcrypt.GenerateFromPassword([]byte("hunter2"), bcrypt.MinCost)
+	parallel(t)
 	f := towertest.NewFake()
 	g := &guardRunner{Runner: f}
-	s, err := New(Options{Runner: g, PasswordHash: hash, Secret: testSecret, AutoLock: true, Now: func() time.Time { return time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC) },
+	s, err := New(Options{Runner: g, PasswordHash: testHash(), Secret: testSecret, AutoLock: true, Now: func() time.Time { return time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC) },
 		Protected: []string{"gateway"}, ISODir: "/mnt/hdd/isos", StateDir: t.TempDir(), Version: "v9.9.9-test"})
 	if err != nil {
 		t.Fatal(err)

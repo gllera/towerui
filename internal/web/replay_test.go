@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"golang.org/x/crypto/bcrypt"
-
 	"github.com/gllera/towerui/internal/runner"
 	"github.com/gllera/towerui/internal/tower"
 	"github.com/gllera/towerui/internal/towertest"
@@ -29,8 +27,8 @@ func replayLog(t *testing.T) runner.Call {
 // and no error banner (a section that failed, Tower unreachable, a failed read).
 func pagesRender(t *testing.T, f *runner.Fake) {
 	t.Helper()
-	hash, _ := bcrypt.GenerateFromPassword([]byte("hunter2"), bcrypt.MinCost)
-	s, err := New(Options{Runner: f, PasswordHash: hash, Secret: testSecret, AutoLock: true, ShareRepair: true,
+	parallel(t)
+	s, err := New(Options{Runner: f, PasswordHash: testHash(), Secret: testSecret, AutoLock: true, ShareRepair: true,
 		Protected: []string{"gateway"}, ISODir: "/mnt/hdd/isos", StateDir: t.TempDir(), Version: "v9.9.9-test"})
 	if err != nil {
 		t.Fatal(err)

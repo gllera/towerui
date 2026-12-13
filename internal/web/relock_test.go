@@ -77,8 +77,14 @@ func audits(ts *testServer, prefix string) int {
 	return n
 }
 
-// captureLog collects towerui's own log (not Tower's syslog) for the rest of the test.
+// captureLog collects towerui's own log (not Tower's syslog) for the rest of the test. That log
+// is the process's, so the test stays serial: call it before the test's server, which would
+// otherwise make the test parallel.
 func captureLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	if made, _ := parallelized.LoadOrStore(t, false); made.(bool) {
+		t.Fatal("captureLog after the test's server, which made the test parallel: call it first")
+	}
 	var b bytes.Buffer
 	prev := log.Writer()
 	log.SetOutput(&b)
@@ -344,8 +350,8 @@ func TestRelockWaitsOutAJob(t *testing.T) {
 // and is then tried under Tower's lock all the same, and again every RelockJobWait; the wait is
 // logged here once, and a try the lock refuses is not audited.
 func TestRelockTriesUnderAJobThatNeverEnds(t *testing.T) {
-	ts := relockServer(t)
 	logs := captureLog(t)
+	ts := relockServer(t)
 	sweep(ts, 0)
 	setJob(ts, runningJob)
 	argv := locked(tower.ArgvUnloadKey(puckDisk)...)
@@ -366,8 +372,8 @@ func TestRelockTriesUnderAJobThatNeverEnds(t *testing.T) {
 
 // A disk's wait on a job starts over, logged again, once the job ends or the disk stops being due.
 func TestRelockJobWaitStartsOver(t *testing.T) {
-	ts := relockServer(t)
 	logs := captureLog(t)
+	ts := relockServer(t)
 	sweep(ts, 0)
 	ts.fake.Set(runner.Result{Exit: 1, Stderr: []byte("dataset is busy")}, locked(tower.ArgvUnloadKey(puckDisk)...)...)
 	waits := func() int { return strings.Count(logs.String(), "relock "+puckDisk+": waiting") }

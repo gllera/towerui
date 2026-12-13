@@ -18,6 +18,7 @@ import (
 // read at each login.
 func newHashFileServer(t *testing.T, hashFile string) *testServer {
 	t.Helper()
+	parallel(t)
 	f := towertest.NewFake()
 	g := &guardRunner{Runner: f}
 	s, err := New(Options{Runner: g, PasswordHashFile: hashFile, Secret: testSecret, Now: func() time.Time { return time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC) },
