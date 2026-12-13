@@ -20,11 +20,15 @@ func (e *CmdError) Error() string {
 	if msg == "" {
 		msg = "no output"
 	}
-	argv := e.Argv
+	return fmt.Sprintf("%s: exit %d: %s", shown(e.Argv), e.Exit, msg)
+}
+
+// shown is argv as an error names it: a script by its $0 and parameters, never by its text.
+func shown(argv []string) string {
 	if len(argv) > 3 && argv[0] == "sh" && argv[1] == "-c" {
-		argv = argv[3:] // a script: its $0 and parameters, never its text
+		argv = argv[3:]
 	}
-	return fmt.Sprintf("%s: exit %d: %s", strings.Join(argv, " "), e.Exit, msg)
+	return strings.Join(argv, " ")
 }
 
 // read is output for a command that only reads Tower, marked as a read (runner.WithRead): one

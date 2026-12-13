@@ -270,7 +270,7 @@ type TimeoutError struct {
 }
 
 func (e *TimeoutError) Error() string {
-	return fmt.Sprintf("%s timed out after %s", strings.Join(e.Argv, " "), e.After.Round(100*time.Millisecond))
+	return fmt.Sprintf("%s timed out after %s", shown(e.Argv), e.After.Round(100*time.Millisecond))
 }
 
 // outputWithin is output under the command's own deadline (cmdBudget), as a read (runner.WithRead):

@@ -230,14 +230,18 @@ func hangOn(argv []string) func(context.Context, []string) (runner.Result, bool,
 }
 
 // One hung command (a suspended pool, a stuck libvirtd) times out on its own deadline, below the
-// page budget, and fails only its own section.
+// page budget, and fails only its own section. A hung script is named by its $0 and parameters,
+// as a failed one is (CmdError), never by its text.
 func TestGatherHungCommandFailsOnlyItsSection(t *testing.T) {
+	probe := tower.ArgvShareProbe(tower.DefaultSMBFile, tower.DefaultNFSFile)
 	for _, tc := range []struct {
 		argv    []string
 		section string
+		shown   []string
 	}{
-		{tower.ArgvZpoolStatus, "pools"},
-		{tower.ArgvDumpXML("gateway"), "vm gateway"},
+		{tower.ArgvZpoolStatus, "pools", tower.ArgvZpoolStatus},
+		{tower.ArgvDumpXML("gateway"), "vm gateway", tower.ArgvDumpXML("gateway")},
+		{probe, "shares", probe[3:]},
 	} {
 		f := towertest.NewFake()
 		f.Func = hangOn(tc.argv)
@@ -247,7 +251,7 @@ func TestGatherHungCommandFailsOnlyItsSection(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: a hung command must not fail Gather: %v", tc.section, err)
 		}
-		want := strings.Join(tc.argv, " ") + " timed out after "
+		want := strings.Join(tc.shown, " ") + " timed out after "
 		if got := st.Errors[tc.section]; !strings.HasPrefix(got, want) || len(st.Errors) != 1 {
 			t.Fatalf("%s: errors %v, want only %q...", tc.section, st.Errors, want)
 		}
