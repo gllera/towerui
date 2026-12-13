@@ -6,7 +6,7 @@ safety rules, the install and the deploy; this file is what to know before chang
 
 ## Commands
 
-    scripts/check.sh                 # the gate: vet, tests under -race, golangci-lint, Tower's userland
+    scripts/check.sh                 # the gate: golangci-lint (go vet in it), tests under -race, Tower's userland
     go test ./internal/web -update   # rewrite the golden pages after a markup change
     scripts/test-toweros.sh          # the tower, web and runner tests in BusyBox, in docker
     scripts/capture-real.sh          # record Tower's real output for the replay tests (read it before committing)

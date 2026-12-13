@@ -272,8 +272,9 @@ replaced.
     scripts/capture-real.sh          # from a box with SSH to Tower: record Tower's real output for the replay tests
     go build -o dist/towerui ./cmd/towerui
 
-`scripts/check.sh` runs `go vet ./...`, `go test -race ./...`, golangci-lint with the committed
-`.golangci.yml` (at zero issues), and `scripts/test-toweros.sh` when docker is available.
+`scripts/check.sh` runs golangci-lint with the committed `.golangci.yml` (at zero issues; go vet's
+analyzers are among its linters), `go test -race ./...`, and `scripts/test-toweros.sh` when docker
+is available.
 golangci-lint should be the version `.github/workflows/release.yml` pins: another version can
 report other issues, and check.sh warns when it is not.
 
