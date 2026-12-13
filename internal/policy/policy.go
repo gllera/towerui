@@ -454,15 +454,21 @@ func datasetOrRefuse(st *tower.State, ds string) (*tower.Dataset, error) {
 	return nil, refuse("no dataset %q", ds)
 }
 
-func needSnap(d *tower.Dataset, ds, snap string) error {
-	if snapIndex(d, snap) < 0 {
-		return refuse("no snapshot %s@%s", ds, snap)
+// snapOf is the dataset ds and the index of its snapshot snap, refused when either is missing or
+// ds is in the replica.
+func snapOf(st *tower.State, ds, snap string) (*tower.Dataset, int, error) {
+	d, err := datasetOrRefuse(st, ds)
+	if err != nil {
+		return nil, 0, err
 	}
-	return nil
-}
-
-func snapIndex(d *tower.Dataset, snap string) int {
-	return slices.IndexFunc(d.Snapshots, func(s tower.Snapshot) bool { return s.Name == snap })
+	i := slices.IndexFunc(d.Snapshots, func(s tower.Snapshot) bool { return s.Name == snap })
+	if i < 0 {
+		return nil, 0, refuse("no snapshot %s@%s", ds, snap)
+	}
+	if UnderBackups(ds) {
+		return nil, 0, refuseReplica(ds)
+	}
+	return d, i, nil
 }
 
 // CanSnapshotCreate: a recursive snapshot of ds also snapshots everything below it, so it must
@@ -492,15 +498,8 @@ func CanSnapshotCreate(st *tower.State, ds string, recursive bool) error {
 // README: [SNAP-1] Only ui-* snapshots can be destroyed; @p0, @pre, @cutover,
 // @cutover-prev and everything under hdd/backups/ are read-only.
 func CanSnapshotDestroy(st *tower.State, ds, snap, clones string, userrefs int) error {
-	d, err := datasetOrRefuse(st, ds)
-	if err != nil {
+	if _, _, err := snapOf(st, ds, snap); err != nil {
 		return err
-	}
-	if err := needSnap(d, ds, snap); err != nil {
-		return err
-	}
-	if UnderBackups(ds) {
-		return refuseReplica(ds)
 	}
 	if !Destroyable(ds, snap) {
 		return refuse("only ui-* snapshots can be destroyed here; %s@%s is not one", ds, snap)
@@ -544,15 +543,9 @@ func RollbackOwner(st *tower.State, ds string) string {
 // newer snapshot is a ui-* one, and only while no other VM has a path on the dataset or a disk or
 // path towerui cannot place. (The job's re-check on Tower is tower.ArgvRollback's script.)
 func CanRollback(st *tower.State, ds, snap string) (string, error) {
-	d, err := datasetOrRefuse(st, ds)
+	d, i, err := snapOf(st, ds, snap)
 	if err != nil {
 		return "", err
-	}
-	if err := needSnap(d, ds, snap); err != nil {
-		return "", err
-	}
-	if UnderBackups(ds) {
-		return "", refuseReplica(ds)
 	}
 	// DatasetOwners is only as complete as the VM and dataset reads behind it.
 	if err := partial(st, true, "datasets", "vms"); err != nil {
@@ -562,12 +555,8 @@ func CanRollback(st *tower.State, ds, snap string) (string, error) {
 	if owner == "" {
 		return "", refuse("%s is not the dataset of exactly one VM (owners: %s)", ds, strings.Join(st.DatasetOwners(ds), ", "))
 	}
-	if vm := st.VM(owner); vm == nil || vm.Active() {
-		state := "unknown"
-		if vm != nil {
-			state = vm.State
-		}
-		return "", refuse("%s is %s; shut it off before rolling back", owner, state)
+	if vm := st.VM(owner); vm.Active() {
+		return "", refuse("%s is %s; shut it off before rolling back", owner, vm.State)
 	}
 	// a rollback changes ds itself, not a clone that only takes its key from it
 	for i := range st.VMs {
@@ -580,7 +569,6 @@ func CanRollback(st *tower.State, ds, snap string) (string, error) {
 	if vm, p := unplaced(st, false, owner); vm != nil {
 		return "", refuseUnplaced(vm, p, ds)
 	}
-	i := snapIndex(d, snap)
 	var lost []string
 	for _, s := range d.Snapshots[i+1:] {
 		if !Destroyable(ds, s.Name) {
