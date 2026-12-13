@@ -2,10 +2,6 @@ package policy
 
 import (
 	"errors"
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -353,37 +349,4 @@ func TestUnreadSectionRefusal(t *testing.T) {
 	st = sceneWithFolders()
 	st.Unread = tower.SecMounts
 	refused(t, CanUnshareFolder(st, "Docs"), "Tower's mounts were not read")
-}
-
-// TestEveryRuleIsInTheMatrix: each exported Can* in this package has a row above, so a new rule
-// cannot skip the matrix.
-func TestEveryRuleIsInTheMatrix(t *testing.T) {
-	files, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fset := token.NewFileSet()
-	n := 0
-	for _, f := range files {
-		if strings.HasSuffix(f, "_test.go") {
-			continue
-		}
-		af, err := parser.ParseFile(fset, f, nil, parser.SkipObjectResolution)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, d := range af.Decls {
-			fd, ok := d.(*ast.FuncDecl)
-			if !ok || fd.Recv != nil || !fd.Name.IsExported() || !strings.HasPrefix(fd.Name.Name, "Can") {
-				continue
-			}
-			n++
-			if !slices.ContainsFunc(failClosedRows, func(c failClosed) bool { return strings.Fields(c.name)[0] == fd.Name.Name }) {
-				t.Errorf("%s (%s) has no row in failClosedRows", fd.Name.Name, f)
-			}
-		}
-	}
-	if n == 0 {
-		t.Fatal("no Can* rule found")
-	}
 }

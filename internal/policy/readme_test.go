@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -77,7 +78,7 @@ func readmeRules(t *testing.T) map[string]bool {
 }
 
 // Every "// README:" comment in this package names rules the README has, and every Can* function
-// carries one.
+// carries one and has a row in failClosedRows, so a new rule cannot skip the matrix.
 func TestREADMETagsNameTheRules(t *testing.T) {
 	rules := readmeRules(t)
 	entries, err := os.ReadDir(".")
@@ -124,6 +125,9 @@ func TestREADMETagsNameTheRules(t *testing.T) {
 				continue
 			}
 			funcs++
+			if !slices.ContainsFunc(failClosedRows, func(c failClosed) bool { return strings.Fields(c.name)[0] == fn.Name.Name }) {
+				t.Errorf("%s: %s has no row in failClosedRows", fset.Position(fn.Pos()), fn.Name.Name)
+			}
 			tagged := fn.Doc != nil && func() bool {
 				for _, c := range fn.Doc.List {
 					if strings.HasPrefix(c.Text, tagPrefix) {
