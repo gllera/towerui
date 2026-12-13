@@ -39,11 +39,7 @@ func TestCheckDomainXML(t *testing.T) {
 		"websocket":      {strings.Replace(x, "</devices>", "<graphics type='vnc' port='-1' websocket='-1' listen='127.0.0.1'/>\n  </devices>", 1), "websocket"},
 		"no name":        {strings.Replace(x, "<name>puck</name>", "", 1), "name"},
 	}
-	for k, c := range bad {
-		if _, err := tower.CheckDomainXML(c.xml); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: got %v, want an error containing %q", k, err, c.want)
-		}
-	}
+	refuses(t, bad)
 }
 
 func TestBlankXML(t *testing.T) {
@@ -301,6 +297,16 @@ func TestCheckDomainXMLSyntaxErrorHidesText(t *testing.T) {
 	}
 }
 
+// refuses checks that CheckDomainXML refuses each case's xml with an error that holds its want.
+func refuses(t *testing.T, cases map[string]struct{ xml, want string }) {
+	t.Helper()
+	for k, c := range cases {
+		if _, err := tower.CheckDomainXML(c.xml); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got %v, want an error containing %q", k, err, c.want)
+		}
+	}
+}
+
 // refusedAsUnknown checks that CheckDomainXML refuses x as an element, attribute or value towerui
 // does not accept (onlyAccepted): a shape the rule named passes, the allowlist does not.
 func refusedAsUnknown(t *testing.T, name, x string) {
@@ -445,7 +451,7 @@ func TestCheckDomainXMLReadsAlike(t *testing.T) {
 	disk := func(open, source string) string {
 		return open + "<source " + source + "/><target dev='vdb' bus='virtio'/></disk>"
 	}
-	for k, c := range map[string]struct{ xml, want string }{
+	refuses(t, map[string]struct{ xml, want string }{
 		"file under a prefix": {withDevice(t, disk("<disk type='file' device='disk'>",
 			"file='/mnt/hdd/backups/nvme/x.img' y:file='/mnt/nvme/vms/puck/x.img' xmlns:y='urn:x'")), "<source> has two file attributes"},
 		"prefixed file first": {withDevice(t, disk("<disk type='file' device='disk'>",
@@ -479,11 +485,7 @@ func TestCheckDomainXMLReadsAlike(t *testing.T) {
 			"<memory y:unit='b' xmlns:y='urn:x'>33554432</memory>", 1), "<memory> has unit under a namespace prefix"},
 		"device under a prefix alone": {withDevice(t, "<disk type='file' y:device='cdrom' xmlns:y='urn:x'><target dev='hdb' bus='ide'/><readonly/></disk>"),
 			"<disk> has device under a namespace prefix"},
-	} {
-		if _, err := tower.CheckDomainXML(c.xml); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: got %v, want an error containing %q", k, err, c.want)
-		}
-	}
+	})
 	// namespaces in the metadata, libvirt's opaque store, are fine: virt-install's libosinfo
 	// metadata and the real puck.v2's metadata from its previous host (libvirt's QEMU namespace is refused for what it
 	// hands QEMU: TestCheckDomainXMLRefusesTheQEMUNamespace); an attribute under a prefix of its own
@@ -513,7 +515,7 @@ func TestCheckDomainXMLRefusesTheQEMUNamespace(t *testing.T) {
 		return strings.Replace(x, "</domain>", "  "+elems+"\n</domain>", 1)
 	}
 	qemu := " xmlns:qemu='" + ns + "'"
-	for k, c := range map[string]struct{ xml, want string }{
+	refuses(t, map[string]struct{ xml, want string }{
 		"commandline, -vnc on the LAN": {in(qemu, "<qemu:commandline>\n    <qemu:arg value='-vnc'/>\n    <qemu:arg value='192.0.2.2:0'/>\n  </qemu:commandline>"),
 			"<commandline> is in libvirt's QEMU namespace"},
 		"commandline, -drive on the replica": {in(qemu, "<qemu:commandline>\n    <qemu:arg value='-drive'/>\n    <qemu:arg value='file=/dev/zvol/hdd/backups/nvme/vms/puck/disk0,format=raw,if=virtio'/>\n  </qemu:commandline>"),
@@ -527,11 +529,7 @@ func TestCheckDomainXMLRefusesTheQEMUNamespace(t *testing.T) {
 		"deprecation":     {in(qemu, "<qemu:deprecation behavior='crash'/>"), "<deprecation> is in libvirt's QEMU namespace"},
 		"in the metadata": {in(qemu, "<metadata><qemu:commandline><qemu:arg value='-S'/></qemu:commandline></metadata>"), "<commandline> is in libvirt's QEMU namespace"},
 		"in a device":     {withDevice(t, "<qemu:commandline xmlns:qemu='"+ns+"'><qemu:arg value='-S'/></qemu:commandline>"), "<commandline> is in libvirt's QEMU namespace"},
-	} {
-		if _, err := tower.CheckDomainXML(c.xml); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: got %v, want an error containing %q", k, err, c.want)
-		}
-	}
+	})
 	// the declaration alone hands QEMU nothing; an element named like one of the namespace's in
 	// another namespace is no part of it, and is refused as no element towerui accepts
 	if _, err := tower.CheckDomainXML(in(qemu, "<!-- no qemu: element -->")); err != nil {
@@ -592,7 +590,7 @@ func TestCheckDomainXMLReadsElementsAlike(t *testing.T) {
 		x = strings.Replace(x, "<"+elem+">", "<y:"+elem+" xmlns:y='urn:x'>", 1)
 		return strings.Replace(x, "</"+elem+">", "</y:"+elem+">", 1)
 	}
-	for k, c := range map[string]struct{ xml, want string }{
+	refuses(t, map[string]struct{ xml, want string }{
 		"two names on one line":       {with("<name>puck</name>", "<name>gateway</name><name>puck</name>"), "<domain> has two <name> elements"},
 		"two uuids on one line":       {with(uuid, "<uuid>"+gateway+"</uuid>"+uuid), "<domain> has two <uuid> elements"},
 		"a later name in a namespace": {with("<name>puck</name>", "<name>gateway</name>\n  <name xmlns='urn:x'>puck</name>"), "<name> in <domain> is in a namespace"},
@@ -622,11 +620,7 @@ func TestCheckDomainXMLReadsElementsAlike(t *testing.T) {
 		"an element in the name":          {with("<name>puck</name>", "<name>puck<x>.v2</x></name>"), "<name> holds an element"},
 		"an element in the uuid":          {with(uuid, strings.Replace(uuid, "</uuid>", "<x/></uuid>", 1)), "<uuid> holds an element"},
 		"an element in the vcpu":          {with("<vcpu placement='static'>14</vcpu>", "<vcpu placement='static'>1<x>6</x>4</vcpu>"), "<vcpu> holds an element"},
-	} {
-		if _, err := tower.CheckDomainXML(c.xml); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: got %v, want an error containing %q", k, err, c.want)
-		}
-	}
+	})
 	// read alike: elements named like one towerui reads where it reads none (metadata is
 	// libvirt's opaque store), a second <devices> (both read every disk in either), and every
 	// definition the tests and the towertest scene hold
@@ -819,7 +813,7 @@ func TestParseDomainXMLReadsHostPaths(t *testing.T) {
 // names (a virtiofsd socket towerui did not start), and one with a second <source>. A second
 // kernel, initrd or dtb, one in a namespace or holding an element, would be read two ways.
 func TestCheckDomainXMLFilesystems(t *testing.T) {
-	for k, c := range map[string]struct{ xml, want string }{
+	refuses(t, map[string]struct{ xml, want string }{
 		"volume":             {withDevice(t, "<filesystem type='volume'><source pool='backups' volume='x'/><target dir='vol'/></filesystem>"), `filesystem vol is type="volume"`},
 		"unknown type":       {withDevice(t, "<filesystem type='nfs'><source dir='/mnt/hdd/tank'/><target dir='x'/></filesystem>"), `filesystem x is type="nfs"`},
 		"socket only":        {withDevice(t, "<filesystem type='mount'><driver type='virtiofs'/><source socket='/run/v.sock'/><target dir='ext'/></filesystem>"), "filesystem ext has no <source dir=...>"},
@@ -835,11 +829,7 @@ func TestCheckDomainXMLFilesystems(t *testing.T) {
 		"two initrds":       {strings.Replace(puckFull(t), "<nvram ", "<initrd>/boot/i</initrd><initrd>/mnt/hdd/backups/i</initrd>\n    <nvram ", 1), "<os> has two <initrd> elements"},
 		"a kernel in a ns":  {strings.Replace(puckFull(t), "<nvram ", "<y:kernel xmlns:y='urn:x'>/boot/vmlinuz</y:kernel>\n    <nvram ", 1), "<kernel> in <os> is in a namespace"},
 		"an element in dtb": {strings.Replace(puckFull(t), "<nvram ", "<dtb>/<x>mnt/hdd/backups/</x>b.dtb</dtb>\n    <nvram ", 1), "<dtb> holds an element"},
-	} {
-		if _, err := tower.CheckDomainXML(c.xml); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: got %v, want an error containing %q", k, err, c.want)
-		}
-	}
+	})
 	for k, x := range map[string]string{
 		"virtiofs":         withDevice(t, "<filesystem type='mount' accessmode='passthrough'><driver type='virtiofs' queue='1024'/><binary xattr='on'/><source dir='/mnt/hdd/tank'/><target dir='tank'/></filesystem>"),
 		"9p, default type": withDevice(t, "<filesystem accessmode='mapped'><source dir='/mnt/hdd/tank'/><target dir='tank'/><readonly/></filesystem>"),
@@ -914,7 +904,7 @@ func TestCheckDomainXMLRefusesHostAccess(t *testing.T) {
 	inDomain := func(elem string) string {
 		return strings.Replace(puckFull(t), "  <features>", "  "+elem+"\n  <features>", 1)
 	}
-	for k, c := range map[string]struct{ xml, want string }{
+	refuses(t, map[string]struct{ xml, want string }{
 		// programs run as root
 		"virtiofsd binary":        {withDevice(t, fs("<binary path='/mnt/hdd/tank/virtiofsd'/>")), "filesystem tank has a <binary path=...>: libvirt would run that program as root"},
 		"an empty binary path":    {withDevice(t, fs("<binary path=''/>")), "filesystem tank has a <binary path=...>"},
@@ -991,11 +981,7 @@ func TestCheckDomainXMLRefusesHostAccess(t *testing.T) {
 		"server with no source":  {withDevice(t, "<interface type='server'/>"), `of type "server" has no <source>`},
 		"an address, prefixed":   {withDevice(t, "<interface type='server'><source y:address='192.0.2.2' xmlns:y='urn:x' port='1'/></interface>"), "<source> has address under a namespace prefix"},
 		"unknown interface type": {withDevice(t, "<interface type='socket'><source address='127.0.0.1'/></interface>"), `an <interface> of type "socket" is not one towerui knows`},
-	} {
-		if _, err := tower.CheckDomainXML(c.xml); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: got %v, want an error containing %q", k, err, c.want)
-		}
-	}
+	})
 	for k, x := range map[string]string{
 		"a pty serial":           withDevice(t, "<serial type='pty'><target port='1'/></serial>"),
 		"a usb tablet":           withDevice(t, "<input type='tablet' bus='usb'/>"),
@@ -1098,7 +1084,7 @@ func TestCheckDomainXMLAcceptsOnlyWhatTowerUIKnows(t *testing.T) {
 		}
 	}
 	inOS := func(e string) string { return strings.Replace(puckFull(t), "  </os>", "    "+e+"\n  </os>", 1) }
-	for k, c := range map[string]struct{ xml, want string }{
+	refuses(t, map[string]struct{ xml, want string }{
 		// the review's hazards
 		"libvirtd's socket":        {withDevice(t, "<channel type='unix'><source mode='connect' path='/run/libvirt/libvirt-sock'/><target type='virtio' name='x'/></channel>"), "<devices><channel><source> is not an element towerui accepts; edit it on Tower with virsh"},
 		"virtqemud's socket":       {withDevice(t, "<channel type='unix'><source mode='connect' path='/run/libvirt/virtqemud-sock'/><target type='virtio' name='x'/></channel>"), "<devices><channel><source> is not an element towerui accepts"},
@@ -1131,11 +1117,7 @@ func TestCheckDomainXMLAcceptsOnlyWhatTowerUIKnows(t *testing.T) {
 		"an element in a namespace": {withDevice(t, "<y:watchdog xmlns:y='urn:x' model='itco' action='reset'/>"), "<devices><watchdog> is in a namespace, which towerui does not accept"},
 		"a domain attribute":        {strings.Replace(puckFull(t), "<domain type='kvm'>", "<domain type='kvm' id='3'>", 1), "<domain> has id=, which towerui does not accept"},
 		"another domain type":       {strings.Replace(puckFull(t), "<domain type='kvm'>", "<domain type='qemu'>", 1), "<domain> type='qemu' is not a value towerui accepts"},
-	} {
-		if _, err := tower.CheckDomainXML(c.xml); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: got %v, want an error containing %q", k, err, c.want)
-		}
-	}
+	})
 }
 
 // A <varstore> (libvirt 12.3) is a file undefine --nvram deletes, as the NVRAM is: it is read,
@@ -1167,7 +1149,7 @@ func TestCheckDomainXMLReadsTheEmulator(t *testing.T) {
 		}
 		return strings.Replace(x, emu, new, 1)
 	}
-	for k, c := range map[string]struct{ xml, want string }{
+	refuses(t, map[string]struct{ xml, want string }{
 		"a comment decoy, a spaced tag": {with("<!-- " + emu + " -->\n    <emulator >/tmp/evil.sh</emulator >"), "the <emulator> must be /usr/bin/qemu-system-x86_64"},
 		"a CDATA decoy in the description": {strings.Replace(with("<emulator >/tmp/evil.sh</emulator >"), "<name>puck</name>", "<name>puck</name>\n  <description><![CDATA["+emu+"]]></description>", 1),
 			"the <emulator> must be /usr/bin/qemu-system-x86_64"},
@@ -1176,11 +1158,7 @@ func TestCheckDomainXMLReadsTheEmulator(t *testing.T) {
 		"text around it":   {with("<emulator> /usr/bin/qemu-system-x86_64</emulator>"), "the <emulator> must be /usr/bin/qemu-system-x86_64"},
 		"an element in it": {with("<emulator>/usr/bin/<x/>qemu-system-x86_64</emulator>"), "<emulator> holds an element"},
 		"in a namespace":   {with("<emulator xmlns='urn:x'>/tmp/evil.sh</emulator>\n    " + emu), "<emulator> in <devices> is in a namespace"},
-	} {
-		if _, err := tower.CheckDomainXML(c.xml); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: got %v, want an error containing %q", k, err, c.want)
-		}
-	}
+	})
 	// a comment beside the one emulator is fine, and so is the emulator's text split by a comment
 	for k, x := range map[string]string{
 		"a comment beside it": with("<!-- the QEMU towerOS ships -->\n    " + emu),
@@ -1197,18 +1175,14 @@ func TestCheckDomainXMLReadsTheEmulator(t *testing.T) {
 // VNC keymap from a host path: the name is the guest agent's alone, and a keymap is refused, as are
 // TPM profile attributes no definition carries.
 func TestCheckDomainXMLRefusesNamedHostPaths(t *testing.T) {
-	for k, c := range map[string]struct{ xml, want string }{
+	refuses(t, map[string]struct{ xml, want string }{
 		"a channel name through ..": {withDevice(t, "<channel type='unix'><target type='virtio' name='../../../../../../../../tmp/canary'/></channel>"),
 			"<devices><channel><target> name='../../../../../../../../tmp/canary' is not a value towerui accepts"},
 		"another channel name": {withDevice(t, "<channel type='unix'><target type='virtio' name='org.qemu.other'/></channel>"), "name='org.qemu.other' is not a value towerui accepts"},
 		"a VNC keymap":         {withDevice(t, "<graphics type='vnc' port='-1' keymap='/tmp/km-canary'/>"), "<devices><graphics> has keymap=, which towerui does not accept"},
 		"a TPM profile source": {strings.Replace(puckFull(t), "<profile name='default-v1'/>", "<profile source='local:restricted'/>", 1), "<devices><tpm><backend><profile> has source=, which towerui does not accept"},
 		"a TPM profile flag":   {strings.Replace(puckFull(t), "<profile name='default-v1'/>", "<profile name='default-v1' removeDisabled='check'/>", 1), "has removeDisabled=, which towerui does not accept"},
-	} {
-		if _, err := tower.CheckDomainXML(c.xml); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: got %v, want an error containing %q", k, err, c.want)
-		}
-	}
+	})
 }
 
 // libvirt refuses an IDE controller on a q35 machine, so a copy of gateway (pc-q35) with an ISO gets
