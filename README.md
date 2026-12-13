@@ -236,8 +236,8 @@ A GitHub release can take minutes to build and come back down, so the usual path
 straight from here: run the gate, `scripts/check.sh`, cross-build for the host, install through the
 same `towerui-update --from DIR` the release path uses, and verify. A build that does not serve is
 rolled back at once with `towerui-update --rollback`, and deploy.sh says which build it went back
-to. A build does not serve when the service is not active, the login page does not answer 200, or
-another version is installed. An install that fails once the new build is in place (the updater
+to. A build does not serve when the service is not active, the login page at the config's `listen`
+address does not answer 200 (over HTTPS, then HTTP), or another version is installed. An install that fails once the new build is in place (the updater
 cannot install itself, the build cannot report its version, or the unit's update, its reload or the
 restart fails) is rolled back the same way. towerui-update prints
 `towerui-update: the new build is in place` right after the swap, and deploy.sh goes by that line
@@ -251,9 +251,9 @@ build's. Instead it prints the check's ERROR lines and leaves the build installe
 fails, nothing is shipped and deploy.sh shows what failed. It warns when the commit is on no
 remote branch, as of the last fetch (nothing is fetched).
 
-    scripts/deploy.sh [HOST]         # the working tree, versioned git describe --tags --dirty;
-                                     # HOST is an ssh destination, bastion by default
-    scripts/deploy.sh --ref v0.6.12  # exactly that tag, as it is in git
+    scripts/deploy.sh HOST           # the working tree, versioned git describe --tags --dirty;
+                                     # HOST is an ssh destination
+    scripts/deploy.sh --ref v0.6.12 HOST  # exactly that tag, as it is in git
     git push origin main vX          # the tag afterwards, for the release record
 
 A pushed tag builds the GitHub release (`.github/workflows/release.yml`), which runs the same

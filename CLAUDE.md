@@ -10,7 +10,7 @@ safety rules, the install and the deploy; this file is what to know before chang
     go test ./internal/web -update   # rewrite the golden pages after a markup change
     scripts/test-toweros.sh          # the tower, web and runner tests in BusyBox, in docker
     scripts/capture-real.sh          # record Tower's real output for the replay tests (read it before committing)
-    scripts/deploy.sh [--ref TAG]    # gate, build, install on HOST, verify, roll back a build that does not serve
+    scripts/deploy.sh [--ref TAG] HOST   # gate, build, install on HOST, verify, roll back a build that does not serve
     scripts/test-toweros-module.sh DIR   # the towerOS module under the engine of the towerOS tree DIR, in docker
 
 Deploying changes what runs against Tower: do it only when asked.

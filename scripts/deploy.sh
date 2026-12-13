@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
-# deploy.sh [--ref REF] [HOST] — check (scripts/check.sh), cross-build towerui here and install it
-# on HOST (default bastion) through towerui-update --from, then verify the service. About half a
+# deploy.sh [--ref REF] HOST — check (scripts/check.sh), cross-build towerui here and install it
+# on HOST, an ssh destination, through towerui-update --from, then verify the service. About half a
 # minute, against the minutes a GitHub release takes to build and come back down.
 #
 # The version baked in is `git describe --tags --dirty`, so an untagged build reports where it came
 # from (v0.6.12-1-gabc1234, or v0.6.12-dirty). --ref builds a tag or commit as it is in git, so
 # `deploy.sh --ref v0.6.12` ships exactly that release. Push the tag afterwards for the record.
 #
-# A build that does not serve (the service is not active, the login page does not answer 200, or
-# another version is running), or that towerui-update fails on once it has installed it, is undone
-# at once with towerui-update --rollback. A failed
-# `towerui check` leaves the build installed: it fails on Tower's state (a reboot, one VM that
-# cannot be read) as readily as on the build's, so it shows its ERROR lines and the rollback is
-# the operator's call.
+# A build that does not serve (the service is not active, the login page at the config's listen
+# address does not answer 200 over HTTPS or HTTP, or another version is running), or that
+# towerui-update fails on once it has installed it, is undone at once with towerui-update
+# --rollback. A failed `towerui check` leaves the build installed: it fails on Tower's state (a
+# reboot, one VM that cannot be read) as readily as on the build's, so it shows its ERROR lines and
+# the rollback is the operator's call.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ref=
 if [ "${1:-}" = --ref ]; then ref=${2:?--ref needs a tag or commit}; shift 2; fi
-host=${1:-bastion}
+if [ $# -ne 1 ]; then echo "usage: deploy.sh [--ref REF] HOST" >&2; exit 2; fi
+host=$1
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -70,11 +71,16 @@ scp -q "$dist"/* "$host:$remote/"
 # (255 is ssh's) means the host could not be asked.
 serving() {
   ssh -o BatchMode=yes "$host" "want='$1'"'
-    port=$(sed -n "s/^listen *= *\"[^:]*:\([0-9]*\)\"/\1/p" ~/.config/towerui/config.toml)
+    # the listen address of the config (127.0.0.1:8095, the default, when it names none; loopback
+    # for one that names a port alone)
+    addr=$(sed -n "s/^listen *= *\"\([^\"]*\)\".*/\1/p" ~/.config/towerui/config.toml)
+    case $addr in ""|:*) addr=127.0.0.1${addr:-:8095} ;; esac
     # the service was restarted a moment ago: give it up to 5 s to listen (curl prints 000 for a
-    # refused connection)
+    # refused connection). HTTPS first, for a towerui that serves it itself ([tls], a certificate
+    # of its own or self-signed, hence -k), then HTTP, which a TLS listener answers with 400.
     for _ in 1 2 3 4 5 6 7 8 9 10; do
-      code=$(curl -s -o /dev/null -w %{http_code} "127.0.0.1:${port:-8095}/login")
+      code=$(curl -gks -o /dev/null -w "%{http_code}" "https://$addr/login")
+      [ "$code" = 200 ] || code=$(curl -gs -o /dev/null -w "%{http_code}" "http://$addr/login")
       [ "$code" = 200 ] && break
       sleep 0.5
     done
