@@ -335,3 +335,19 @@ func flatten(calls [][]string) []string {
 	}
 	return out
 }
+
+// A typed list is trimmed of every Unicode space at its ends, as well as split on the separators:
+// a non-breaking space pasted around a name is no item of its own.
+func TestListItemsTrimsUnicodeSpace(t *testing.T) {
+	for in, want := range map[string][]string{
+		"":                 nil,
+		" , ;":             nil,
+		" ":                nil,
+		"\v alice, bob;\f": {"alice", "bob"},
+		" alice bob ":      {"alice", "bob"},
+	} {
+		if got := listItems(in); !slices.Equal(got, want) {
+			t.Errorf("listItems(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

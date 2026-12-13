@@ -23,7 +23,7 @@ func (s *Server) towerAddr() string {
 // listItems turns a typed list (spaces, commas or semicolons between items) into its items; nil
 // when there are none.
 func listItems(v string) []string {
-	l := strings.FieldsFunc(v, func(r rune) bool { return strings.ContainsRune(" \t\n\r,;", r) })
+	l := strings.FieldsFunc(strings.TrimSpace(v), func(r rune) bool { return strings.ContainsRune(" \t\n\r,;", r) })
 	if len(l) == 0 {
 		return nil
 	}
