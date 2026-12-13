@@ -49,9 +49,8 @@ const sshdMaxSessions = 10
 // conn is one connection to Tower and the sessions this runner has open on it.
 type conn struct {
 	*ssh.Client
-	open    int           // sessions counted from getClient until their open fails or is given up, or Run closes them; under SSH.mu
-	retired bool          // no longer handed out (refused, retire, watch): closed once open drops to zero
-	dead    chan struct{} // closed by watch once the transport has ended
+	open    int  // sessions counted from getClient until their open fails or is given up, or Run closes them; under SSH.mu
+	retired bool // no longer handed out (refused, retire, watch): closed once open drops to zero
 }
 
 func NewSSH(cfg SSHConfig) (*SSH, error) {
@@ -174,18 +173,15 @@ func (s *SSH) runDial(st *dialState, gen uint64) {
 
 // newConn makes the conn of a client just dialled, watched (watch) until its transport ends.
 func (s *SSH) newConn(cl *ssh.Client) *conn {
-	c := &conn{Client: cl, dead: make(chan struct{})}
+	c := &conn{Client: cl}
 	go s.watch(c)
 	return c
 }
 
 // watch waits for c's transport to end, however it ends (the link reset or closed, c closed here;
-// a link that goes silent is caught by the open timer, not here), and retires c then, before it
-// closes c.dead: it is no longer handed out, so the next Run dials a fresh connection at once, and
-// an open still waiting on it is given up (start). An open on a connection whose transport has
-// ended would fail at once, but one sent as it ends may never be answered: x/crypto/ssh registers
-// its channel after the mux has dropped its channels, and its write does not fail yet. The
-// sessions open on c ended with the transport. watch ends with c.
+// a link that goes silent is caught by the open timer, not here), and retires c then: it is no
+// longer handed out, so the next Run dials a fresh connection at once instead of failing an open on
+// c first. The sessions open on c ended with the transport. watch ends with c.
 func (s *SSH) watch(c *conn) {
 	_ = c.Wait()
 	s.mu.Lock()
@@ -194,7 +190,6 @@ func (s *SSH) watch(c *conn) {
 	}
 	c.retired = true
 	s.mu.Unlock()
-	close(c.dead)
 }
 
 // drop forgets c if it is still the current client, so the next Run dials again.
@@ -307,10 +302,6 @@ func (s *SSH) refused(c *conn) bool {
 // errOpenTimeout means Tower did not answer a session open or start within openTimeout.
 var errOpenTimeout = errors.New("session open timed out")
 
-// errOpenLost means the connection's transport ended before the session opened: the command was
-// never sent.
-var errOpenLost = errors.New("connection lost before the session opened")
-
 // start opens a session on c, whose count getClient took, and starts the command. Whether the link
 // is dead is decided by its own timer (openTimeout, independent of the caller's budget, which
 // queueing may have eaten): only when that fires is the client dropped, which unblocks the opener
@@ -325,11 +316,10 @@ var errOpenLost = errors.New("connection lost before the session opened")
 // opening or the open given up, is settled once (settle), so exactly one of the two happens: the
 // command is sent, or the session is closed unused. A command already sent when the timer or the
 // ctx ends is a start given up, and its session is closed when the start is answered.
-// When c's transport ends (watch) before the session has opened, the open is given up then, as at
-// the timer but with no link left to drop: start reports errOpenLost, which Run tries on a fresh
-// connection since the command was never sent, or, once the ctx has ended, the count is given back
-// then rather than at the timer. A command on its way when the transport ends is answered at once,
-// its channel gone with the transport.
+// When c's transport ends before the session has opened, x/crypto/ssh fails the open at once with
+// io.EOF, an open sent as it ends included: the command was never sent, and Run tries it on a fresh
+// connection. A command on its way when the transport ends is answered at once, its channel gone
+// with the transport.
 // sent reports a failure of the exec request itself, which sshd may have received: the command
 // may be running on Tower, so it must not be sent again.
 func (s *SSH) start(ctx context.Context, c *conn, cmd string, stdin []byte, out, errb *bytes.Buffer) (sess *ssh.Session, sent bool, err error) {
@@ -380,49 +370,32 @@ func (s *SSH) start(ctx context.Context, c *conn, cmd string, stdin []byte, out,
 		release()
 	}
 	// Once the open is given up first (settle), a session that still opens is closed by the opener
-	// itself, so nothing needs to wait for the opener: an open sent as the transport ended never
-	// returns.
-	dead := c.dead
-	for {
-		select {
-		case o := <-ch:
-			timer.Stop()
-			return o.sess, o.sent, o.err
-		case <-dead:
-			if settle() {
-				timer.Stop()
-				release()
-				return nil, false, errOpenLost
-			}
-			dead = nil // the command is on its way, and its answer comes now
-		case <-timer.C:
-			if !settle() { // the command is on its way: close its session once the start is answered
-				go func() { late(<-ch) }()
-			}
-			giveUp()
-			return nil, false, errOpenTimeout
-		case <-ctx.Done():
-			gaveUp := settle() // as at the timer
-			go func() {
-				defer timer.Stop()
-				select {
-				case o := <-ch:
-					late(o)
-				case <-dead: // no link left to drop at the timer
-					if gaveUp {
-						release()
-					} else {
-						late(<-ch) // answered at once
-					}
-				case <-timer.C:
-					giveUp()
-					if !gaveUp {
-						late(<-ch)
-					}
-				}
-			}()
-			return nil, false, ctx.Err()
+	// itself, so nothing needs to wait for the opener.
+	select {
+	case o := <-ch:
+		timer.Stop()
+		return o.sess, o.sent, o.err
+	case <-timer.C:
+		if !settle() { // the command is on its way: close its session once the start is answered
+			go func() { late(<-ch) }()
 		}
+		giveUp()
+		return nil, false, errOpenTimeout
+	case <-ctx.Done():
+		gaveUp := settle() // as at the timer
+		go func() {
+			defer timer.Stop()
+			select {
+			case o := <-ch:
+				late(o)
+			case <-timer.C:
+				giveUp()
+				if !gaveUp {
+					late(<-ch)
+				}
+			}
+		}()
+		return nil, false, ctx.Err()
 	}
 }
 
@@ -461,9 +434,8 @@ func (s *SSH) Run(ctx context.Context, argv []string, stdin []byte) (Result, err
 			break
 		}
 		// An exec request lost with its channel (EOF) most likely went with the link: c is retired,
-		// so the next Run dials a fresh connection instead of opening a session on one x/crypto/ssh
-		// may still be tearing down (that open would wait out its timer), and any session still in
-		// flight there runs to its end.
+		// so the next Run dials a fresh connection instead of trying this one first, and any session
+		// still in flight there runs to its end.
 		if sent && errors.Is(err, io.EOF) {
 			s.retire(c)
 		}
