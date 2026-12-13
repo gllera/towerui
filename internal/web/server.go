@@ -102,10 +102,9 @@ type Server struct {
 	repair repairState
 }
 
-// parsePage parses the page templates/<name>.html with the layout and the partials; pageName
-// gives the layout the page's name.
+// parsePage parses the page templates/<name>.html with the layout and the partials.
 func parsePage(name string) (*template.Template, error) {
-	return template.New("layout.html").Funcs(funcs).Funcs(template.FuncMap{"pageName": func() string { return name }}).
+	return template.New("layout.html").Funcs(funcs).
 		ParseFS(assets, "templates/layout.html", "templates/partials.html", "templates/"+name+".html")
 }
 

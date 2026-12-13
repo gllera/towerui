@@ -167,7 +167,7 @@ func (s *Server) vmNewPreview(w http.ResponseWriter, r *http.Request) {
 	} else {
 		d.XML, d.Preview = tower.BlankXML(tower.BlankSpec{Name: f.Name, MemoryGiB: f.MemoryGiB, VCPUs: f.VCPUs, ISO: s.isoPath(f.ISO)}), true
 	}
-	s.render(w, r, "vmnew", http.StatusOK, page{Title: "New VM", Self: "/vm/new", State: st, Data: d})
+	s.render(w, r, "vmnew", http.StatusOK, page{Title: "New VM", Self: "/vm/new", Data: d})
 }
 
 // checkNewXML: the (possibly edited) XML passes tower.CheckDomainXML and still describes the VM
@@ -312,7 +312,7 @@ func (s *Server) vmNewCreate(w http.ResponseWriter, r *http.Request) {
 	form.VCPUs, _ = strconv.Atoi(r.PostFormValue("vcpus"))
 	form.DiskGiB, _ = strconv.Atoi(r.PostFormValue("disk"))
 	fail := func(st *tower.State, err error) { // the preview again, with the operator's text kept
-		s.render(w, r, "vmnew", http.StatusOK, page{Title: "New VM", State: st, Data: vmNewData{Form: form, XML: xml, Preview: true, Error: err.Error()}})
+		s.render(w, r, "vmnew", http.StatusOK, page{Title: "New VM", Data: vmNewData{Form: form, XML: xml, Preview: true, Error: err.Error()}})
 	}
 	s.mutate(w, r, mutation{Back: "/", Action: "vm-create", Target: name, Fail: fail}, func(_ *mutation, st *tower.State) (outcome, error) {
 		f, err := parseNewVMForm(r, st, s.isos(r.Context()))
@@ -380,7 +380,7 @@ func (s *Server) vmCopyPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st, _ := s.stateFor(r.Context(), vmRead)
-	p := page{Title: "Copy " + src, State: st}
+	p := page{Title: "Copy " + src}
 	if st != nil {
 		vm := st.VM(src)
 		if vm == nil {
@@ -423,7 +423,7 @@ func (s *Server) vmCopyPreview(w http.ResponseWriter, r *http.Request) {
 	} else {
 		d.Preview = true
 	}
-	s.render(w, r, "vmcopy", http.StatusOK, page{Title: "Copy " + src, Self: back, State: st, Data: d})
+	s.render(w, r, "vmcopy", http.StatusOK, page{Title: "Copy " + src, Self: back, Data: d})
 }
 
 func (s *Server) vmCopyCreate(w http.ResponseWriter, r *http.Request) {
@@ -440,7 +440,7 @@ func (s *Server) vmCopyCreate(w http.ResponseWriter, r *http.Request) {
 	uuid, iso, xml := r.PostFormValue("uuid"), r.PostFormValue("iso"), r.PostFormValue("xml")
 	fail := func(st *tower.State, err error) { // the preview again, with the operator's text kept
 		d := vmCopyData{Src: src, Name: name, ISO: iso, UUID: uuid, XML: xml, Preview: true, Devs: hostdevs(st, src), Error: err.Error()}
-		s.render(w, r, "vmcopy", http.StatusOK, page{Title: "Copy " + src, State: st, Data: d})
+		s.render(w, r, "vmcopy", http.StatusOK, page{Title: "Copy " + src, Data: d})
 	}
 	s.mutate(w, r, mutation{Back: "/", Action: "vm-copy", Target: name, Fail: fail}, func(_ *mutation, st *tower.State) (outcome, error) {
 		if err := policy.CanCopy(st, src, name); err != nil {
@@ -492,7 +492,7 @@ func (s *Server) vmXMLPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st, _ := s.stateFor(r.Context(), vmRead)
-	p := page{Title: name + " XML", State: st}
+	p := page{Title: name + " XML"}
 	if st != nil {
 		vm := st.VM(name)
 		if vm == nil {
@@ -520,7 +520,7 @@ func (s *Server) vmXMLPost(w http.ResponseWriter, r *http.Request) {
 	}
 	xml := r.PostFormValue("xml")
 	fail := func(st *tower.State, err error) { // the editor again, with the operator's text kept
-		s.render(w, r, "vmxml", http.StatusOK, page{Title: name + " XML", State: st, Data: vmXMLData{Name: name, XML: xml, Error: err.Error()}})
+		s.render(w, r, "vmxml", http.StatusOK, page{Title: name + " XML", Data: vmXMLData{Name: name, XML: xml, Error: err.Error()}})
 	}
 	s.mutate(w, r, mutation{Back: "/", Action: "vm-define", Target: name, Fail: fail}, func(_ *mutation, st *tower.State) (outcome, error) {
 		vm, err := tower.CheckDomainXML(xml)
