@@ -340,13 +340,13 @@ func flatten(calls [][]string) []string {
 // a non-breaking space pasted around a name is no item of its own.
 func TestListItemsTrimsUnicodeSpace(t *testing.T) {
 	for in, want := range map[string][]string{
-		"":                  nil,
-		" , ;":              nil,
-		" ":                 nil,
-		"\v alice, bob;\f":  {"alice", "bob"},
-		" alice ":           {"alice"},
-		"\u00a0alice\u00a0": {"alice"},
-		" alice bob ":       {"alice", "bob"},
+		"":                      nil,
+		" , ;":                  nil,
+		"\u00a0":                nil,
+		"\v alice, bob;\f":      {"alice", "bob"},
+		" alice ":               {"alice"},
+		"\u00a0alice\u00a0":     {"alice"},
+		"\u00a0alice bob\u00a0": {"alice", "bob"},
 	} {
 		if got := listItems(in); !slices.Equal(got, want) {
 			t.Errorf("listItems(%q) = %q, want %q", in, got, want)
