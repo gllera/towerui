@@ -505,8 +505,10 @@ func startBlackholeProxy(t *testing.T, target string) *blackholeProxy {
 
 func TestSSHBlackholedConnectionTimesOutAndRecovers(t *testing.T) {
 	t.Parallel()
-	// Recovery depends on the open/start timer (here 400ms), not on the caller's ctx. The dials get
-	// 10 s, so that a loaded machine cannot make one overrun its timeout.
+	// Recovery depends on the open/start timer (here 400ms), not on the caller's ctx: a caller whose
+	// ctx ends first leaves the timer running, and it drops the silent link and gives the open's
+	// count back on its own, with no later Run needed. The dials get 10 s, so that a loaded machine
+	// cannot make one overrun its timeout.
 	for _, tc := range []struct {
 		name   string
 		ctx    time.Duration
@@ -526,6 +528,9 @@ func TestSSHBlackholedConnectionTimesOutAndRecovers(t *testing.T) {
 			if _, err := r.Run(context.Background(), []string{"one"}, nil); err != nil {
 				t.Fatal(err)
 			}
+			r.mu.Lock()
+			c := r.client
+			r.mu.Unlock()
 			p.blackhole() // only the existing connection dies; a new one works
 			ctx, cancel := context.WithTimeout(context.Background(), tc.ctx)
 			defer cancel()
@@ -537,6 +542,11 @@ func TestSSHBlackholedConnectionTimesOutAndRecovers(t *testing.T) {
 			if d := time.Since(start); d > tc.maxDur {
 				t.Fatalf("Run took %v, want <= %v", d, tc.maxDur)
 			}
+			within(t, 2*time.Second, "the open timer to drop the silent link its caller left", func() bool {
+				r.mu.Lock()
+				defer r.mu.Unlock()
+				return r.client != c && c.open == 0
+			})
 			for i := 0; ; i++ {
 				res, err := r.Run(context.Background(), []string{"three"}, nil)
 				if err == nil {

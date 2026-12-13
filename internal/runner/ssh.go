@@ -316,10 +316,10 @@ var errOpenTimeout = errors.New("session open timed out")
 // opening or the open given up, is settled once (settle), so exactly one of the two happens: the
 // command is sent, or the session is closed unused. A command already sent when the timer or the
 // ctx ends is a start given up, and its session is closed when the start is answered.
-// When c's transport ends before the session has opened, x/crypto/ssh fails the open at once with
-// io.EOF, an open sent as it ends included: the command was never sent, and Run tries it on a fresh
-// connection. A command on its way when the transport ends is answered at once, its channel gone
-// with the transport.
+// When c's transport ends before the session has opened, x/crypto/ssh fails the open at once
+// (io.EOF, or the transport's write error), an open sent as it ends included: the command was never
+// sent, and Run tries it on a fresh connection. A command on its way when the transport ends is
+// answered at once, its channel gone with the transport.
 // sent reports a failure of the exec request itself, which sshd may have received: the command
 // may be running on Tower, so it must not be sent again.
 func (s *SSH) start(ctx context.Context, c *conn, cmd string, stdin []byte, out, errb *bytes.Buffer) (sess *ssh.Session, sent bool, err error) {
