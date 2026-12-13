@@ -274,7 +274,7 @@ replaced.
 
 `scripts/check.sh` runs golangci-lint with the committed `.golangci.yml` (at zero issues; go vet's
 analyzers are among its linters), `go test -race ./...`, and `scripts/test-toweros.sh` when docker
-is available.
+is available, alongside the race tests.
 golangci-lint should be the version `.github/workflows/release.yml` pins: another version can
 report other issues, and check.sh warns when it is not.
 

@@ -17,13 +17,18 @@ if ! docker image inspect "$image" >/dev/null 2>&1; then
 fi
 bins=$(mktemp -d)
 trap 'rm -rf "$bins"' EXIT
-# one binary per package, named <package>.test; as with go test, a package's output is shown only
-# when it fails
+# one binary per package, named <package>.test; the three run at once, and as with go test a
+# package's output is shown only when it fails
 CGO_ENABLED=0 go test -c -o "$bins/" ./internal/tower ./internal/web ./internal/runner
+declare -A pid
+for p in tower web runner; do
+  docker run --rm --network none --user 0:0 -v "$PWD:/src:ro" -v "$bins:/bins:ro" \
+    -w "/src/internal/$p" "$image" "/bins/$p.test" >"$bins/$p.log" 2>&1 &
+  pid[$p]=$!
+done
 failed=
 for p in tower web runner; do
-  if docker run --rm --network none --user 0:0 -v "$PWD:/src:ro" -v "$bins:/bins:ro" \
-    -w "/src/internal/$p" "$image" "/bins/$p.test" >"$bins/$p.log" 2>&1; then
+  if wait "${pid[$p]}"; then
     echo "test-toweros: ok   internal/$p"
   else
     cat "$bins/$p.log" >&2
