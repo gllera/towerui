@@ -249,16 +249,11 @@ func TestIsProtectedVM(t *testing.T) {
 	}
 }
 
-// parsedVM is what ParseDomainXML reads from a minimal definition of name with these devices: the
-// VM as the state and the XML editor see it.
+// parsedVM is what ParseDomainXML reads from a minimal definition of name with its own NVRAM and
+// these devices: the VM as the state and the XML editor see it.
 func parsedVM(t *testing.T, name, uuid, devices string) tower.VM {
 	t.Helper()
-	vm, err := tower.ParseDomainXML([]byte("<domain type='kvm'><name>" + name + "</name><uuid>" + uuid + "</uuid>" +
-		"<memory unit='KiB'>1048576</memory><os><nvram>" + tower.NVRAMPath(name) + "</nvram></os><devices>" + devices + "</devices></domain>"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return vm
+	return domain(t, name, uuid, "<nvram>"+tower.NVRAMPath(name)+"</nvram>", devices)
 }
 
 // A disk towerui cannot place on a dataset (a zvol by its minor or a by-id alias, a relative

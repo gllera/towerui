@@ -18,17 +18,24 @@ func hostPathsScene() *tower.State {
 	return st
 }
 
-// winWith is Desktop 11's definition, its own disk and NVRAM, with os added to its <os> and
-// devices to its <devices>, as ParseDomainXML reads it.
-func winWith(t *testing.T, os, devices string) tower.VM {
+// domain is what ParseDomainXML reads from a minimal definition of name and uuid, with os as the
+// content of its <os> and devices as its <devices>.
+func domain(t *testing.T, name, uuid, os, devices string) tower.VM {
 	t.Helper()
-	vm, err := tower.ParseDomainXML([]byte("<domain type='kvm'><name>Desktop 11</name><uuid>" + winUUID + "</uuid><memory unit='KiB'>1048576</memory>" +
-		"<os>" + os + "<nvram>" + tower.NVRAMPath("Desktop 11") + "</nvram></os><devices>" +
-		"<disk type='file' device='disk'><source file='/mnt/nvme/vms/Desktop 11/vdisk1.img'/><target dev='hdc' bus='virtio'/></disk>" + devices + "</devices></domain>"))
+	vm, err := tower.ParseDomainXML([]byte("<domain type='kvm'><name>" + name + "</name><uuid>" + uuid + "</uuid>" +
+		"<memory unit='KiB'>1048576</memory><os>" + os + "</os><devices>" + devices + "</devices></domain>"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return vm
+}
+
+// winWith is Desktop 11's definition, its own disk and NVRAM, with os added to its <os> and
+// devices to its <devices>.
+func winWith(t *testing.T, os, devices string) tower.VM {
+	t.Helper()
+	return domain(t, "Desktop 11", winUUID, os+"<nvram>"+tower.NVRAMPath("Desktop 11")+"</nvram>",
+		"<disk type='file' device='disk'><source file='/mnt/nvme/vms/Desktop 11/vdisk1.img'/><target dev='hdc' bus='virtio'/></disk>"+devices)
 }
 
 func folder(dir string) string {
@@ -273,10 +280,7 @@ func TestCanDeleteReadsTheNVRAMAsLibvirtDoes(t *testing.T) {
 		"another VM's, by ..":    {"<nvram>/etc/libvirt/qemu/nvram/x/../gateway_VARS.fd</nvram>", "small's <nvram> is /etc/libvirt/qemu/nvram/gateway_VARS.fd, not its own"},
 	} {
 		st := scene()
-		vm, err := tower.ParseDomainXML([]byte("<domain type='kvm'><name>small</name><memory unit='KiB'>1048576</memory><os>" + c.nvram + "</os><devices/></domain>"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		vm := domain(t, "small", "", c.nvram, "")
 		vm.State = "shut off"
 		*st.VM("small") = vm
 		t.Run(k, func(t *testing.T) { refused(t, CanDelete(st, "small", protectedVMs), c.want) })
@@ -288,10 +292,7 @@ func TestCanDeleteReadsTheNVRAMAsLibvirtDoes(t *testing.T) {
 		"none":                   "",
 	} {
 		st := scene()
-		vm, err := tower.ParseDomainXML([]byte("<domain type='kvm'><name>small</name><memory unit='KiB'>1048576</memory><os>" + nvram + "</os><devices/></domain>"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		vm := domain(t, "small", "", nvram, "")
 		vm.State = "shut off"
 		*st.VM("small") = vm
 		if err := CanDelete(st, "small", protectedVMs); err != nil {

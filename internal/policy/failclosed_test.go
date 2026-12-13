@@ -60,11 +60,6 @@ var (
 		d.KeyStatus, d.Mounted, d.MountedOn = "available", true, "/mnt/nvme/vault"
 	})
 	smokedUpdates = []tower.UpdateEntry{{ID: "toweros-20261012.1"}}
-	// withData is the scene with a plain filesystem nvme/data mounted at /mnt/nvme/data
-	withData = func(st *tower.State) {
-		st.Datasets = append(st.Datasets, tower.Dataset{Name: "nvme/data", Mountpoint: "/mnt/nvme/data", Mounted: true})
-	}
-	pinnedData = sceneWith(uuidPinned, withData)
 	// lostShutOff has a shut-off VM whose disk towerui cannot place (a zvol by its minor)
 	lostShutOff = sceneWith(keyLoaded, func(st *tower.State) {
 		st.VMs = append(st.VMs, tower.VM{Name: "lost", State: "shut off", MemoryKiB: 1 << 20, Disks: []tower.Disk{{Device: "disk", Source: "/dev/zd32", Target: "vdb"}}})
@@ -182,7 +177,7 @@ var failClosedRows = []failClosed{
 		},
 		reads: "datasets self",
 		why:   "as CanEdit, and the new disks resolve by mountpoint property or zvol path, not the mounts"},
-	{name: "CanDefine with a folder and a kernel", vm: "Desktop 11", scene: pinnedData,
+	{name: "CanDefine with a folder and a kernel", vm: "Desktop 11", scene: hostPathsScene,
 		call: func(st *tower.State) error {
 			vm := foldersAndBoot
 			vm.Name, vm.UUID, vm.NVRAM, vm.MemoryKiB = "Desktop 11", winUUID, tower.NVRAMPath("Desktop 11"), 1<<20
@@ -191,7 +186,7 @@ var failClosedRows = []failClosed{
 		},
 		reads: "datasets self",
 		why:   "as CanDefine, and the folder and the boot files resolve by mountpoint property, not the mounts"},
-	{name: "CanHostPaths", scene: sceneWith(scene, withData),
+	{name: "CanHostPaths", scene: hostPathsScene,
 		call:  func(st *tower.State) error { return CanHostPaths(st, foldersAndBoot) },
 		reads: "datasets",
 		why:   "a path is placed by the datasets' mountpoint properties and zvol names, not the mounts; the VM is the definition's, not one read; no share, memory or pool counts"},
