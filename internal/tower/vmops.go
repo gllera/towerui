@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -392,9 +393,6 @@ func ArgvPromote(ds string) []string { return []string{"zfs", "promote", ds} }
 func ArgvDestroyRecursive(ds string) []string {
 	return []string{"zfs", "destroy", "-r", ds}
 }
-func ArgvSnapTxg(ds, snap string) []string {
-	return []string{"zfs", "get", "-Hp", "-o", "value", "createtxg", ds + "@" + snap}
-}
 func ArgvListSnapTxg(ds string) []string {
 	return []string{"zfs", "list", "-Hp", "-t", "snapshot", "-d", "1", "-o", "name,createtxg", ds}
 }
@@ -509,19 +507,6 @@ func ParseSnapTxg(b []byte) ([]SnapTxg, error) {
 	return out, nil
 }
 
-// snapTxg reads the createtxg of ds@snap.
-func snapTxg(ctx context.Context, r runner.Runner, ds, snap string) (uint64, error) {
-	out, err := read(ctx, r, ArgvSnapTxg(ds, snap)...)
-	if err != nil {
-		return 0, err
-	}
-	n, err := strconv.ParseUint(strings.TrimSpace(string(out)), 10, 64)
-	if err != nil {
-		return 0, fmt.Errorf("zfs get createtxg %s@%s: %w", ds, snap, err)
-	}
-	return n, nil
-}
-
 // listSnapTxg reads the snapshots of ds with their createtxg (ParseSnapTxg).
 func listSnapTxg(ctx context.Context, r runner.Runner, ds string) ([]SnapTxg, error) {
 	out, err := read(ctx, r, ArgvListSnapTxg(ds)...)
@@ -562,16 +547,18 @@ func DeleteVM(ctx context.Context, r runner.Runner, st *State, name string) (ste
 				if _, err := Mutate(ctx, r, ArgvPromote(clone)); err != nil {
 					return steps, err
 				}
-				origin, err := snapTxg(ctx, r, clone, s.Name)
-				if err != nil {
-					step("read the origin's createtxg on %s", clone)
-					return steps, err
-				}
 				moved, err := listSnapTxg(ctx, r, clone)
 				if err != nil {
 					step("list the snapshots of %s", clone)
 					return steps, err
 				}
+				// The promote moved clone@s.Name onto the clone: its createtxg is the origin's.
+				i := slices.IndexFunc(moved, func(m SnapTxg) bool { return m.Name == s.Name })
+				if i < 0 {
+					step("find %s@%s after the promote", clone, s.Name)
+					return steps, fmt.Errorf("%s@%s is not on %s after the promote", clone, s.Name, clone)
+				}
+				origin := moved[i].Txg
 				for _, m := range moved {
 					if m.Txg >= origin {
 						continue

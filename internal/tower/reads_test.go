@@ -82,8 +82,8 @@ func TestReadsOutsideGatherAreMarked(t *testing.T) {
 			reads++
 		}
 	}
-	if reads != 13 || locked != 4 {
-		t.Fatalf("%d reads and %d locked commands, want 13 and 4: %+v", reads, locked, calls)
+	if reads != 12 || locked != 4 {
+		t.Fatalf("%d reads and %d locked commands, want 12 and 4: %+v", reads, locked, calls)
 	}
 }
 

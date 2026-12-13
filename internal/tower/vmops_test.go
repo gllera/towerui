@@ -591,9 +591,6 @@ func TestParseSnapTxg(t *testing.T) {
 	if argv := tower.ArgvListSnapTxg("nvme/vms/new"); !slices.Equal(argv, []string{"zfs", "list", "-Hp", "-t", "snapshot", "-d", "1", "-o", "name,createtxg", "nvme/vms/new"}) {
 		t.Fatalf("argv %q", argv)
 	}
-	if argv := tower.ArgvSnapTxg("nvme/vms/new", "ui-1"); !slices.Equal(argv, []string{"zfs", "get", "-Hp", "-o", "value", "createtxg", "nvme/vms/new@ui-1"}) {
-		t.Fatalf("argv %q", argv)
-	}
 }
 
 func TestDeleteArgvs(t *testing.T) {
@@ -976,7 +973,6 @@ func deleteFake(t *testing.T) *runner.Fake {
 	f.Set(runner.Result{Stdout: []byte("-\n0\n")}, tower.ArgvSnapInfo("nvme/vms/old", "p0")...)
 	f.Set(runner.Result{Stdout: []byte("-\n0\n")}, tower.ArgvSnapInfo("nvme/vms/old", "cutover")...)
 	f.Set(runner.Result{Stdout: []byte("nvme/vms/new\n0\n")}, tower.ArgvSnapInfo("nvme/vms/old", "ui-1")...)
-	f.Set(runner.Result{Stdout: []byte("100\n")}, tower.ArgvSnapTxg("nvme/vms/new", "ui-1")...)
 	f.Set(runner.Result{Stdout: []byte("nvme/vms/new@p0\t10\nnvme/vms/new@cutover\t50\nnvme/vms/new@ui-1\t100\nnvme/vms/new@ui-2\t200\n")}, tower.ArgvListSnapTxg("nvme/vms/new")...)
 	f.Func = func(_ context.Context, argv []string) (runner.Result, bool, error) {
 		if isTail(argv) {
@@ -1010,6 +1006,20 @@ func TestDeleteVMPromotesAndPrunes(t *testing.T) {
 	if !slices.Equal(steps, []string{"zfs promote nvme/vms/new", "zfs destroy nvme/vms/new@p0", "zfs destroy nvme/vms/new@cutover",
 		"virsh undefine old", "zfs destroy -r nvme/vms/old"}) {
 		t.Fatalf("steps %q", steps)
+	}
+}
+
+// A promote after which the clone does not list the origin snapshot leaves no txg to compare
+// with: the delete stops there, before any destroy.
+func TestDeleteVMFailsClosedWithoutTheOrigin(t *testing.T) {
+	f := deleteFake(t)
+	f.Set(runner.Result{Stdout: []byte("nvme/vms/new@p0\t10\nnvme/vms/new@ui-2\t200\n")}, tower.ArgvListSnapTxg("nvme/vms/new")...)
+	steps, err := tower.DeleteVM(context.Background(), f, deleteScene(), "old")
+	if err == nil {
+		t.Fatalf("no error (steps %q)", steps)
+	}
+	if got := lockedCalls(f); !slices.Equal(got, []string{"zfs promote nvme/vms/new"}) {
+		t.Fatalf("locked calls %q", got)
 	}
 }
 

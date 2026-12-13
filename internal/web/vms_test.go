@@ -740,7 +740,6 @@ func TestDeleteRefusedOnTower(t *testing.T) {
 		done := ""
 		if clone {
 			ts.fake.Set(runner.Result{Stdout: []byte("nvme/vms/win-copy\n0\n")}, tower.ArgvSnapInfo("nvme/vms/Desktop 11", "ui-20261010-1200")...)
-			ts.fake.Set(runner.Result{Stdout: []byte("100\n")}, tower.ArgvSnapTxg("nvme/vms/win-copy", "ui-20261010-1200")...)
 			ts.fake.Set(runner.Result{Stdout: []byte("nvme/vms/win-copy@ui-20261010-1200\t100\n")}, tower.ArgvListSnapTxg("nvme/vms/win-copy")...)
 			done = "; done so far: zfs promote nvme/vms/win-copy"
 		}
