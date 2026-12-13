@@ -30,7 +30,7 @@ if docker info >/dev/null 2>&1; then
   scripts/test-toweros.sh >"$userland" 2>&1 &
   userland_pid=$!
   # An interrupt stops the userland run too, with TERM: a background job of a script ignores INT.
-  trap 'kill "$userland_pid" 2>/dev/null; wait "$userland_pid" 2>/dev/null; rm -f "$userland"; exit 130' INT TERM
+  trap 'kill "$userland_pid" 2>/dev/null || true; wait "$userland_pid" 2>/dev/null || true; rm -f "$userland"; exit 130' INT TERM
   trap 'rm -f "$userland"' EXIT
 fi
 race_rc=0 userland_rc=0
