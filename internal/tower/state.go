@@ -263,7 +263,7 @@ func cmdBudget(ctx context.Context) time.Duration {
 }
 
 // TimeoutError is a status command that missed its own deadline while the page's budget was still
-// running: that command is stuck, not the link. Gather records it as a section error.
+// running: that command is stuck, not the link. GatherWith records it as a section error.
 type TimeoutError struct {
 	Argv  []string
 	After time.Duration
@@ -316,17 +316,18 @@ func firstTransport(errs []error) error {
 	return nil
 }
 
-// Gather reads Tower's state. It fails only when Tower cannot be reached (a link-level transport
-// failure, or ctx ending); a command that fails, times out (TimeoutError) or prints something the
-// parser rejects is recorded in State.Errors and the rest of the state is still returned.
+// Gather reads all of Tower's state, with the default share files (GatherWith).
 func Gather(ctx context.Context, r runner.Runner) (*State, error) {
 	return GatherWith(ctx, r, DefaultSharePaths, All)
 }
 
-// GatherWith is Gather with the share files' paths, which the shares probe reads (an empty one is
-// the default file) and Shares.Paths keeps, and the sections to read: the others are not asked
-// for and are marked Unread. The shares pull in the mounts their folders resolve against, and the
-// mounts the datasets they are read into.
+// GatherWith reads Tower's state: the sections need names, the others not asked for and marked
+// Unread, with the share files' paths, which the shares probe reads (an empty one is the default
+// file) and Shares.Paths keeps. The shares pull in the mounts their folders resolve against, and
+// the mounts the datasets they are read into. It fails only when Tower cannot be reached (a
+// link-level transport failure, or ctx ending); a command that fails, times out (TimeoutError) or
+// prints something the parser rejects is recorded in State.Errors and the rest of the state is
+// still returned.
 func GatherWith(ctx context.Context, r runner.Runner, paths SharePaths, need Sections) (*State, error) {
 	if need&SecShares != 0 {
 		need |= SecMounts
