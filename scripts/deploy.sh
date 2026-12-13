@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # deploy.sh [--ref REF] HOST — check (scripts/check.sh), cross-build towerui here and install it
 # on HOST, an ssh destination, through towerui-update --from, then verify the service. The gate takes
-# under 10 seconds, the whole deploy under a minute, against the minutes a GitHub release takes to
-# build and come back down.
+# about 10-20 seconds once the docker image is built, the whole deploy under a minute, against the
+# minutes a GitHub release takes to build and come back down.
 #
 # The version baked in is `git describe --tags --dirty`, so an untagged build reports where it came
 # from (v0.6.12-1-gabc1234, or v0.6.12-dirty). --ref builds a tag or commit as it is in git, so

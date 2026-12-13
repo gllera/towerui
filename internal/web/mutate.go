@@ -70,7 +70,9 @@ func (s *Server) mutate(w http.ResponseWriter, r *http.Request, m mutation, body
 	switch {
 	case err != nil:
 		fail(st, err)
-	case out.Job: // audited as "started": the launch is all towerui sees, and the job logs the real exit code on Tower
+	case out.Job:
+		// Audited as "started": the launch is all towerui sees, and the job logs the real exit code
+		// on Tower.
 		s.report(w, r, "/job", m.Action, m.Target, "started", out.Msg, nil)
 	default:
 		s.report(w, r, m.Back, m.Action, m.Target, "ok", out.Msg, nil)

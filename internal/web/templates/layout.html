@@ -28,7 +28,8 @@
 {{if .Err}}<p class="banner err">{{.Err}}</p>{{end}}
 {{template "content" .}}
 {{- /* What of Tower's state could not be read, one banner per part, at the end of the pages that
-     pass it; the other pages read none of it. */}}
+     pass it (Overview, Storage, Shares). The VM pages read the state but pass none of it, so its
+     errors stay on those three. */}}
 {{- if .State}}{{range $k, $v := .State.Errors}}<p class="banner err">{{$k}}: {{$v}}</p>{{end}}
 {{end}}
 </main>

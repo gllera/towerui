@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# test-toweros.sh — run the tower, web and runner tests in Tower's own userland: BusyBox 1.37 ash,
-# sed, awk, find, grep and flock plus GNU coreutils 9.11, as root, rather than this box's dash and
-# GNU tools, since the shell those packages send to Tower runs there. The tests are built here as
-# static binaries; each runs in a container with no network, from its package directory, the tree
-# mounted read-only.
+# test-toweros.sh — run the tower, web and runner tests in Tower's own userland: BusyBox ash,
+# sed, awk, find, grep and flock plus GNU coreutils, at the versions scripts/toweros-test.Dockerfile
+# pins, as root, rather than this box's dash and GNU tools, since the shell those packages send to
+# Tower runs there. The tests are built here as static binaries; each runs in a container with no
+# network, from its package directory, the tree mounted read-only.
 #
 # The image comes from scripts/toweros-test.Dockerfile, built the first time (apk needs the network
 # then) and kept under a tag that follows the file's content.

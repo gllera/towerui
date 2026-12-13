@@ -2,8 +2,8 @@
 
 towerui is the web UI for Tower (towerOS): one Go binary that drives Tower by running Tower's own
 commands (`virsh`, `zfs`, `zpool`, `tower-update`…), over SSH from a host of the LAN or locally as
-a towerOS module on Tower itself. `docs/SAFETY.md` holds the safety rules and `README.md` the install and the deploy;
-this file is what to know before changing the code.
+a towerOS module on Tower itself. `docs/SAFETY.md` holds the safety rules and `README.md` the
+install and the deploy; this file is what to know before changing the code.
 
 ## Commands
 
@@ -47,7 +47,8 @@ Deploying changes what runs against Tower: do it only when asked.
   read. A new rule gets a test for the unread case, as in `internal/policy/failclosed_test.go`.
 - **A rule lives in three places**: `docs/SAFETY.md` (each rule has an ID, such as `VM-1`), the
   `policy.Can*` function (its `// SAFETY: [VM-1] …` comment names the IDs) and the tests.
-  `internal/policy/safety_test.go` checks the IDs. A new rule takes the next free number of its
+  `internal/policy/safety_test.go` checks the IDs, and that each `Can*` function has a row in the
+  fail-closed matrix (`failClosedRows`). A new rule takes the next free number of its
   section; an ID is never used again.
 - **The shell sent to Tower runs in BusyBox ash with GNU coreutils**, not in this box's dash and GNU
   tools. `scripts/test-toweros.sh` runs the tests there; `check.sh` includes it when docker answers.

@@ -4,7 +4,8 @@ Each rule below has an ID that stays with it: a new rule takes the next free num
 wherever it is placed, and a removed rule's ID is not used again. Each `policy.Can*` function names,
 in a `// SAFETY:` comment, the IDs of the rules it checks (`// SAFETY: [VM-1] …`), or says it has no
 rule of its own. `internal/policy/safety_test.go` fails on a rule without an ID, an ID used twice, a
-`Can*` function without the comment, and a comment naming an ID that is not in this file.
+`Can*` function without the comment, a `Can*` function with no row in the fail-closed matrix
+(`failClosedRows`, `failclosed_test.go`), and a comment naming an ID that is not in this file.
 
 ## VMs
 
