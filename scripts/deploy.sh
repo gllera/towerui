@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # deploy.sh [--ref REF] HOST — check (scripts/check.sh), cross-build towerui here and install it
-# on HOST, an ssh destination, through towerui-update --from, then verify the service. About half a
-# minute, against the minutes a GitHub release takes to build and come back down.
+# on HOST, an ssh destination, through towerui-update --from, then verify the service. The gate takes
+# 10 to 20 seconds, the whole deploy under a minute, against the minutes a GitHub release takes to
+# build and come back down.
 #
 # The version baked in is `git describe --tags --dirty`, so an untagged build reports where it came
 # from (v0.6.12-1-gabc1234, or v0.6.12-dirty). --ref builds a tag or commit as it is in git, so
@@ -43,13 +44,10 @@ case $(ssh -o BatchMode=yes "$host" uname -m) in
 esac
 
 echo "deploy: $version for linux/$arch to $host"
-# The tree's own gate, scripts/check.sh, or in a tree older than it (--ref of an earlier tag) the
-# vet and tests that were the gate then. Its output goes to a log, as go test writes the failures
-# to stdout: on a failure all of it but the passing packages' summary lines is shown, on a pass only
-# check's own lines, which say what it skipped.
-gate='go vet ./... && go test ./...'
-if [ -f "$src/scripts/check.sh" ]; then gate=scripts/check.sh; fi
-if ! (cd "$src" && eval "$gate") >"$work/check.log" 2>&1; then
+# The gate's output goes to a log, as go test writes the failures to stdout: on a failure all of it
+# but the passing packages' summary lines is shown, on a pass only check's own lines, which say what
+# it skipped.
+if ! (cd "$src" && scripts/check.sh) >"$work/check.log" 2>&1; then
   grep -v -E '^(ok|\?) ' "$work/check.log" >&2 || true
   echo "deploy: the checks failed; nothing shipped" >&2
   exit 1
@@ -110,14 +108,11 @@ rollback() {
 # is; before it, the installed build is untouched, and a rollback would go back past it. The line
 # decides, not a comparison of the shipped build with the installed one: a redeploy of the
 # installed build matches it before the swap too. When ssh itself fails (255) before the line came,
-# the swap may have happened unseen: that is said. rc is ssh's own status, since under pipefail the
-# pipeline's is tee's when tee alone fails (a local write error) and a good install would look
-# failed; and when tee failed, the line may have come without being kept here, so that is said as
-# for 255.
+# the swap may have happened unseen: that is said.
 placed='towerui-update: the new build is in place'
-rc=0 teerc=0
-ssh -o BatchMode=yes "$host" "bash '$remote/towerui-update' --from '$remote' && rm -rf '$remote'" | tee "$work/install.out" ||
-  { rc=${PIPESTATUS[0]} teerc=${PIPESTATUS[1]}; }
+rc=0
+ssh -o BatchMode=yes "$host" "bash '$remote/towerui-update' --from '$remote' && rm -rf '$remote'" >"$work/install.out" || rc=$?
+cat "$work/install.out"
 if [ "$rc" != 0 ]; then
   ssh -o BatchMode=yes "$host" "rm -rf '$remote'" || true
   if grep -sqxF "$placed" "$work/install.out"; then
@@ -125,8 +120,6 @@ if [ "$rc" != 0 ]; then
     rollback
   elif [ "$rc" = 255 ]; then
     echo "deploy: the install on $host failed (exit 255, ssh's), and whether $version is in place could not be told: ssh $host .local/bin/towerui version says, and .local/bin/towerui-update --rollback puts the previous build back" >&2
-  elif [ "$teerc" != 0 ]; then
-    echo "deploy: the install on $host failed (exit $rc), and whether $version is in place could not be told, as its output could not be kept here (tee exit $teerc): ssh $host .local/bin/towerui version says, and .local/bin/towerui-update --rollback puts the previous build back" >&2
   else
     echo "deploy: the install on $host failed (exit $rc) before $version was in place; nothing to roll back" >&2
   fi
