@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # deploy.sh [--ref REF] HOST — check (scripts/check.sh), cross-build towerui here and install it
 # on HOST, an ssh destination, through towerui-update --from, then verify the service. The gate takes
-# 10 to 20 seconds, the whole deploy under a minute, against the minutes a GitHub release takes to
+# under 10 seconds, the whole deploy under a minute, against the minutes a GitHub release takes to
 # build and come back down.
 #
 # The version baked in is `git describe --tags --dirty`, so an untagged build reports where it came

@@ -273,8 +273,8 @@ replaced.
     go build -o dist/towerui ./cmd/towerui
 
 `scripts/check.sh` runs golangci-lint with the committed `.golangci.yml` (at zero issues; go vet's
-analyzers are among its linters), `go test -race ./...`, and `scripts/test-toweros.sh` when docker
-is available, alongside the race tests.
+analyzers are among its linters), `go test -race ./...`, and, when docker is available, `scripts/test-toweros.sh` at the same
+time as the race tests.
 golangci-lint should be the version `.github/workflows/release.yml` pins: another version can
 report other issues, and check.sh warns when it is not.
 
@@ -282,7 +282,7 @@ report other issues, and check.sh warns when it is not.
 own userland: Alpine 3.24.2 with BusyBox 1.37.0 and coreutils 9.11, as root, with no network.
 The shell those packages send to Tower is meant for that userland, not this box's dash and GNU
 tools. The first run builds a local image from `scripts/toweros-test.Dockerfile`, which needs
-the network for apk. Later runs are offline and take about 13 s. Move the Dockerfile's pins
+the network for apk. Later runs are offline and take a few seconds. Move the Dockerfile's pins
 when towerOS moves.
 
 `scripts/capture-real.sh` runs from a box with SSH to Tower and records Tower's real output with towerui's own

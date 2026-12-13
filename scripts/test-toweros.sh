@@ -21,6 +21,9 @@ trap 'rm -rf "$bins"' EXIT
 # package's output is shown only when it fails
 CGO_ENABLED=0 go test -c -o "$bins/" ./internal/tower ./internal/web ./internal/runner
 declare -A pid
+# An interrupt ends the three docker clients, which pass the signal on to their containers (--rm
+# removes them).
+trap 'kill "${pid[@]}" 2>/dev/null; wait; exit 130' INT TERM
 for p in tower web runner; do
   docker run --rm --network none --user 0:0 -v "$PWD:/src:ro" -v "$bins:/bins:ro" \
     -w "/src/internal/$p" "$image" "/bins/$p.test" >"$bins/$p.log" 2>&1 &
