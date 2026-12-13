@@ -17,7 +17,7 @@ func refuseProtected(name string) error {
 // CanCreate: a free name for a new VM. The datasets must have been read, or an existing
 // nvme/vms/<name> would be missed and the create script's own refusal is all that stands.
 //
-// README: [VM-4] A new VM is towerui's own generic recipe, defined, never started. This checks its
+// SAFETY: [VM-4] A new VM is towerui's own generic recipe, defined, never started. This checks its
 // name is free; the recipe is tower.BlankXML's, and the previewed XML passes tower.CheckDomainXML.
 func CanCreate(st *tower.State, name string) error {
 	if err := tower.ValidNewVM(name); err != nil {
@@ -44,7 +44,7 @@ func CanCreate(st *tower.State, name string) error {
 // UUID without regard to case, so neither does this. Every VM must have been read: one that was
 // not may have it.
 //
-// README: [VM-4] A new VM keeps a <uuid> only when no VM on Tower has it.
+// SAFETY: [VM-4] A new VM keeps a <uuid> only when no VM on Tower has it.
 func CanKeepUUID(st *tower.State, uuid string) error {
 	if !tower.UUIDRe.MatchString(strings.ToLower(uuid)) {
 		return refuse("the XML's <uuid> %q is not a UUID written as libvirt writes one (8-4-4-4-12 hex digits)", uuid)
@@ -69,7 +69,7 @@ func CanKeepUUID(st *tower.State, uuid string) error {
 // tree holds nothing besides it, since deleting the VM destroys the whole tree. Every VM must have
 // been read: one that was not may use the disk.
 //
-// README: [VM-10] New VM on the disk Restore made: no VM named so or using it, nothing else in its tree.
+// SAFETY: [VM-10] New VM on the disk Restore made: no VM named so or using it, nothing else in its tree.
 func CanCreateOnDisk(st *tower.State, name string) error {
 	if err := tower.ValidNewVM(name); err != nil {
 		return refuse("%v", err)
@@ -108,7 +108,7 @@ func CanCreateOnDisk(st *tower.State, name string) error {
 // free as for New VM (CanCreate); the copy must have a bk- snapshot, the newest of which is the one
 // received and is returned; nvme must have room for what that snapshot refers to.
 //
-// README: [VM-9] Restore a disk from its nightly copy, under a free name, with room on nvme.
+// SAFETY: [VM-9] Restore a disk from its nightly copy, under a free name, with room on nvme.
 func CanRestoreDisk(st *tower.State, replica, name string) (tower.Snapshot, error) {
 	if err := CanCreate(st, name); err != nil {
 		return tower.Snapshot{}, err
@@ -165,7 +165,7 @@ func SourceDisk(st *tower.State, src string) (source, ds string, file bool, err 
 // CanCopy: the new name is free, the source is shut off and fully read, has one disk under its own
 // dataset, and if that disk is encrypted its key is loaded (a clone needs the origin's key).
 //
-// README: [VM-5] A copy is of a shut-off VM, a zfs clone of a new ui-* snapshot of its disk; an
+// SAFETY: [VM-5] A copy is of a shut-off VM, a zfs clone of a new ui-* snapshot of its disk; an
 // encrypted disk must be unlocked to copy.
 func CanCopy(st *tower.State, src, name string) error {
 	if err := CanCreate(st, name); err != nil {
@@ -194,7 +194,7 @@ func CanCopy(st *tower.State, src, name string) error {
 // CanEdit is CanDefine's state-only part: the VM exists, is shut off, is not protected, and was
 // read cleanly. The editor page uses it to decide whether to offer Save at all.
 //
-// README: [VM-6, VM-8] The XML editor redefines only a shut-off VM; [vms] protected names VMs that
+// SAFETY: [VM-6, VM-8] The XML editor redefines only a shut-off VM; [vms] protected names VMs that
 // are never redefined from the UI.
 func CanEdit(st *tower.State, name string, protected []string) error {
 	cur, err := vmOrRefuse(st, name)
@@ -219,10 +219,10 @@ func CanEdit(st *tower.State, name string, protected []string) error {
 // name), and every other path it opens placed (CanHostPaths). vm is the parsed (and
 // invariant-checked) new definition; the editor checks libvirt's reading of it again once defined.
 //
-// README: [VM-6, VM-6.4, VM-6.5] The XML editor: the name must stay, every disk is on a dataset
+// SAFETY: [VM-6, VM-6.4, VM-6.5] The XML editor: the name must stay, every disk is on a dataset
 // towerui knows, none on the replica, and the CD-ROM rule (CanHostPaths). (The allowlist, console,
 // disk-shape, read-alike and QEMU-namespace rules are tower.CheckDomainXML's; that the UUID stays
-// and the NVRAM file is the VM's own is this function's own, which the README does not spell out;
+// and the NVRAM file is the VM's own is this function's own, which docs/SAFETY.md does not spell out;
 // the check of libvirt's reading is the handler's.)
 func CanDefine(st *tower.State, name string, protected []string, vm tower.VM) error {
 	if err := CanEdit(st, name, protected); err != nil {
@@ -264,7 +264,7 @@ func CanDefine(st *tower.State, name string, protected []string, vm tower.VM) er
 // VM's zvol does not exist yet. The editor runs it within CanDefine, New VM and Copy on their
 // previewed XML.
 //
-// README: [VM-6.5, VM-4, VM-5] a CD-ROM is an ISO file on a dataset towerui knows, never a /dev
+// SAFETY: [VM-6.5, VM-4, VM-5] a CD-ROM is an ISO file on a dataset towerui knows, never a /dev
 // path; New VM and Copy's XML passes the same checks. (The filesystem and boot-file placement is
 // this function's own: tower.CheckDomainXML accepts neither in a definition towerui writes, and the
 // dataset rules place those of a VM defined by hand.)
@@ -316,12 +316,12 @@ func isDisk(p tower.HostPath) bool { return p.Kind == "disk" }
 // path towerui cannot place (a /dev/zd32 could be the very zvol) stops it. Everything under that
 // dataset goes, protected snapshots included.
 //
-// README: [VM-7, VM-8] Delete needs the VM shut off, every disk in its own tree (nvme/vms/<name>),
+// SAFETY: [VM-7, VM-8] Delete needs the VM shut off, every disk in its own tree (nvme/vms/<name>),
 // no other VM using that tree and none with a disk or path towerui cannot place, and removes the
 // definition, NVRAM, TPM state and everything under nvme/vms/<name>; [vms] protected names VMs that
 // are never deleted from the UI. (The typed name is the handler's, the re-check on Tower that the
 // VM is shut off is tower.ArgvDeleteTail's script; that its <nvram> and any <varstore> are its own
-// is this function's own, which the README does not spell out.)
+// is this function's own, which docs/SAFETY.md does not spell out.)
 func CanDelete(st *tower.State, name string, protected []string) error {
 	vm, err := vmOrRefuse(st, name)
 	if err != nil {

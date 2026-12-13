@@ -175,7 +175,7 @@ func checkShareValue(st *tower.State, name, value string, isNew bool) (tower.Fol
 
 // CanShareNew checks sharing folder as name with value (a towerui:share value).
 //
-// README: [SH-3, SH-4, SH-8, SH-7, SH-9, SH-10, SH-15] the folder, holder and name rules
+// SAFETY: [SH-3, SH-4, SH-8, SH-7, SH-9, SH-10, SH-15] the folder, holder and name rules
 // (FolderShareable: an absolute path under /mnt/hdd or /mnt/nvme, on a mounted, unencrypted
 // filesystem outside nvme/vms, nvme/sys and hdd/backups, not at or below where another dataset
 // mounts, or would mount, under its holder (MountOnTheWay), containing no other filesystem, and
@@ -206,7 +206,7 @@ func CanShareNew(st *tower.State, name, folder, value string) error {
 // root), and the value keeps its name and its path (the folder is the share's identity; moving
 // it is a new share).
 //
-// README: [SH-12, SH-7, SH-9, SH-10, SH-15] a share left out of the files can still be unshared;
+// SAFETY: [SH-12, SH-7, SH-9, SH-10, SH-15] a share left out of the files can still be unshared;
 // one flagged unreadable, holder not mounted, on another dataset now, or containing another
 // dataset can only be unshared, and one whose folder is missing may be edited (saving makes it
 // again); the protocol, user and owner rules as for a new share; nothing on an incomplete read.
@@ -239,7 +239,7 @@ func CanShareEdit(st *tower.State, name, value string) error {
 // state (an unreadable or unserved share can always be taken away), and the mounts read, since
 // the files are rendered anew from every other share.
 //
-// README: [SH-7, SH-15] unsharing is allowed whatever state the share is in (an unreadable record
+// SAFETY: [SH-7, SH-15] unsharing is allowed whatever state the share is in (an unreadable record
 // can only be unshared), but not on an incomplete read.
 func CanUnshareFolder(st *tower.State, name string) error {
 	if err := partial(st, false, "datasets", "mounts", "shares"); err != nil {

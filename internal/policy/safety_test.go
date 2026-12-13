@@ -11,76 +11,72 @@ import (
 	"testing"
 )
 
-// The README's safety rules and this package are held together here. Every rule under "## Safety
-// rules" carries an ID (**VM-1**; a rule inside another, **VM-6.1**), and every Can* function
-// names, in a "// README:" comment, the IDs of the rules it checks, or says it has no rule of its
-// own. An ID is a name, not a position: the rules need not be in order.
+// The safety rules of docs/SAFETY.md and this package are held together here. Every rule in that
+// file carries an ID (**VM-1**; a rule inside another, **VM-6.1**), and every Can* function names,
+// in a "// SAFETY:" comment, the IDs of the rules it checks, or says it has no rule of its own. An ID is a name, not a position: the rules need not be in order.
 
 var (
 	// a rule: a bullet, its ID in bold, its text
 	ruleRe = regexp.MustCompile(`^( *)- \*\*([A-Z]+-[0-9]+(?:\.[0-9]+)?)\*\* \S`)
-	// what follows "// README:": the IDs in brackets, then the rules in a few words
+	// what follows "// SAFETY:": the IDs in brackets, then the rules in a few words
 	tagRe = regexp.MustCompile(`^\[([A-Z0-9., -]+)\] \S`)
 	// a policy function: CanStart, not a Canonical… helper
 	canRe = regexp.MustCompile(`^Can[A-Z]`)
 )
 
 const (
-	tagPrefix = "// README:"
+	tagPrefix = "// SAFETY:"
 	noRule    = "no rule of its own."
 )
 
-// readmeRules reads the IDs of the README's safety rules, failing on a rule without an ID, an ID
+// safetyRules reads the IDs of the rules of docs/SAFETY.md, failing on a rule without an ID, an ID
 // used twice, and a rule inside another that is not named after it (VM-6.1 belongs under VM-6).
-func readmeRules(t *testing.T) map[string]bool {
+func safetyRules(t *testing.T) map[string]bool {
 	t.Helper()
-	b, err := os.ReadFile("../../README.md")
+	b, err := os.ReadFile("../../docs/SAFETY.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	ids := map[string]bool{}
-	inside, parent := false, ""
+	parent := ""
 	for i, line := range strings.Split(string(b), "\n") {
 		switch {
-		case strings.HasPrefix(line, "## "):
-			inside, parent = strings.HasPrefix(line, "## Safety rules"), ""
-			continue
-		case strings.HasPrefix(line, "### "):
+		case strings.HasPrefix(line, "#"):
 			parent = ""
 			continue
-		case !inside || !strings.HasPrefix(strings.TrimLeft(line, " "), "- "):
+		case !strings.HasPrefix(strings.TrimLeft(line, " "), "- "):
 			continue
 		}
 		m := ruleRe.FindStringSubmatch(line)
 		if m == nil {
-			t.Errorf("README.md:%d: a safety rule without an ID (- **VM-1** …): %.60s", i+1, line)
+			t.Errorf("docs/SAFETY.md:%d: a safety rule without an ID (- **VM-1** …): %.60s", i+1, line)
 			continue
 		}
 		indent, id := m[1], m[2]
 		if ids[id] {
-			t.Errorf("README.md:%d: the ID %s is used twice", i+1, id)
+			t.Errorf("docs/SAFETY.md:%d: the ID %s is used twice", i+1, id)
 		}
 		ids[id] = true
 		top, _, nested := strings.Cut(id, ".")
 		switch {
 		case indent == "" && nested:
-			t.Errorf("README.md:%d: %s is not inside another rule, so its ID takes no dot", i+1, id)
+			t.Errorf("docs/SAFETY.md:%d: %s is not inside another rule, so its ID takes no dot", i+1, id)
 		case indent == "":
 			parent = id
 		case !nested || top != parent:
-			t.Errorf("README.md:%d: %s is inside %q, so its ID is that one, a dot and a number", i+1, id, parent)
+			t.Errorf("docs/SAFETY.md:%d: %s is inside %q, so its ID is that one, a dot and a number", i+1, id, parent)
 		}
 	}
 	if len(ids) == 0 {
-		t.Fatal(`README.md: no rule under "## Safety rules"`)
+		t.Fatal(`docs/SAFETY.md: no rule`)
 	}
 	return ids
 }
 
-// Every "// README:" comment in this package names rules the README has, and every Can* function
+// Every "// SAFETY:" comment in this package names rules docs/SAFETY.md has, and every Can* function
 // carries one and has a row in failClosedRows, so a new rule cannot skip the matrix.
-func TestREADMETagsNameTheRules(t *testing.T) {
-	rules := readmeRules(t)
+func TestSafetyTagsNameTheRules(t *testing.T) {
+	rules := safetyRules(t)
 	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +110,7 @@ func TestREADMETagsNameTheRules(t *testing.T) {
 				}
 				for id := range strings.SplitSeq(m[1], ",") {
 					if id = strings.TrimSpace(id); !rules[id] {
-						t.Errorf("%s: %s names %q, which is no rule in the README", fset.Position(c.Pos()), tagPrefix, id)
+						t.Errorf("%s: %s names %q, which is no rule in docs/SAFETY.md", fset.Position(c.Pos()), tagPrefix, id)
 					}
 				}
 			}

@@ -48,11 +48,11 @@ func DatasetParents(st *tower.State) []string {
 
 // CanDatasetCreate checks a new filesystem parent/name and returns its full name.
 //
-// README: [DS-3] A new dataset is a filesystem under a parent that is itself a filesystem
+// SAFETY: [DS-3] A new dataset is a filesystem under a parent that is itself a filesystem
 // with its key loaded, outside nvme/vms, hdd/backups and nvme/sys, never a zvol; it is refused while
 // the datasets, the mounts or the shares (the records, the probe, the folders round) could not be
 // read completely. (The passphrase, typed twice and 8 characters at least, is the handler's.)
-// README: [SH-6] a new dataset is refused where a share's folder would serve it (ShareOver), or
+// SAFETY: [SH-6] a new dataset is refused where a share's folder would serve it (ShareOver), or
 // where it would mount over the path to a share's folder (ShareAbove).
 func CanDatasetCreate(st *tower.State, parent, name string) (string, error) {
 	if err := tower.ValidDataset(parent); err != nil {
@@ -102,12 +102,12 @@ func newMountpoint(st *tower.State, parent, name string) string {
 // a path towerui cannot place (tower.State.Unplaced), no VM can be ruled out, so nothing goes.
 // Clones are checked against zfs by the caller.
 //
-// README: [DS-4] A dataset is deleted only when it is not a pool, not under
+// SAFETY: [DS-4] A dataset is deleted only when it is not a pool, not under
 // hdd/backups, nvme/vms or nvme/sys, no VM boots from it or uses it through a lun or floppy, shares
 // a folder from it or boots a file from it, or keys one of those on it, no VM has a disk or path
 // towerui cannot place, it has no child datasets and none of its snapshots is protected. (None has
 // a clone, and the full name typed back: the handler's.)
-// README: [SH-6] a dataset holding a share is not deleted until it is unshared.
+// SAFETY: [SH-6] a dataset holding a share is not deleted until it is unshared.
 func CanDatasetDelete(st *tower.State, ds string) error {
 	if err := tower.ValidDataset(ds); err != nil {
 		return refuse("%v", err)
@@ -199,7 +199,7 @@ func MergePath(parent *tower.Dataset, ds string) string {
 // copied out of it, and the parent must have room for a byte copy in case a file cannot be
 // cloned. Returns the parent.
 //
-// README: [DS-5] "Keep its files" is offered when both the dataset and its parent are
+// SAFETY: [DS-5] "Keep its files" is offered when both the dataset and its parent are
 // mounted, it sits at its name under the parent's mountpoint, both are under the same encryption
 // and the parent has room. (The copy, the unmount and the destroys are tower.ArgvDatasetMerge's
 // script.)

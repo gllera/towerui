@@ -34,7 +34,7 @@ func NFSServed(st *tower.State) error {
 // the mounts every folder share would read as on another dataset now, and the render would drop
 // them all), and Tower serves proto.
 //
-// README: [SH-16, SH-15] the repair sweep rewrites a file only for a protocol Tower can serve, and
+// SAFETY: [SH-16, SH-15] the repair sweep rewrites a file only for a protocol Tower can serve, and
 // never on an incomplete read.
 func CanRepairShares(st *tower.State, proto string) error {
 	if err := partial(st, false, "datasets", "mounts", "shares"); err != nil {
@@ -62,7 +62,7 @@ func ownerOnTower(st *tower.State, owner string) error {
 // none: user is a login account on Tower (uid 1000 or above). nobody is the guests' identity and
 // never gets one.
 //
-// README: [SH-14] a Samba password is never set for nobody (the guests' account), and is set only
+// SAFETY: [SH-14] a Samba password is never set for nobody (the guests' account), and is set only
 // for a Tower login account.
 func CanSetSambaPassword(st *tower.State, user string) error {
 	if err := partial(st, false, "shares"); err != nil {
@@ -81,7 +81,7 @@ func CanSetSambaPassword(st *tower.State, user string) error {
 // which towerui neither sets nor removes, as the page never lists it), it has one, towerOS's own
 // smb.conf does not name it (the image's share would lose a member), and no folder share names it.
 //
-// README: [SH-14] a Samba password is never removed for nobody, for towerOS's own users (those
+// SAFETY: [SH-14] a Samba password is never removed for nobody, for towerOS's own users (those
 // its smb.conf names) or for anyone a share's users or readers name. (A name outside the account
 // shape is the handler's refusal.)
 func CanRemoveSambaUser(st *tower.State, user string) error {

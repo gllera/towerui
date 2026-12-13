@@ -112,7 +112,7 @@ func vmOrRefuse(st *tower.State, name string) (*tower.VM, error) {
 	return nil, refuse("no VM named %q", name)
 }
 
-// README: [VM-1] A PCI device passed through (a hostdev) runs in one VM at a time: a VM is not
+// SAFETY: [VM-1] A PCI device passed through (a hostdev) runs in one VM at a time: a VM is not
 // started while another VM that is not shut off passes through the same device or another function
 // of the same card, nor, if it passes through any, while another VM could not be read (that one may
 // hold it); a VM starts only if MemAvailable + (ARC − c_min) ≥ its memory + 0.5 GiB. A VM whose
@@ -153,7 +153,7 @@ func CanStart(st *tower.State, name string) error {
 // Switching it on is about boot, when no key is loaded and every autostarting VM starts at once:
 // a VM on an encrypted disk would fail, and two VMs passing through one device would fight over it.
 //
-// README: [VM-2] Autostart can be switched on only for a VM whose disk is not encrypted (the key is
+// SAFETY: [VM-2] Autostart can be switched on only for a VM whose disk is not encrypted (the key is
 // never loaded at boot) and, for a VM that passes through a PCI device, only while no other VM
 // that passes through the same device (or another function of its card) autostarts and every other
 // VM could be read (one that could not may autostart with it).
@@ -190,7 +190,7 @@ func CanAutostart(st *tower.State, name string, on bool) error {
 // only not mounted (canmount=off, as nvme/vms) is no reason to wait. The one to unlock first is
 // the encryption root of the nearest locked dataset above.
 //
-// README: [DS-1] Unlock only for an encryption root whose key is not loaded, and, for a
+// SAFETY: [DS-1] Unlock only for an encryption root whose key is not loaded, and, for a
 // filesystem, only while no dataset above it is locked. (Loading the key, mounting a filesystem
 // with those below it, and the passphrase on stdin are tower.Unlock's.)
 func CanUnlock(st *tower.State, ds string) error {
@@ -239,10 +239,10 @@ func encryptionRoot(st *tower.State, ds string) (*tower.Dataset, error) {
 // here for a clear message and so the sweep never tries. A zvol holds no share, so its lock reads
 // none.
 //
-// README: [DS-2] Lock only while every VM that uses the dataset is shut off, and every
+// SAFETY: [DS-2] Lock only while every VM that uses the dataset is shut off, and every
 // VM with a disk or path towerui cannot place. The relock sweep's lock passes here too. (The
 // unmount, the unload of its key and of the keys below it, and the busy refusal are tower.Lock's.)
-// README: [SH-6] an encrypted filesystem is not locked while a towerui share is on it, on a
+// SAFETY: [SH-6] an encrypted filesystem is not locked while a towerui share is on it, on a
 // dataset below it or on one keyed on it.
 func CanLock(st *tower.State, ds string) error {
 	if err := partial(st, true, "datasets", "vms"); err != nil {
@@ -373,7 +373,7 @@ func LoadedDisks(st *tower.State) ([]LoadedDisk, error) {
 	return out, nil
 }
 
-// README: no rule of its own. Shut down takes only a running VM; Force off (CanForceOff) takes any
+// SAFETY: no rule of its own. Shut down takes only a running VM; Force off (CanForceOff) takes any
 // VM that is not shut off.
 func CanShutdown(st *tower.State, name string) error {
 	vm, err := vmOrRefuse(st, name)
@@ -390,7 +390,7 @@ func CanShutdown(st *tower.State, name string) error {
 // unread VM included, so a paused, pmsuspended or crashed VM, which blocks Restart and Power off
 // and which Shut down does not take, always has a way out.
 //
-// README: [VM-3] Force off (virsh destroy) takes a VM in any state but shut off. (The VM's name
+// SAFETY: [VM-3] Force off (virsh destroy) takes a VM in any state but shut off. (The VM's name
 // typed back is the handler's.)
 func CanForceOff(st *tower.State, name string) error {
 	vm, err := vmOrRefuse(st, name)
@@ -408,7 +408,7 @@ func CanForceOff(st *tower.State, name string) error {
 // is left to that; one started by hand, in any state but shut off (a paused or pmsuspended guest
 // keeps its work in memory), may be in use, so it must be shut off first.
 //
-// README: [PWR-3] Restart and Power off are refused while a VM that does not
+// SAFETY: [PWR-3] Restart and Power off are refused while a VM that does not
 // autostart is in any state but shut off, and while any VM could not be read. (The typed `tower`
 // is the handler's; the refusals while towerui's lock or the stick lock is held, and the lock kept
 // until Tower is down, are the power script's: tower.Power.)
@@ -424,7 +424,7 @@ func CanPower(st *tower.State) error {
 	return nil
 }
 
-// README: no rule of its own. A scrub is for a pool zpool list reports.
+// SAFETY: no rule of its own. A scrub is for a pool zpool list reports.
 func CanScrub(st *tower.State, pool string) error {
 	if err := partial(st, false, "pools"); err != nil {
 		return err
@@ -474,7 +474,7 @@ func snapOf(st *tower.State, ds, snap string) (*tower.Dataset, int, error) {
 // CanSnapshotCreate: a recursive snapshot of ds also snapshots everything below it, so it must
 // not reach the replica either (a ui-* snapshot there breaks the next incremental receive).
 //
-// README: [SNAP-1] everything under hdd/backups/ is read-only.
+// SAFETY: [SNAP-1] everything under hdd/backups/ is read-only.
 func CanSnapshotCreate(st *tower.State, ds string, recursive bool) error {
 	if _, err := datasetOrRefuse(st, ds); err != nil {
 		return err
@@ -495,7 +495,7 @@ func CanSnapshotCreate(st *tower.State, ds string, recursive bool) error {
 	return nil
 }
 
-// README: [SNAP-1] Only ui-* snapshots can be destroyed; @p0, @pre, @cutover,
+// SAFETY: [SNAP-1] Only ui-* snapshots can be destroyed; @p0, @pre, @cutover,
 // @cutover-prev and everything under hdd/backups/ are read-only.
 func CanSnapshotDestroy(st *tower.State, ds, snap, clones string, userrefs int) error {
 	if _, _, err := snapOf(st, ds, snap); err != nil {
@@ -539,7 +539,7 @@ func RollbackOwner(st *tower.State, ds string) string {
 // it stops the rollback (a copy that only takes its key from ds does not), as does another VM with
 // a path towerui cannot place, which may be on it.
 //
-// README: [SNAP-2] Rollback only for a shut-off VM's own dataset, only when every
+// SAFETY: [SNAP-2] Rollback only for a shut-off VM's own dataset, only when every
 // newer snapshot is a ui-* one, and only while no other VM has a path on the dataset or a disk or
 // path towerui cannot place. (The job's re-check on Tower is tower.ArgvRollback's script.)
 func CanRollback(st *tower.State, ds, snap string) (string, error) {
@@ -581,7 +581,7 @@ func CanRollback(st *tower.State, ds, snap string) (string, error) {
 	return owner, nil
 }
 
-// README: [PWR-1] tower-update only for a staged version that is not the booted one; tower-update
+// SAFETY: [PWR-1] tower-update only for a staged version that is not the booted one; tower-update
 // itself checks the build (towerOS has no update gate, R175).
 func CanInstall(st *tower.State, ups []tower.UpdateEntry, id string) error {
 	if err := tower.ValidUpdateID(id); err != nil {
