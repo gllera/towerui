@@ -22,7 +22,6 @@ type Dataset struct {
 	Mounted            bool   // the filesystem is mounted now (a mountpoint alone is a property: canmount=off, noauto, locked)
 	MountedOn          string // where it is mounted now, from /proc/mounts (a legacy one too); "" when not mounted or unknown
 	Used, Avail, Refer uint64
-	Created            time.Time
 	KeyStatus          string     // "" when not encrypted, else "available" or "unavailable"
 	EncryptionRoot     string     // the dataset whose key this one uses; "" when not encrypted
 	Snapshots          []Snapshot // oldest first, as zfs lists them
@@ -61,7 +60,7 @@ func ParseZfsList(b []byte) ([]Dataset, error) {
 			ds[i].Snapshots = append(ds[i].Snapshots, Snapshot{Dataset: name, Name: snap, Used: used, Refer: refer, Created: time.Unix(created, 0)})
 			continue
 		}
-		d := Dataset{Name: f[0], Volume: f[5] == "-", Mounted: f[8] == "yes", Used: used, Refer: refer, Created: time.Unix(created, 0)}
+		d := Dataset{Name: f[0], Volume: f[5] == "-", Mounted: f[8] == "yes", Used: used, Refer: refer}
 		if f[2] != "-" {
 			if d.Avail, err = pu(f[2]); err != nil {
 				return nil, fmt.Errorf("zfs list %s avail: %w", f[0], err)

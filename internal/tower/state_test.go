@@ -38,7 +38,7 @@ func TestGather(t *testing.T) {
 	if gw := st.VM("gateway"); gw == nil || !gw.Autostart || !gw.Running() {
 		t.Fatalf("gateway: %+v", gw)
 	}
-	if n := st.Pool("nvme"); n == nil || !n.Scan.Active || n.State != "ONLINE" {
+	if n := st.Pool("nvme"); n == nil || !n.Scan.Active {
 		t.Fatalf("nvme pool: %+v", n)
 	}
 	if st.Dataset("nvme/vms/puck.v2") == nil || st.Dataset("nope") != nil {

@@ -19,7 +19,7 @@ func TestParseZpoolList(t *testing.T) {
 		t.Fatalf("got %d pools", len(pools))
 	}
 	n := pools[1]
-	if n.Name != "nvme" || n.Size != 5995774345216 || n.Alloc != 1969083654144 || n.Free != 4026690691072 ||
+	if n.Name != "nvme" || n.Size != 5995774345216 || n.Alloc != 1969083654144 ||
 		n.Frag != 40 || n.Cap != 32 || n.Health != "ONLINE" {
 		t.Fatalf("nvme: %+v", n)
 	}
@@ -37,7 +37,7 @@ func TestParseZpoolStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	hdd, nvme := st["hdd"], st["nvme"]
-	if hdd.State != "ONLINE" || hdd.Scan.Active || hdd.Scan.Kind != "scrub" || hdd.Errors != "No known data errors" {
+	if hdd.Scan.Active || hdd.Scan.Kind != "scrub" || hdd.Errors != "No known data errors" {
 		t.Fatalf("hdd: %+v", hdd)
 	}
 	if !nvme.Scan.Active || nvme.Scan.Paused || nvme.Scan.Kind != "scrub" || nvme.Scan.Percent != 33.30 || nvme.Scan.ToGo != "00:40:46" {
@@ -96,7 +96,7 @@ func TestParseZpoolStatusResilverDegraded(t *testing.T) {
 		t.Fatal(err)
 	}
 	hdd := st["hdd"]
-	if hdd.State != "DEGRADED" || hdd.Scan.Kind != "resilver" || !hdd.Scan.Active || hdd.Scan.Percent != 26.53 || hdd.Scan.ToGo != "10:15:00" {
+	if hdd.Scan.Kind != "resilver" || !hdd.Scan.Active || hdd.Scan.Percent != 26.53 || hdd.Scan.ToGo != "10:15:00" {
 		t.Fatalf("hdd: %+v", hdd)
 	}
 }

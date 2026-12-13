@@ -428,7 +428,7 @@ func GatherWith(ctx context.Context, r runner.Runner, paths SharePaths, need Sec
 		if read("pools", "zpool status", func(b []byte) (err error) { status, err = ParseZpoolStatus(b); return err }) {
 			for i := range st.Pools {
 				ps := status[st.Pools[i].Name]
-				st.Pools[i].State, st.Pools[i].Scan, st.Pools[i].Errors = ps.State, ps.Scan, ps.Errors
+				st.Pools[i].Scan, st.Pools[i].Errors = ps.Scan, ps.Errors
 			}
 		}
 	}

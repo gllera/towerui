@@ -26,17 +26,15 @@ type Scan struct {
 }
 
 type Pool struct {
-	Name              string
-	Size, Alloc, Free uint64
-	Frag, Cap         int // percent; Frag is -1 when zpool prints "-"
-	Health            string
-	State             string // from zpool status
-	Errors            string
-	Scan              Scan
+	Name        string
+	Size, Alloc uint64
+	Frag, Cap   int // percent; Frag is -1 when zpool prints "-"
+	Health      string
+	Errors      string
+	Scan        Scan
 }
 
 type PoolStatus struct {
-	State  string
 	Scan   Scan
 	Errors string
 }
@@ -68,9 +66,6 @@ func ParseZpoolList(b []byte) ([]Pool, error) {
 		}
 		if p.Alloc, err = pu(f[2]); err != nil {
 			return nil, fmt.Errorf("zpool list %s alloc: %w", f[0], err)
-		}
-		if p.Free, err = pu(f[3]); err != nil {
-			return nil, fmt.Errorf("zpool list %s free: %w", f[0], err)
 		}
 		if f[6] != "-" {
 			if p.Frag, err = strconv.Atoi(f[6]); err != nil {
@@ -126,8 +121,6 @@ func ParseZpoolStatus(b []byte) (map[string]PoolStatus, error) {
 		case "pool":
 			flush()
 			cur, st = m[2], PoolStatus{}
-		case "state":
-			st.State = m[2]
 		case "scan":
 			st.Scan.Text, inScan = m[2], true
 		case "errors":
