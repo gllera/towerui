@@ -12,20 +12,10 @@ import (
 	"github.com/gllera/towerui/internal/towertest"
 )
 
-// newRebuiltServer is newTestServer on towertest's rebuilt scene: a fresh nvme, the old hdd and
-// the nightly copies of the VM disks on it.
-func newRebuiltServer(t *testing.T) *testServer {
-	t.Helper()
-	ts := newTestServer(t)
-	ts.fake = towertest.NewRebuiltFake()
-	ts.guard.Runner = ts.fake
-	return ts
-}
-
 // Each nightly copy is offered for a restore, under its VM's name when New VM takes it and under
 // that name with a dash for a space when not; nothing else under hdd/backups is.
 func TestRebuiltTowerOffersRestore(t *testing.T) {
-	ts := newRebuiltServer(t)
+	ts := newSceneServer(t, towertest.NewRebuiltFake)
 	w := ts.do("GET", "/storage", nil, true)
 	body := w.Body.String()
 	if w.Code != 200 || errShown(t, w) != "" {
@@ -50,7 +40,7 @@ func TestRebuiltTowerOffersRestore(t *testing.T) {
 // Restore starts the job on the newest copy and goes to the job page; a name New VM would refuse,
 // and anything but a nightly copy, are refused before anything runs on Tower.
 func TestBackupRestoreStartsJob(t *testing.T) {
-	ts := newRebuiltServer(t)
+	ts := newSceneServer(t, towertest.NewRebuiltFake)
 	launch := tower.ArgvStartJob(tower.ArgvRestoreDisk("hdd/backups/vms/gw/disk0", "bk-20261204-013000", "gw"))
 	ts.fake.Set(runner.Result{}, launch...)
 	w := ts.do("POST", "/backup/restore", url.Values{"replica": {"hdd/backups/vms/gw/disk0"}, "name": {"gw"}}, true)
@@ -64,7 +54,7 @@ func TestBackupRestoreStartsJob(t *testing.T) {
 		t.Fatalf("not audited as started: %q", ts.fake.Calls())
 	}
 
-	ts = newRebuiltServer(t)
+	ts = newSceneServer(t, towertest.NewRebuiltFake)
 	for _, c := range []struct{ replica, name, want string }{
 		{"hdd/backups/vms/Desktop 11/disk0", "Desktop 11", "invalid VM name"},
 		{"nvme/sys/log", "x", "nvme/sys/log is not a nightly copy"},
@@ -80,15 +70,6 @@ func TestBackupRestoreStartsJob(t *testing.T) {
 	}
 }
 
-// newRestoredServer is the rebuilt Tower once Restore has made nvme/vms/gw/disk0.
-func newRestoredServer(t *testing.T) *testServer {
-	t.Helper()
-	ts := newTestServer(t)
-	ts.fake = towertest.NewRestoredFake()
-	ts.guard.Runner = ts.fake
-	return ts
-}
-
 // onDisk is New VM's form for gw on the disk Restore made.
 func onDisk(set ...string) url.Values {
 	f := url.Values{"name": {"gw"}, "memory": {"4"}, "vcpus": {"2"}, "disk": {"40"}, "iso": {""}, "existing": {"on"}}
@@ -101,7 +82,7 @@ func onDisk(set ...string) url.Values {
 // New VM offers the disk Restore made and makes gw on it: the preview says the disk is the one
 // already there and asks no passphrase, and the create script is told to make no disk.
 func TestNewVMOnTheRestoredDisk(t *testing.T) {
-	ts := newRestoredServer(t)
+	ts := newSceneServer(t, towertest.NewRestoredFake)
 	if page := ts.do("GET", "/vm/new", nil, true).Body.String(); !strings.Contains(page, `<input type="checkbox" name="existing">`) {
 		t.Fatalf("New VM does not offer a disk already there:\n%s", page)
 	}
@@ -129,7 +110,7 @@ func TestNewVMOnTheRestoredDisk(t *testing.T) {
 // Encrypt with the disk already there is refused (it keeps its own), as is a name with no such
 // disk; without the box, the name's tree is taken as for any New VM.
 func TestNewVMOnADiskRefuses(t *testing.T) {
-	ts := newRestoredServer(t)
+	ts := newSceneServer(t, towertest.NewRestoredFake)
 	for _, c := range []struct {
 		f    url.Values
 		want string
@@ -152,7 +133,7 @@ func TestNewVMOnADiskRefuses(t *testing.T) {
 // A create on the restored disk that towerui cannot read back is undone by the create's own undo,
 // which keeps the disk, never by Delete, which would destroy it.
 func TestNewVMOnTheRestoredDiskUndoKeepsIt(t *testing.T) {
-	ts := newRestoredServer(t)
+	ts := newSceneServer(t, towertest.NewRestoredFake)
 	answerScript(ts, "towerui-create", runner.Result{})
 	defined(ts, "gw", "<domain type='kvm'>\n  <name>gw</name>\n  <devices><emulator>/usr/bin/qemu-system-x86_64</emulator></devices>\n</domain>\n") // no memory: unparseable
 	prev := ts.fake.Func

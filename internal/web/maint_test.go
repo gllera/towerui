@@ -364,10 +364,8 @@ func TestUnlock(t *testing.T) {
 	if got := string(ts.fake.Stdin(argv...)); got != "s3cret\n" {
 		t.Fatalf("stdin %q", got)
 	}
-	for _, c := range ts.fake.Calls() {
-		if slices.Contains(c, "s3cret") || slices.ContainsFunc(c, func(a string) bool { return strings.Contains(a, "s3cret") }) {
-			t.Fatalf("passphrase left the stdin: %q", c)
-		}
+	if c := argvMentions(ts, "s3cret"); c != nil {
+		t.Fatalf("passphrase left the stdin: %q", c)
 	}
 	if !audited(ts, "password unlock "+ds+" -> ok") {
 		t.Fatalf("not audited: %q", ts.fake.Calls())
@@ -586,10 +584,8 @@ func TestUnlockAFilesystem(t *testing.T) {
 	if !strings.Contains(errOf(t, w), "Incorrect key") || audits(ts, "password unlock nvme/vault -> failed: towerui-unlock nvme/vault: exit 255: Key load error") == 0 {
 		t.Fatalf("wrong key: %q", errOf(t, w))
 	}
-	for _, c := range ts.fake.Calls() {
-		if slices.ContainsFunc(c, func(a string) bool { return strings.Contains(a, "s3cret") || strings.Contains(a, "wrong") }) {
-			t.Fatalf("passphrase left the stdin: %q", c)
-		}
+	if c := argvMentions(ts, "s3cret", "wrong"); c != nil {
+		t.Fatalf("passphrase left the stdin: %q", c)
 	}
 }
 

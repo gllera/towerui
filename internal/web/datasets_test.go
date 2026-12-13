@@ -61,10 +61,8 @@ func TestDatasetCreate(t *testing.T) {
 	if errOf(t, w) != "" || string(ts.fake.Stdin(enc...)) != "s3cret-s3cret\n" {
 		t.Fatalf("encrypted: err %q stdin %q", errOf(t, w), ts.fake.Stdin(enc...))
 	}
-	for _, c := range ts.fake.Calls() {
-		if slices.Contains(c, "s3cret-s3cret") || strings.Contains(strings.Join(c, " "), "s3cret") {
-			t.Fatalf("passphrase left the stdin: %q", c)
-		}
+	if c := argvMentions(ts, "s3cret"); c != nil {
+		t.Fatalf("passphrase left the stdin: %q", c)
 	}
 
 	tuned := locked(tower.ArgvCreateDataset("nvme/photos", false, tower.DatasetProps{Compression: "lz4", RecordSize: "1M"})...)

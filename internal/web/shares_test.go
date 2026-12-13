@@ -257,11 +257,8 @@ func TestSambaPassword(t *testing.T) {
 			t.Fatalf("smbpasswd ran on a refused form: %q", c)
 		}
 	}
-	for _, c := range ts.fake.Calls() {
-		line := strings.Join(c, " ")
-		if strings.Contains(line, "horse") || strings.Contains(line, "12345678") || strings.Contains(line, "correct hose") {
-			t.Fatalf("a password reached an argv: %q", c)
-		}
+	if c := argvMentions(ts, "horse", "12345678", "correct hose"); c != nil {
+		t.Fatalf("a password reached an argv: %q", c)
 	}
 }
 

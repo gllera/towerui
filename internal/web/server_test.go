@@ -21,6 +21,18 @@ import (
 	"github.com/gllera/towerui/internal/towertest"
 )
 
+// argvMentions is the first recorded call whose words, joined with spaces, hold any of secrets; nil
+// when none does. A secret must reach Tower on a command's stdin, never in its argv.
+func argvMentions(ts *testServer, secrets ...string) []string {
+	for _, c := range ts.fake.Calls() {
+		line := strings.Join(c, " ")
+		if slices.ContainsFunc(secrets, func(s string) bool { return strings.Contains(line, s) }) {
+			return c
+		}
+	}
+	return nil
+}
+
 var testSecret = []byte(strings.Repeat("s", 32))
 
 // testHash is the bcrypt hash of the test password, hunter2, made once: under -race a hash takes
@@ -54,6 +66,16 @@ func parallel(t *testing.T) {
 	if _, seen := parallelized.LoadOrStore(t, true); !seen {
 		t.Parallel()
 	}
+}
+
+// newSceneServer is newTestServer on another of towertest's scenes: a fresh towerOS, the rebuilt
+// one or the rebuilt one once Restore has run.
+func newSceneServer(t *testing.T, scene func() *runner.Fake) *testServer {
+	t.Helper()
+	ts := newTestServer(t)
+	ts.fake = scene()
+	ts.guard.Runner = ts.fake
+	return ts
 }
 
 // newTestServer serves the towertest scene, in a parallel test (parallel). Its runner is a

@@ -214,10 +214,8 @@ func TestNewVMCreateEncryptedPassphraseOnStdinOnly(t *testing.T) {
 	if got := string(ts.fake.Stdin(calls[0]...)); !strings.HasPrefix(got, "pw-secret\n<domain") {
 		t.Fatalf("stdin %q", got)
 	}
-	for _, c := range ts.fake.Calls() {
-		if slices.ContainsFunc(c, func(a string) bool { return strings.Contains(a, "pw-secret") }) {
-			t.Fatalf("passphrase in argv: %q", c)
-		}
+	if c := argvMentions(ts, "pw-secret"); c != nil {
+		t.Fatalf("passphrase in argv: %q", c)
 	}
 	before := len(scriptCalls(ts, "towerui-create"))
 	f.Set("passphrase2", "other")
@@ -755,10 +753,8 @@ func TestDeleteSavesXMLBeforeTouchingTower(t *testing.T) {
 	if !strings.Contains(errShown(t, w), "libvirt down") {
 		t.Fatalf("err %q", errShown(t, w))
 	}
-	for _, c := range ts.fake.Calls() {
-		if len(c) > 3 && c[3] == "towerui-lock" {
-			t.Fatalf("a locked command ran: %q", c)
-		}
+	if ranUnderLock(ts) {
+		t.Fatalf("a locked command ran: %q", ts.fake.Calls())
 	}
 }
 

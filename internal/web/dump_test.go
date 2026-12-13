@@ -18,6 +18,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gllera/towerui/internal/towertest"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden pages in testdata/pages from the pages rendered now")
@@ -74,7 +76,7 @@ func fixturePages(t *testing.T) map[string][]byte {
 	}
 	setDominfo(ts, "puck.v2", "shut off") // only gateway runs: Tower's panel offers Restart and Power off
 	pages["overview-idle"] = ts.do("GET", "/", nil, true).Body.Bytes()
-	fresh := newFreshServer(t)
+	fresh := newSceneServer(t, towertest.NewFreshFake)
 	for path, name := range map[string]string{"/": "overview", "/storage": "storage", "/shares": "shares", "/updates": "updates", "/vm/new": "vmnew"} {
 		w := fresh.do("GET", path, nil, true)
 		if w.Code != 200 {
@@ -82,7 +84,7 @@ func fixturePages(t *testing.T) map[string][]byte {
 		}
 		pages[name+"-fresh"] = w.Body.Bytes()
 	}
-	if w := newRebuiltServer(t).do("GET", "/storage", nil, true); w.Code != 200 {
+	if w := newSceneServer(t, towertest.NewRebuiltFake).do("GET", "/storage", nil, true); w.Code != 200 {
 		t.Fatalf("rebuilt /storage: %d", w.Code)
 	} else {
 		pages["storage-rebuilt"] = w.Body.Bytes()

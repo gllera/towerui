@@ -11,20 +11,10 @@ import (
 	"github.com/gllera/towerui/internal/towertest"
 )
 
-// newFreshServer is newTestServer on towertest's fresh scene: towerOS as it first boots, with the
-// pool nvme and its nvme/sys datasets alone.
-func newFreshServer(t *testing.T) *testServer {
-	t.Helper()
-	ts := newTestServer(t)
-	ts.fake = towertest.NewFreshFake()
-	ts.guard.Runner = ts.fake
-	return ts
-}
-
 // Every tab of a fresh towerOS renders whole, without an error banner, and says what is not there
 // yet instead: no VM, nothing shared, nothing staged, no ISO to boot from.
 func TestFreshTowerPages(t *testing.T) {
-	ts := newFreshServer(t)
+	ts := newSceneServer(t, towertest.NewFreshFake)
 	for path, want := range map[string]string{
 		"/":        "No VMs yet: New VM makes one.",
 		"/storage": "nvme/sys/samba",
@@ -45,7 +35,7 @@ func TestFreshTowerPages(t *testing.T) {
 
 // A Tower whose VMs could not be read does not claim it has none.
 func TestNoVMsLineOnlyWhenRead(t *testing.T) {
-	ts := newFreshServer(t)
+	ts := newSceneServer(t, towertest.NewFreshFake)
 	ts.fake.Set(runner.Result{Exit: 1, Stderr: []byte("error: failed to connect to the hypervisor")}, "virsh", "list", "--all", "--name")
 	if body := ts.do("GET", "/", nil, true).Body.String(); strings.Contains(body, "No VMs yet") {
 		t.Fatal("no VMs claimed with the list unread")
@@ -55,7 +45,7 @@ func TestNoVMsLineOnlyWhenRead(t *testing.T) {
 // The first VM of a fresh towerOS goes through New VM like any other: preview, then the create
 // script (which makes nvme/vms; see tower's TestCreateScriptMakesTheVMsTree), with no ISO.
 func TestFreshTowerCreatesTheFirstVM(t *testing.T) {
-	ts := newFreshServer(t)
+	ts := newSceneServer(t, towertest.NewFreshFake)
 	form := url.Values{"name": {"first"}, "memory": {"4"}, "vcpus": {"2"}, "disk": {"20"}}
 	if w := ts.do("POST", "/vm/new/preview", form, true); w.Code != 200 || errShown(t, w) != "" || !strings.Contains(w.Body.String(), "&lt;name&gt;first&lt;/name&gt;") {
 		t.Fatalf("preview: code %d error %q", w.Code, errShown(t, w))
@@ -78,7 +68,7 @@ func TestFreshTowerCreatesTheFirstVM(t *testing.T) {
 // includes it and it is absent; NFS, not served before hdd imports, is left alone. Once the file
 // is there the sweep has nothing to do.
 func TestFreshTowerShareSweep(t *testing.T) {
-	ts := newFreshServer(t)
+	ts := newSceneServer(t, towertest.NewFreshFake)
 	ts.opt.ShareRepair = true
 	answerScript(ts, "towerui-share", runner.Result{})
 	ts.repairOnce(t.Context())
