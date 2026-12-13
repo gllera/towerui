@@ -115,14 +115,7 @@ func FolderShareable(st *tower.State, folder string) (*tower.Dataset, error) {
 			}
 		}
 	}
-	switch {
-	case UnderVMs(h.Name):
-		return nil, refuse("%s is on %s, the VMs' tree; a VM's disk is not shared", folder, h.Name)
-	case UnderSys(h.Name):
-		return nil, refuse("%s is on %s, towerOS's own state", folder, h.Name)
-	case UnderBackups(h.Name):
-		return nil, refuse("%s is on %s, in the replica: read-only here", folder, h.Name)
-	case h.EncryptionRoot != "":
+	if h.EncryptionRoot != "" {
 		return nil, refuse("%s is on %s, which is encrypted; it is unmounted when it locks, so it is not shared", folder, h.Name)
 	}
 	if d, mp := MountOnTheWay(st, h, folder); d != "" {
