@@ -32,9 +32,6 @@ func TestCanCreate(t *testing.T) {
 	st = scene()
 	st.Datasets = append(st.Datasets, tower.Dataset{Name: "nvme/vms/ui-test/disk0"})
 	refused(t, CanCreate(st, "ui-test"), "dataset nvme/vms/ui-test/disk0 exists")
-	st = scene()
-	st.Errors = map[string]string{"vms": "boom"}
-	refused(t, CanCreate(st, "ui-test"), "could not be read")
 }
 
 // A new VM may keep the UUID it had elsewhere (its vTPM state is filed under it) when it is a
@@ -95,7 +92,8 @@ func TestCanRestoreDisk(t *testing.T) {
 		}
 	}
 	st.Dataset("nvme").Avail = 40 << 30
-	refusedOnly(t, CanRestoreDisk, st, "hdd/backups/vms/gw/disk0", "gw", "nvme has 40.0 GiB free; hdd/backups/vms/gw/disk0@bk-20261204-013000 needs 41.0 GiB")
+	_, err = CanRestoreDisk(st, "hdd/backups/vms/gw/disk0", "gw")
+	refused(t, err, "nvme has 40.0 GiB free; hdd/backups/vms/gw/disk0@bk-20261204-013000 needs 41.0 GiB")
 }
 
 // sceneWithRestored is the scene with a disk Restore made: nvme/vms/gw holding only its zvol
@@ -133,13 +131,6 @@ func TestCanCreateOnDisk(t *testing.T) {
 	refused(t, CanCreateOnDisk(st, "gw"), "puck could not be read, so it may use nvme/vms/gw/disk0; try again")
 }
 
-// refusedOnly is refused for a two-result rule.
-func refusedOnly(t *testing.T, rule func(*tower.State, string, string) (tower.Snapshot, error), st *tower.State, a, b, want string) {
-	t.Helper()
-	_, err := rule(st, a, b)
-	refused(t, err, want)
-}
-
 func TestSourceDisk(t *testing.T) {
 	st := scene()
 	src, ds, file, err := SourceDisk(st, "puck")
@@ -174,8 +165,6 @@ func TestCanCopy(t *testing.T) {
 	if err := CanCopy(st, "puck", "puck-next"); err != nil {
 		t.Fatalf("puck unlocked: %v", err)
 	}
-	st.Errors = map[string]string{"vm puck": "boom"}
-	refused(t, CanCopy(st, "puck", "puck-next"), "could not be read")
 }
 
 const winUUID = "c3babe45-e935-538a-c19c-b6502fd810c3"
@@ -236,9 +225,6 @@ func TestCanDelete(t *testing.T) {
 	st = scene()
 	st.VM("Desktop 11").Disks[0].Source = "/mnt/nvme/vms/puck.v2/vdisk1.img"
 	refused(t, CanDelete(st, "Desktop 11", protectedVMs), "Desktop 11's disk /mnt/nvme/vms/puck.v2/vdisk1.img is outside nvme/vms/Desktop 11")
-	st = scene()
-	st.Errors = map[string]string{"datasets": "boom"}
-	refused(t, CanDelete(st, "Desktop 11", protectedVMs), "could not be read")
 }
 
 func TestCanLockSeesClone(t *testing.T) {

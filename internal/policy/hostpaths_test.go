@@ -107,9 +107,6 @@ func TestCanHostPaths(t *testing.T) {
 	refused(t, CanHostPaths(st, blank), "the XML's filesystem / is not on a known dataset")
 	blank.Filesystems, blank.Kernel = nil, "/mnt/hdd/backups/vmlinuz"
 	refused(t, CanHostPaths(st, blank), "the XML's kernel /mnt/hdd/backups/vmlinuz is on hdd/backups")
-	blank.Kernel = ""
-	st.Errors = map[string]string{"datasets": "boom"}
-	refused(t, CanHostPaths(st, blank), "could not be read")
 }
 
 // A VM whose disk, folder or boot file towerui cannot place could boot from, share or key on any

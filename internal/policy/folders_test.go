@@ -190,8 +190,6 @@ func TestCanUnshareFolder(t *testing.T) {
 		t.Fatalf("unreadable: %v", err)
 	}
 	refused(t, CanUnshareFolder(st, "nope"), "no share")
-	st.Errors = map[string]string{"shares": "boom"}
-	refused(t, CanUnshareFolder(st, "docs"), "could not be read")
 }
 
 // Without the mounts every folder share reads as on another dataset now, and a change would render

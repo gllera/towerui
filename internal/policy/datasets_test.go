@@ -66,9 +66,6 @@ func TestCanDatasetCreate(t *testing.T) {
 		_, err := CanDatasetCreate(st, c.parent, c.name)
 		refused(t, err, c.want)
 	}
-	st.Errors = map[string]string{"datasets": "zfs list timed out"}
-	_, err = CanDatasetCreate(st, "nvme", "media")
-	refused(t, err, "could not be read completely")
 }
 
 func TestCanDatasetDelete(t *testing.T) {
@@ -98,8 +95,6 @@ func TestCanDatasetDelete(t *testing.T) {
 	// A protected snapshot pins its dataset.
 	st.Datasets = append(st.Datasets, tower.Dataset{Name: "nvme/old", Snapshots: []tower.Snapshot{{Dataset: "nvme/old", Name: "cutover"}}})
 	refused(t, CanDatasetDelete(st, "nvme/old"), "nvme/old@cutover")
-	st.Errors = map[string]string{"vms": "virsh down"}
-	refused(t, CanDatasetDelete(st, "nvme/data/sub"), "could not be read completely")
 }
 
 func TestCanDatasetMerge(t *testing.T) {

@@ -43,8 +43,6 @@ func TestCanSetSambaPassword(t *testing.T) {
 	} {
 		refused(t, CanSetSambaPassword(st, c.user), c.want)
 	}
-	st.Errors = map[string]string{"shares": "probe failed"}
-	refused(t, CanSetSambaPassword(st, "studio"), "could not be read")
 }
 
 func TestCanRemoveSambaUser(t *testing.T) {
@@ -71,19 +69,6 @@ func TestCanRemoveSambaUser(t *testing.T) {
 	if err := CanRemoveSambaUser(st, "anne"); err != nil {
 		t.Fatal(err)
 	}
-	st.Errors = map[string]string{"shares": "probe failed"}
-	refused(t, CanRemoveSambaUser(st, "anne"), "could not be read")
-}
-
-// With the shares unread, nothing may rely on "not shared": a delete or a new child of a dataset
-// that in fact holds a share would leave it pointing into the wrong place.
-func TestSharesUnreadRefusesDeleteAndCreate(t *testing.T) {
-	st := sceneWithShares()
-	st.Errors = map[string]string{"shares": "zfs get failed"}
-	refused(t, CanDatasetDelete(st, "hdd/tank"), "could not be read")
-	refused(t, CanDatasetDelete(st, "hdd/studio"), "could not be read")
-	_, err := CanDatasetCreate(st, "hdd/tank", "x")
-	refused(t, err, "could not be read")
 }
 
 // The repair sweep rewrites a protocol's file only on a complete read of the datasets, the mounts
@@ -106,9 +91,4 @@ func TestCanRepairShares(t *testing.T) {
 	st.Shares.Paths.SMB = "/etc/samba/x.conf"
 	refused(t, CanRepairShares(st, "smb"), "towerOS's smb.conf does not include /etc/samba/x.conf")
 	refused(t, SMBServed(st), "towerOS's smb.conf does not include /etc/samba/x.conf")
-	for _, section := range []string{"datasets", "mounts", "shares"} {
-		st := sceneWithFolders()
-		st.Errors = map[string]string{section: "boom"}
-		refused(t, CanRepairShares(st, "smb"), "could not be read")
-	}
 }

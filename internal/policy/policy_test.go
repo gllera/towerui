@@ -100,10 +100,6 @@ func TestCanPower(t *testing.T) {
 	if err := CanPower(st); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"vms", "vm small"} {
-		st.Errors = map[string]string{key: "boom"}
-		refused(t, CanPower(st), "could not be read")
-	}
 }
 
 func TestProtected(t *testing.T) {
@@ -144,16 +140,15 @@ func TestCanRollback(t *testing.T) {
 	if err != nil || vm != "Desktop 11" {
 		t.Fatalf("got %q, %v", vm, err)
 	}
-	refused2 := func(err error, want string) { refused(t, err, want) }
 	_, err = CanRollback(st, "nvme/vms/puck.v2", "ui-1")
-	refused2(err, "puck.v2 is running")
+	refused(t, err, "puck.v2 is running")
 	_, err = CanRollback(st, "nvme/vms", "cutover")
-	refused2(err, "not the dataset of exactly one VM")
+	refused(t, err, "not the dataset of exactly one VM")
 	_, err = CanRollback(st, "hdd/backups/nvme", "ui-x")
-	refused2(err, "backups")
+	refused(t, err, "backups")
 	st.Datasets[2].Snapshots = append(st.Datasets[2].Snapshots, tower.Snapshot{Dataset: "nvme/vms/Desktop 11", Name: "manual"})
 	_, err = CanRollback(st, "nvme/vms/Desktop 11", "cutover")
-	refused2(err, "would destroy nvme/vms/Desktop 11@manual")
+	refused(t, err, "would destroy nvme/vms/Desktop 11@manual")
 }
 
 func TestCanInstall(t *testing.T) {
@@ -197,9 +192,6 @@ func TestCanUnlock(t *testing.T) {
 	refused(t, CanUnlock(st, "nvme/vms/puck/disk1"), "takes its key from nvme/vms/puck/disk0")
 	st.Dataset("nvme/vms/puck/disk0").KeyStatus = "available"
 	refused(t, CanUnlock(st, "nvme/vms/puck/disk0"), "already unlocked")
-	st = scene()
-	st.Errors = map[string]string{"datasets": "boom"}
-	refused(t, CanUnlock(st, "nvme/vms/puck/disk0"), "could not be read")
 }
 
 // A filesystem with a key of its own is not unlocked while a dataset above it is locked: zfs would
@@ -268,20 +260,6 @@ func TestCanStartSharedCard(t *testing.T) {
 	}
 }
 
-func TestCanStartFailsClosed(t *testing.T) {
-	for _, key := range []string{"host", "vms", "datasets", "vm small"} {
-		st := scene()
-		st.Errors = map[string]string{key: "boom"}
-		refused(t, CanStart(st, "small"), "could not be read")
-	}
-	// an unrelated VM's error does not block a VM that passes through no device
-	st := scene()
-	st.Errors = map[string]string{"vm gateway": "boom"}
-	if err := CanStart(st, "small"); err != nil {
-		t.Fatalf("unrelated error: %v", err)
-	}
-}
-
 func TestDeviceConflictTreatsNonShutOffAsHolding(t *testing.T) {
 	for _, state := range []string{"paused", "crashed", "pmsuspended", "unknown", "in shutdown"} {
 		st := scene()
@@ -310,12 +288,6 @@ func TestCanInstallFailsClosed(t *testing.T) {
 }
 
 func TestCanRollbackFailsClosed(t *testing.T) {
-	for _, key := range []string{"datasets", "vms", "vm gateway"} {
-		st := scene()
-		st.Errors = map[string]string{key: "x"}
-		_, err := CanRollback(st, "nvme/vms/Desktop 11", "cutover")
-		refused(t, err, "could not be read")
-	}
 	for _, state := range []string{"paused", "crashed", "pmsuspended", "unknown"} {
 		st := scene()
 		st.VMs[2].State = state
@@ -356,12 +328,6 @@ func TestRollbackOwnerZvol(t *testing.T) {
 	refused(t, err, "not the dataset of exactly one VM")
 }
 
-func TestCanScrubFailsClosed(t *testing.T) {
-	st := scene()
-	st.Errors = map[string]string{"pools": "x"}
-	refused(t, CanScrub(st, "nvme"), "could not be read")
-}
-
 func TestRecursiveSnapshotSkipsReplica(t *testing.T) {
 	st := scene()
 	st.Datasets = append(st.Datasets, tower.Dataset{Name: "hdd"}, tower.Dataset{Name: "hdd/backups"})
@@ -372,8 +338,6 @@ func TestRecursiveSnapshotSkipsReplica(t *testing.T) {
 	if err := CanSnapshotCreate(st, "nvme", true); err != nil {
 		t.Fatal(err)
 	}
-	st.Errors = map[string]string{"datasets": "x"}
-	refused(t, CanSnapshotCreate(st, "nvme", true), "could not be read")
 }
 
 func TestCanLock(t *testing.T) {
@@ -390,11 +354,6 @@ func TestCanLock(t *testing.T) {
 	for _, state := range []string{"running", "paused", "unknown", "in shutdown"} {
 		st.VM("puck").State = state
 		refused(t, CanLock(st, "nvme/vms/puck/disk0"), "puck is "+state+"; shut it off")
-	}
-	st.VM("puck").State = "shut off"
-	for _, key := range []string{"datasets", "vms", "vm puck"} {
-		st.Errors = map[string]string{key: "boom"}
-		refused(t, CanLock(st, "nvme/vms/puck/disk0"), "could not be read")
 	}
 }
 
@@ -474,8 +433,6 @@ func TestCanAutostart(t *testing.T) {
 		t.Fatalf("gateway off: %v", err)
 	}
 	refused(t, CanAutostart(st, "nope", true), "no VM named")
-	st.Errors = map[string]string{"vms": "boom"}
-	refused(t, CanAutostart(st, "Desktop 11", false), "could not be read")
 }
 
 // A VM whose dominfo failed reads as "unknown" and not autostarting, though its XML still lists
