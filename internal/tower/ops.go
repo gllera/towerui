@@ -82,11 +82,12 @@ func runResult(res runner.Result, err error, argv []string) error {
 
 // Mutate runs argv under Tower's towerui lock.
 func Mutate(ctx context.Context, r runner.Runner, argv []string) (runner.Result, error) {
-	return mutateAt(ctx, r, LockPath, argv, nil)
+	return mutate(ctx, r, argv, nil)
 }
 
-func mutateAt(ctx context.Context, r runner.Runner, lock string, argv []string, stdin []byte) (runner.Result, error) {
-	res, err := r.Run(ctx, lockedAt(lockScriptFor(lock, JobDir), argv), stdin)
+// mutate is Mutate with stdin for argv.
+func mutate(ctx context.Context, r runner.Runner, argv []string, stdin []byte) (runner.Result, error) {
+	res, err := r.Run(ctx, Locked(argv), stdin)
 	return res, runResult(res, err, argv)
 }
 
@@ -323,7 +324,7 @@ func Lock(ctx context.Context, r runner.Runner, d Dataset) error {
 // on stdin (keylocation=prompt reads one line there when stdin is not a terminal); it is never part
 // of argv, so neither the audit line nor Tower's process list ever sees it.
 func Unlock(ctx context.Context, r runner.Runner, d Dataset, passphrase string) error {
-	_, err := mutateAt(ctx, r, LockPath, ArgvUnlock(d), []byte(passphrase+"\n"))
+	_, err := mutate(ctx, r, ArgvUnlock(d), []byte(passphrase+"\n"))
 	return err
 }
 
@@ -376,7 +377,7 @@ func CreateDataset(ctx context.Context, r runner.Runner, ds, passphrase string, 
 	if passphrase != "" {
 		stdin = []byte(passphrase + "\n")
 	}
-	_, err := mutateAt(ctx, r, LockPath, ArgvCreateDataset(ds, passphrase != "", p), stdin)
+	_, err := mutate(ctx, r, ArgvCreateDataset(ds, passphrase != "", p), stdin)
 	return err
 }
 

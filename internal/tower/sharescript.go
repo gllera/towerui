@@ -227,6 +227,6 @@ func ArgvShareFolder(proto, holder, key, value, file, folder, base, mode string,
 // ShareFolder sets (or unsets) a share's record, creates its folder when asked, and installs the
 // rendered file, under Tower's lock.
 func ShareFolder(ctx context.Context, r runner.Runner, proto, holder, key, value, file, folder, base, mode string, create bool, owner, text string) error {
-	_, err := mutateAt(ctx, r, LockPath, ArgvShareFolder(proto, holder, key, value, file, folder, base, mode, create, owner), []byte(text))
+	_, err := mutate(ctx, r, ArgvShareFolder(proto, holder, key, value, file, folder, base, mode, create, owner), []byte(text))
 	return err
 }

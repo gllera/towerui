@@ -223,7 +223,7 @@ func CreateStdin(c CreateSpec) []byte {
 // CreateVM makes the VM under Tower's lock. Exit 2 (refused) and 1 (failed, undone) both arrive
 // as a CmdError carrying the script's stderr.
 func CreateVM(ctx context.Context, r runner.Runner, c CreateSpec) error {
-	_, err := mutateAt(ctx, r, LockPath, ArgvCreateVM(c), CreateStdin(c))
+	_, err := mutate(ctx, r, ArgvCreateVM(c), CreateStdin(c))
 	return err
 }
 
@@ -310,7 +310,7 @@ func ArgvCopyVM(a CopyArgs) []string {
 }
 
 func CopyVM(ctx context.Context, r runner.Runner, a CopyArgs) error {
-	_, err := mutateAt(ctx, r, LockPath, ArgvCopyVM(a), []byte(a.XML))
+	_, err := mutate(ctx, r, ArgvCopyVM(a), []byte(a.XML))
 	return err
 }
 
@@ -380,7 +380,7 @@ func RestoreVM(ctx context.Context, r runner.Runner, name, stamp, why string) er
 
 // DefineVM redefines a VM from xml under Tower's lock and returns the backup's path on Tower.
 func DefineVM(ctx context.Context, r runner.Runner, name, stamp, xml string) (backup string, err error) {
-	res, err := mutateAt(ctx, r, LockPath, ArgvDefineVM(name, stamp), []byte(xml))
+	res, err := mutate(ctx, r, ArgvDefineVM(name, stamp), []byte(xml))
 	if err != nil {
 		return "", err
 	}

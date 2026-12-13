@@ -70,15 +70,17 @@ func argvPowerAt(script, action string) ([]string, error) {
 // (a job included) holds that lock, ErrRestarting or ErrPoweringOff while Tower is already on its
 // way down, ErrStickBusy while a stick writer holds towerOS's.
 func Power(ctx context.Context, r runner.Runner, action string) error {
-	return powerAt(ctx, r, lockScript, powerScript, action)
-}
-
-func powerAt(ctx context.Context, r runner.Runner, wrapper, script, action string) error {
-	argv, err := argvPowerAt(script, action)
+	argv, err := ArgvPower(action)
 	if err != nil {
 		return err
 	}
-	res, err := r.Run(ctx, lockedAt(wrapper, argv), nil)
+	res, err := r.Run(ctx, Locked(argv), nil)
+	return powerResult(res, err, argv)
+}
+
+// powerResult is runResult for the power script, which exits StickBusyExit while a stick writer
+// holds towerOS's lock.
+func powerResult(res runner.Result, err error, argv []string) error {
 	if err == nil && res.Exit == StickBusyExit {
 		return ErrStickBusy
 	}

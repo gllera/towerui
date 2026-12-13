@@ -110,6 +110,16 @@ func powerStubs(t *testing.T, lock string) (endHolders func()) {
 
 func lockHeld(lock string) bool { return exec.Command("flock", "-n", lock, "true").Run() != nil }
 
+// powerAt is Power with a test's own lock wrapper and power script.
+func powerAt(ctx context.Context, r runner.Runner, wrapper, script, action string) error {
+	argv, err := argvPowerAt(script, action)
+	if err != nil {
+		return err
+	}
+	res, err := r.Run(ctx, lockedAt(wrapper, argv), nil)
+	return powerResult(res, err, argv)
+}
+
 // TestPowerScriptLocally runs the real script with sh, stub reboot and poweroff commands that exit
 // 0: no stick lock file, a free one, one a reader holds shared, one a writer holds; and towerui's
 // own lock held.

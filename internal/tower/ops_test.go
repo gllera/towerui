@@ -280,14 +280,18 @@ func TestLockScriptLocally(t *testing.T) {
 	}
 	lock := filepath.Join(t.TempDir(), "lock")
 	ctx := context.Background()
-	r := runner.Local{}
+	// mutateAt is Mutate with the wrapper of the temp lock.
+	mutateAt := func(argv ...string) (runner.Result, error) {
+		res, err := runner.Local{}.Run(ctx, lockedAt(lockScriptFor(lock, JobDir), argv), nil)
+		return res, runResult(res, err, argv)
+	}
 
-	res, err := mutateAt(ctx, r, lock, []string{"printf", "[%s]\n", "Desktop 11", "$(id)"}, nil)
+	res, err := mutateAt("printf", "[%s]\n", "Desktop 11", "$(id)")
 	if err != nil || string(res.Stdout) != "[Desktop 11]\n[$(id)]\n" {
 		t.Fatalf("passthrough: %q %v", res.Stdout, err)
 	}
 
-	_, err = mutateAt(ctx, r, lock, []string{"sh", "-c", "exit 3"}, nil)
+	_, err = mutateAt("sh", "-c", "exit 3")
 	var ce *CmdError
 	if !errors.As(err, &ce) || ce.Exit != 3 || errors.Is(err, ErrBusy) {
 		t.Fatalf("failing command: %v", err)
@@ -299,7 +303,7 @@ func TestLockScriptLocally(t *testing.T) {
 	}
 	defer func() { _ = holder.Process.Kill(); _ = holder.Wait() }()
 	waitLockHeld(t, lock)
-	if _, err := mutateAt(ctx, r, lock, []string{"true"}, nil); !errors.Is(err, ErrBusy) {
+	if _, err := mutateAt("true"); !errors.Is(err, ErrBusy) {
 		t.Fatalf("held lock: got %v, want ErrBusy", err)
 	}
 }

@@ -351,7 +351,7 @@ func ArgvSmbPasswdRemove(user string) []string { return []string{"smbpasswd", "-
 // SetSambaPassword sets user's Samba password under Tower's lock; the password goes to smbpasswd
 // on stdin only, so no audit line or process list sees it.
 func SetSambaPassword(ctx context.Context, r runner.Runner, user, password string) error {
-	_, err := mutateAt(ctx, r, LockPath, ArgvSmbPasswd(user), []byte(password+"\n"+password+"\n"))
+	_, err := mutate(ctx, r, ArgvSmbPasswd(user), []byte(password+"\n"+password+"\n"))
 	return err
 }
 
