@@ -231,21 +231,10 @@ func stylesheetClasses(css string) []string {
 	return out
 }
 
-// stateOnly is a class the check cannot see made: none of the golden pages, the templates' class
-// attributes or the package's Go strings spells it.
-func stateOnly(class string) bool {
-	// A pool's gauge fill: p<percent> (the poolcells partial), its number the pool's capacity.
-	if n, err := strconv.Atoi(strings.TrimPrefix(class, "p")); err == nil && class != "p" && n >= 0 && n <= 100 {
-		return true
-	}
-	return false
-}
-
 // Every class the stylesheet's selectors name is made by some markup: it shows in a golden page,
 // in a template's class attribute (its actions' string literals included, as in {{if …}}on{{else}}
 // bad{{end}}) or in a string in this package's Go code (a class a view picks, such as a light's
-// "unknown"); stateOnly covers the few none of those spells. A selector whose markup is gone fails
-// here instead of lingering in the stylesheet.
+// "unknown"). A selector whose markup is gone fails here instead of lingering in the stylesheet.
 func TestStylesheetClassesUsed(t *testing.T) {
 	used := map[string]bool{}
 	attrs := func(text string) {
@@ -311,7 +300,7 @@ func TestStylesheetClassesUsed(t *testing.T) {
 		t.Fatalf("the stylesheet's classes misread: %q", classes)
 	}
 	for _, c := range classes {
-		if !used[c] && !stateOnly(c) {
+		if !used[c] {
 			t.Errorf("style.css names .%s, which no golden page, template or Go string makes", c)
 		}
 	}
