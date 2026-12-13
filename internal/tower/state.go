@@ -291,16 +291,8 @@ func outputWithin(ctx context.Context, r runner.Runner, argv []string) ([]byte, 
 // runAll runs the commands concurrently, at most 8 at a time (sshd's MaxSessions is 10), each
 // under its own deadline (outputWithin).
 func runAll(ctx context.Context, r runner.Runner, cmds [][]string) ([][]byte, []error) {
-	return runIn(ctx, r, make(chan struct{}, 8), cmds, nil)
-}
-
-// runIn is runAll within slots, the cap of 8 that the rounds of one read share while they overlap.
-// then, when set, is called as each command answers, with its place in cmds and its result, once
-// its slot is given back, and runIn returns only after it: a round that needs one command's answer
-// (the VMs need virsh list's) starts there, beside the rest of this round, instead of after the
-// slowest of them.
-func runIn(ctx context.Context, r runner.Runner, slots chan struct{}, cmds [][]string, then func(i int, out []byte, err error)) ([][]byte, []error) {
 	outs, errs := make([][]byte, len(cmds)), make([]error, len(cmds))
+	slots := make(chan struct{}, 8)
 	var wg sync.WaitGroup
 	for i, argv := range cmds {
 		wg.Add(1)
@@ -309,9 +301,6 @@ func runIn(ctx context.Context, r runner.Runner, slots chan struct{}, cmds [][]s
 			slots <- struct{}{}
 			outs[i], errs[i] = outputWithin(ctx, r, argv)
 			<-slots
-			if then != nil {
-				then(i, outs[i], errs[i])
-			}
 		}()
 	}
 	wg.Wait()
@@ -373,33 +362,7 @@ func GatherWith(ctx context.Context, r runner.Runner, paths SharePaths, need Sec
 			cmds = append(cmds, c.argv)
 		}
 	}
-	// The VM round needs nothing but virsh list's answer, so it starts as that comes, in the same
-	// slots, while the zfs reads still run; runIn returns once it is done too, so the sections below
-	// are parsed, and the folders round runs, after both. A transport failure in the first round
-	// fails the read with it, whatever the VM round finds, so it cancels the VM round (vctx), which
-	// the read would otherwise wait for: a VM command not yet started would only dial the dropped
-	// link again, up to the dial timeout.
-	slots := make(chan struct{}, 8)
-	vctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	vi, vms := at["virsh list"]
-	var names []string
-	var vouts [][]byte
-	var verrs []error
-	outs, errs := runIn(ctx, r, slots, cmds, func(i int, out []byte, err error) {
-		if errors.Is(err, runner.ErrTransport) {
-			cancel()
-		}
-		if !vms || i != vi || err != nil {
-			return
-		}
-		names = ParseVirshList(out)
-		var vcmds [][]string
-		for _, n := range names {
-			vcmds = append(vcmds, ArgvDominfo(n), ArgvDumpXML(n))
-		}
-		vouts, verrs = runIn(vctx, r, slots, vcmds, nil)
-	})
+	outs, errs := runAll(ctx, r, cmds)
 	if err := firstTransport(errs); err != nil {
 		return nil, err
 	}
@@ -453,10 +416,18 @@ func GatherWith(ctx context.Context, r runner.Runner, paths SharePaths, need Sec
 	if need&SecVMs == 0 {
 		return st, nil
 	}
-	if _, err := res("virsh list"); err != nil {
+	// The VM round reads each VM virsh list names, after the first round and the folders round.
+	out, err := res("virsh list")
+	if err != nil {
 		fail("vms", err)
 		return st, nil
 	}
+	names := ParseVirshList(out)
+	var vcmds [][]string
+	for _, n := range names {
+		vcmds = append(vcmds, ArgvDominfo(n), ArgvDumpXML(n))
+	}
+	vouts, verrs := runAll(ctx, r, vcmds)
 	if err := firstTransport(verrs); err != nil {
 		return nil, err
 	}

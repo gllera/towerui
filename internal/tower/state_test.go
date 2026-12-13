@@ -193,6 +193,16 @@ func TestGatherTransportFailure(t *testing.T) {
 	}
 }
 
+// A transport failure in the VM round fails the read, as one in the first round does, though that
+// round has its own answers by then.
+func TestGatherVMRoundTransportFailure(t *testing.T) {
+	f := towertest.NewFake()
+	f.SetErr(fmt.Errorf("%w: connection lost", runner.ErrTransport), tower.ArgvDumpXML("gateway")...)
+	if _, err := tower.Gather(context.Background(), f); !errors.Is(err, runner.ErrTransport) {
+		t.Fatalf("got %v, want ErrTransport", err)
+	}
+}
+
 func TestGatherOneVMFails(t *testing.T) {
 	f := towertest.NewFake()
 	f.Set(runner.Result{Exit: 1, Stderr: []byte("error: failed to get domain")}, tower.ArgvDumpXML("gateway")...)
