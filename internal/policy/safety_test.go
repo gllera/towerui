@@ -13,7 +13,8 @@ import (
 
 // The safety rules of docs/SAFETY.md and this package are held together here. Every rule in that
 // file carries an ID (**VM-1**; a rule inside another, **VM-6.1**), and every Can* function names,
-// in a "// SAFETY:" comment, the IDs of the rules it checks, or says it has no rule of its own. An ID is a name, not a position: the rules need not be in order.
+// in a "// SAFETY:" comment, the IDs of the rules it checks, or says it has no rule of its
+// own. An ID is a name, not a position: the rules need not be in order.
 
 var (
 	// a rule: a bullet, its ID in bold, its text
@@ -64,7 +65,8 @@ func safetyRules(t *testing.T) map[string]bool {
 		case indent == "":
 			parent = id
 		case !nested || top != parent:
-			t.Errorf("docs/SAFETY.md:%d: %s is inside %q, so its ID is that one, a dot and a number", i+1, id, parent)
+			t.Errorf("docs/SAFETY.md:%d: %s is inside %q, so its ID is that one, a dot and a number",
+				i+1, id, parent)
 		}
 	}
 	if len(ids) == 0 {
@@ -73,9 +75,9 @@ func safetyRules(t *testing.T) map[string]bool {
 	return ids
 }
 
-// Every "// SAFETY:" comment in this package names rules docs/SAFETY.md has, and every Can* function
-// carries one and has a row in failClosedRows, so a new rule cannot skip the matrix.
-func TestSafetyTagsNameTheRules(t *testing.T) {
+// Every "// SAFETY:" comment in this package names rules docs/SAFETY.md has, and every Can*
+// function carries one and has a row in failClosedRows, so a new rule cannot skip the matrix.
+func TestSafetyTagsAndMatrixRows(t *testing.T) {
 	rules := safetyRules(t)
 	entries, err := os.ReadDir(".")
 	if err != nil {
@@ -110,7 +112,8 @@ func TestSafetyTagsNameTheRules(t *testing.T) {
 				}
 				for id := range strings.SplitSeq(m[1], ",") {
 					if id = strings.TrimSpace(id); !rules[id] {
-						t.Errorf("%s: %s names %q, which is no rule in docs/SAFETY.md", fset.Position(c.Pos()), tagPrefix, id)
+						t.Errorf("%s: %s names %q, which is no rule in docs/SAFETY.md",
+							fset.Position(c.Pos()), tagPrefix, id)
 					}
 				}
 			}
@@ -121,7 +124,8 @@ func TestSafetyTagsNameTheRules(t *testing.T) {
 				continue
 			}
 			funcs++
-			if !slices.ContainsFunc(failClosedRows, func(c failClosed) bool { return strings.Fields(c.name)[0] == fn.Name.Name }) {
+			hasRow := func(c failClosed) bool { return strings.Fields(c.name)[0] == fn.Name.Name }
+			if !slices.ContainsFunc(failClosedRows, hasRow) {
 				t.Errorf("%s: %s has no row in failClosedRows", fset.Position(fn.Pos()), fn.Name.Name)
 			}
 			tagged := fn.Doc != nil && func() bool {
