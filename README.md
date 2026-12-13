@@ -70,13 +70,8 @@ it replaces as `~/.local/bin/towerui.prev`, and the unit that build ran under as
 `~/.config/systemd/user/towerui.service.prev`. `towerui-update --rollback` puts both back
 (with `daemon-reload` when the unit differs) and restarts.
 
-The unit runs with seccomp and address-family filters (`SystemCallFilter=@system-service`,
-`RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`, `MemoryDenyWriteExecute`, `LockPersonality`,
-`RestrictRealtime`, `SystemCallArchitectures=native`) and `UMask=0077`. It also runs on a
-read-only file system but for `~/.local/state/towerui`, without which the unit does not start
-(`towerui-update` makes it), and with a private `/tmp` (`ProtectSystem=strict`,
-`ProtectHome=read-only`, `ReadWritePaths=`, `PrivateTmp=yes`), which a user unit gets only where
-unprivileged user namespaces are allowed.
+The unit's hardening (seccomp, address families, a read-only file system but for
+`~/.local/state/towerui`) is described in the comments of `deploy/towerui.service`.
 
 ## On a towerOS host
 
@@ -146,24 +141,9 @@ lowercase hex digits. A site that gives none of these options renders the same c
 
 ## Deploy from a dev box
 
-A GitHub release can take minutes to build and come back down, so the usual path is to ship
-straight from here: run the gate, `scripts/check.sh`, cross-build for the host, install through the
-same `towerui-update --from DIR` the release path uses, and verify. A build that does not serve is
-rolled back at once with `towerui-update --rollback`, and deploy.sh says which build it went back
-to. A build does not serve when the service is not active, the login page at the config's `listen`
-address does not answer 200 (over HTTPS, then HTTP), or another version is installed. An install that fails once the new build is in place (the updater
-cannot install itself, the build cannot report its version, or the unit's update, its reload or the
-restart fails) is rolled back the same way. towerui-update prints
-`towerui-update: the new build is in place` right after the swap, and deploy.sh goes by that line
-rather than by comparing builds, since a redeploy of the installed build matches it before the swap
-too. An install that fails before the line leaves the installed build alone, and when ssh itself
-fails (exit 255), or deploy.sh's own copy of the output (its `tee`) fails, without the line,
-deploy.sh says it cannot tell and how to check. A failed read-only check does not roll back,
-because it fails on Tower's state (a reboot, one VM that cannot be read) as readily as on the
-build's. Instead it prints the check's ERROR lines and leaves the build installed, and
-`ssh HOST .local/bin/towerui-update --rollback` puts the previous build back. When the gate
-fails, nothing is shipped and deploy.sh shows what failed. It warns when the commit is on no
-remote branch, as of the last fetch (nothing is fetched).
+Ship straight from a dev box: `scripts/deploy.sh` runs the gate, cross-builds, installs through
+`towerui-update --from DIR`, verifies, and rolls back a build that does not serve. Its header says
+what counts as not serving and what a failed check leaves behind.
 
     scripts/deploy.sh HOST           # the working tree, versioned git describe --tags --dirty;
                                      # HOST is an ssh destination
@@ -171,11 +151,10 @@ remote branch, as of the last fetch (nothing is fetched).
     git push origin main vX          # the tag afterwards, for the release record
 
 A pushed tag builds the GitHub release (`.github/workflows/release.yml`), which runs the same
-`scripts/check.sh` and also `govulncheck`. That is after the build has shipped, so
-`.github/workflows/vuln.yml` runs `govulncheck` on `main` every Monday as well. `towerui-update [TAG]`
-on the host still installs a published release (without a TAG, never an older one than is
-installed), and `towerui-update --rollback` puts back the build and unit that the last install
-replaced.
+`scripts/check.sh` and `govulncheck`; `.github/workflows/vuln.yml` runs `govulncheck` on `main` every
+Monday. `towerui-update [TAG]` on the host installs a published release (without a TAG, never an
+older one than is installed), and `towerui-update --rollback` puts back the build and unit that the
+last install replaced.
 
 ## Develop
 
@@ -186,29 +165,8 @@ replaced.
     scripts/capture-real.sh          # from a box with SSH to Tower: record Tower's real output for the replay tests
     go build -o dist/towerui ./cmd/towerui
 
-`scripts/check.sh` runs golangci-lint with the committed `.golangci.yml` (at zero issues; go vet's
-analyzers are among its linters), `go test -race ./...`, and, when docker is available, `scripts/test-toweros.sh` at the same
-time as the race tests.
-golangci-lint should be the version `.github/workflows/release.yml` pins: another version can
-report other issues, and check.sh warns when it is not.
-
-`scripts/test-toweros.sh` runs the tower, web and runner tests as static binaries under Tower's
-own userland: Alpine 3.24.2 with BusyBox 1.37.0 and coreutils 9.11, as root, with no network.
-The shell those packages send to Tower is meant for that userland, not this box's dash and GNU
-tools. The first run builds a local image from `scripts/toweros-test.Dockerfile`, which needs
-the network for apk. Later runs are offline and take a few seconds. Move the Dockerfile's pins
-when towerOS moves.
-
-`scripts/capture-real.sh` runs from a box with SSH to Tower and records Tower's real output with towerui's own
-reads into `internal/tower/testdata/real/calls.json`, which the replay tests gather and render
-from. Read it before committing: it holds account names, share names, smb.conf text and NFS
-clients.
-
-The web tests run every handler through a guard runner (`internal/web/guard_test.go`): a command
-under Tower's lock while the action lock is free, or any command outside Tower's lock that is not
-on its read allowlist, fails the test, so a new read command must be added to that list. Every
-POST route but `/logout` needs a row in `routes_test.go`'s `postRoutes`, and every route is
-walked for login and for a cross-origin POST, which is refused.
+`CLAUDE.md` says what to know before changing the code; `scripts/check.sh`, `scripts/test-toweros.sh`
+and `scripts/capture-real.sh` document themselves in their headers.
 
 ## License
 
