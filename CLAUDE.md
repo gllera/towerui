@@ -13,6 +13,7 @@ this file is what to know before changing the code.
     scripts/capture-real.sh          # record Tower's real output for the replay tests (read it before committing)
     scripts/deploy.sh [--ref TAG] HOST   # gate, build, install on HOST, verify, roll back a build that does not serve
     scripts/test-toweros-module.sh DIR   # the towerOS module under the engine of the towerOS tree DIR, in docker
+    CHROME_IMAGE=IMG scripts/shots.sh DIR TAG WIDTH PAGE...   # screenshot the fixture pages in headless Chrome, in docker
 
 Deploying changes what runs against Tower: do it only when asked.
 
