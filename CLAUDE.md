@@ -24,6 +24,7 @@ Deploying changes what runs against Tower: do it only when asked.
   not shipped.
 - `internal/config`: `config.toml`, its defaults and the checks that refuse a bad one.
 - `internal/runner`: `Runner` runs one argv on Tower, over SSH or locally. `Quote` makes a shell word.
+  `internal/runner/runnertest` holds the test fakes (`Fake`, `Replay`, `ReadCalls`).
 - `internal/tower`: the reads (`GatherWith` → `State`), their parsers, the argv or script of every
   action, and the VM XML checks (`vmxml.go`, and `vmaccept.go`, the allowlist).
 - `internal/policy`: the `Can*` functions. Each decides one action from a `tower.State` and refuses

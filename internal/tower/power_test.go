@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gllera/towerui/internal/runner"
+	"github.com/gllera/towerui/internal/runner/runnertest"
 )
 
 func TestArgvPowerLiteral(t *testing.T) {
@@ -33,7 +34,7 @@ func TestArgvPowerLiteral(t *testing.T) {
 }
 
 func TestPowerRunsUnderLock(t *testing.T) {
-	f := &runner.Fake{}
+	f := &runnertest.Fake{}
 	argv, _ := ArgvPower("restart")
 	f.Set(runner.Result{}, Locked(argv)...)
 	if err := Power(context.Background(), f, "restart"); err != nil {
@@ -54,7 +55,7 @@ func TestPowerExits(t *testing.T) {
 		{runner.Result{Exit: BusyExit, Stderr: []byte("reboot\n")}, ErrRestarting},
 		{runner.Result{Exit: BusyExit, Stderr: []byte("poweroff\n")}, ErrPoweringOff},
 	} {
-		f := &runner.Fake{Func: func(context.Context, []string) (runner.Result, bool, error) {
+		f := &runnertest.Fake{Func: func(context.Context, []string) (runner.Result, bool, error) {
 			return c.res, true, nil
 		}}
 		err := Power(context.Background(), f, "poweroff")

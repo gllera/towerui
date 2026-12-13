@@ -15,10 +15,11 @@ import (
 	"time"
 
 	"github.com/gllera/towerui/internal/runner"
+	"github.com/gllera/towerui/internal/runner/runnertest"
 )
 
 func TestMutateRunsUnderLock(t *testing.T) {
-	f := &runner.Fake{}
+	f := &runnertest.Fake{}
 	want := Locked([]string{"virsh", "start", "Desktop 11"})
 	f.Set(runner.Result{}, want...)
 	if _, err := Mutate(context.Background(), f, ArgvStart("Desktop 11")); err != nil {
@@ -30,7 +31,7 @@ func TestMutateRunsUnderLock(t *testing.T) {
 }
 
 func TestMutateBusy(t *testing.T) {
-	f := &runner.Fake{Func: func(context.Context, []string) (runner.Result, bool, error) {
+	f := &runnertest.Fake{Func: func(context.Context, []string) (runner.Result, bool, error) {
 		return runner.Result{Exit: 75}, true, nil
 	}}
 	if _, err := Mutate(context.Background(), f, ArgvStart("x")); !errors.Is(err, ErrBusy) {
@@ -39,7 +40,7 @@ func TestMutateBusy(t *testing.T) {
 }
 
 func TestMutateFailure(t *testing.T) {
-	f := &runner.Fake{Func: func(context.Context, []string) (runner.Result, bool, error) {
+	f := &runnertest.Fake{Func: func(context.Context, []string) (runner.Result, bool, error) {
 		return runner.Result{Exit: 1, Stderr: []byte("error: Requested operation is not valid\n")}, true, nil
 	}}
 	_, err := Mutate(context.Background(), f, ArgvStart("x"))
@@ -443,7 +444,7 @@ func TestArgvLockAndUnlock(t *testing.T) {
 // Lock runs its command under Tower's lock, for either kind.
 func TestLockRunsUnderTowersLock(t *testing.T) {
 	for _, d := range []Dataset{diskRoot, vaultRoot} {
-		f := &runner.Fake{}
+		f := &runnertest.Fake{}
 		argv := Locked(ArgvLock(d))
 		f.Set(runner.Result{}, argv...)
 		if err := Lock(context.Background(), f, d); err != nil || len(f.Calls()) != 1 || !slices.Equal(f.Calls()[0], argv) {
@@ -473,7 +474,7 @@ func TestLockBusy(t *testing.T) {
 		{diskRoot, 255, "Key unload error: 'nvme/vms/puck/disk0' is busy.",
 			"nvme/vms/puck/disk0 is busy: something on Tower holds it open; close it and try again (Key unload error: 'nvme/vms/puck/disk0' is busy.)"},
 	} {
-		f := &runner.Fake{}
+		f := &runnertest.Fake{}
 		argv := Locked(ArgvLock(c.d))
 		f.Set(runner.Result{Exit: c.exit, Stderr: []byte(c.stderr + "\n")}, argv...)
 		err := Lock(context.Background(), f, c.d)
@@ -482,7 +483,7 @@ func TestLockBusy(t *testing.T) {
 			t.Fatalf("%q: %v, want %q", c.stderr, err, c.want)
 		}
 	}
-	f := &runner.Fake{}
+	f := &runnertest.Fake{}
 	argv := Locked(ArgvLock(vaultRoot))
 	f.Set(runner.Result{Exit: 1, Stderr: []byte("sh: zfs: not found\n")}, argv...)
 	if err := Lock(context.Background(), f, vaultRoot); err == nil || err.Error() != "towerui-lockfs nvme/vault: exit 1: sh: zfs: not found" {
@@ -513,7 +514,7 @@ func TestLockKeysLeftBelow(t *testing.T) {
 			"nvme/vault is not locked: the datasets at or below it could not be listed (cannot open 'nvme/vault': I/O error)"},
 		{"something else\n", "towerui-lockfs nvme/vault: exit 3: something else"},
 	} {
-		f := &runner.Fake{}
+		f := &runnertest.Fake{}
 		f.Set(runner.Result{Exit: 3, Stderr: []byte(c.stderr)}, Locked(ArgvLock(vaultRoot))...)
 		err := Lock(context.Background(), f, vaultRoot)
 		var ce *CmdError
@@ -529,7 +530,7 @@ func TestUnlockPassphraseOnStdinOnly(t *testing.T) {
 	for _, d := range []Dataset{diskRoot, vaultRoot} {
 		d.KeyStatus = "unavailable"
 		d.Mounted = false
-		f := &runner.Fake{}
+		f := &runnertest.Fake{}
 		argv := Locked(ArgvUnlock(d))
 		f.Set(runner.Result{}, argv...)
 		if err := Unlock(context.Background(), f, d, "s3cret"); err != nil {
@@ -602,7 +603,7 @@ func TestCreateDatasetProps(t *testing.T) {
 }
 
 func TestCreateDatasetPassphraseOnStdinOnly(t *testing.T) {
-	f := &runner.Fake{}
+	f := &runnertest.Fake{}
 	plain := Locked(ArgvCreateDataset("nvme/data", false, DatasetProps{}))
 	f.Set(runner.Result{}, plain...)
 	if err := CreateDataset(context.Background(), f, "nvme/data", "", DatasetProps{}); err != nil {
@@ -676,7 +677,7 @@ func TestAuditWritesOneLine(t *testing.T) {
 	log.SetOutput(&b)
 	log.SetFlags(0)
 	t.Cleanup(func() { log.SetOutput(prev); log.SetFlags(flags) })
-	f := &runner.Fake{}
+	f := &runnertest.Fake{}
 	want := `password vm-delete old -> "failed: cannot destroy 'nvme/vms/old': filesystem has dependent clones\nuse '-R' to destroy the following datasets:\nnvme/vms/new"`
 	f.Set(runner.Result{}, "logger", "-t", "towerui", want)
 	Audit(context.Background(), f, "password", "vm-delete", "old", "failed: cannot destroy 'nvme/vms/old': filesystem has dependent clones\nuse '-R' to destroy the following datasets:\nnvme/vms/new")

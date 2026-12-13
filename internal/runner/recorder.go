@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"slices"
 	"sync"
@@ -87,27 +86,4 @@ func WriteCalls(path string, calls []Call) error {
 		return err
 	}
 	return os.WriteFile(path, buf.Bytes(), 0o644)
-}
-
-// ReadCalls reads a file WriteCalls wrote.
-func ReadCalls(path string) ([]Call, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var calls []Call
-	if err := json.Unmarshal(b, &calls); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	return calls, nil
-}
-
-// Replay returns a Fake that answers each recorded argv as it was answered; anything else exits
-// 127, as Fake does.
-func Replay(calls []Call) *Fake {
-	f := &Fake{}
-	for _, c := range calls {
-		f.Set(c.Result(), c.Argv...)
-	}
-	return f
 }

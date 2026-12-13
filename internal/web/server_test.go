@@ -17,6 +17,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/gllera/towerui/internal/runner"
+	"github.com/gllera/towerui/internal/runner/runnertest"
 	"github.com/gllera/towerui/internal/tower"
 	"github.com/gllera/towerui/internal/towertest"
 )
@@ -47,7 +48,7 @@ var testHash = sync.OnceValue(func() []byte {
 
 type testServer struct {
 	*Server
-	fake   *runner.Fake
+	fake   *runnertest.Fake
 	guard  *guardRunner // the server's runner, around fake
 	h      http.Handler
 	cookie *http.Cookie
@@ -70,7 +71,7 @@ func parallel(t *testing.T) {
 
 // newSceneServer is newTestServer on another of towertest's scenes: a fresh towerOS, the rebuilt
 // one or the rebuilt one once Restore has run.
-func newSceneServer(t *testing.T, scene func() *runner.Fake) *testServer {
+func newSceneServer(t *testing.T, scene func() *runnertest.Fake) *testServer {
 	t.Helper()
 	ts := newTestServer(t)
 	ts.fake = scene()
@@ -421,7 +422,7 @@ func TestAssetsAreVersioned(t *testing.T) {
 }
 
 func TestNewRefusesWithoutLogin(t *testing.T) {
-	if _, err := New(Options{Runner: &runner.Fake{}, Secret: testSecret}); err == nil {
+	if _, err := New(Options{Runner: &runnertest.Fake{}, Secret: testSecret}); err == nil {
 		t.Fatal("no login method must fail")
 	}
 }

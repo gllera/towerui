@@ -21,6 +21,7 @@ import (
 
 	"github.com/gllera/towerui/internal/config"
 	"github.com/gllera/towerui/internal/runner"
+	"github.com/gllera/towerui/internal/runner/runnertest"
 	"github.com/gllera/towerui/internal/tower"
 	"github.com/gllera/towerui/internal/towertest"
 	"github.com/gllera/towerui/internal/web"
@@ -256,7 +257,7 @@ func TestExampleConfigRefusesDeletingGateway(t *testing.T) {
 }
 
 // checkFake is towertest's Tower with a finished job.
-func checkFake() *runner.Fake {
+func checkFake() *runnertest.Fake {
 	f := towertest.NewFake()
 	f.Set(runner.Result{Stdout: []byte("tower-update toweros-20261015.1\n--towerui--\nok\n--towerui--\n0\n")}, tower.ArgvJobStatus...)
 	return f

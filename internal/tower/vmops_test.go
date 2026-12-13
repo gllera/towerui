@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/gllera/towerui/internal/runner"
+	"github.com/gllera/towerui/internal/runner/runnertest"
 	"github.com/gllera/towerui/internal/tower"
 )
 
@@ -548,7 +549,7 @@ func TestRestoreScript(t *testing.T) {
 
 // RestoreVM runs the restore under Tower's lock.
 func TestRestoreVMRunsUnderTowersLock(t *testing.T) {
-	f := &runner.Fake{}
+	f := &runnertest.Fake{}
 	argv := tower.Locked(tower.ArgvRestoreVM("puck", "s", "a failed read-back"))
 	f.Set(runner.Result{}, argv...)
 	if err := tower.RestoreVM(context.Background(), f, "puck", "s", "a failed read-back"); err != nil || len(f.Calls()) != 1 {
@@ -950,7 +951,7 @@ func deleteScene() *tower.State {
 	}
 }
 
-func lockedCalls(f *runner.Fake) []string {
+func lockedCalls(f *runnertest.Fake) []string {
 	var out []string
 	for _, c := range f.Calls() {
 		if len(c) > 4 && c[3] == "towerui-lock" {
@@ -967,9 +968,9 @@ func isTail(argv []string) bool {
 
 // deleteFake answers the reads of deleteScene's delete, every command under the lock, and the tail
 // with the steps it would print.
-func deleteFake(t *testing.T) *runner.Fake {
+func deleteFake(t *testing.T) *runnertest.Fake {
 	t.Helper()
-	f := &runner.Fake{}
+	f := &runnertest.Fake{}
 	f.Set(runner.Result{Stdout: []byte("-\n0\n")}, tower.ArgvSnapInfo("nvme/vms/old", "p0")...)
 	f.Set(runner.Result{Stdout: []byte("-\n0\n")}, tower.ArgvSnapInfo("nvme/vms/old", "cutover")...)
 	f.Set(runner.Result{Stdout: []byte("nvme/vms/new\n0\n")}, tower.ArgvSnapInfo("nvme/vms/old", "ui-1")...)

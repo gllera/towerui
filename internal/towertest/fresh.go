@@ -2,6 +2,7 @@ package towertest
 
 import (
 	"github.com/gllera/towerui/internal/runner"
+	"github.com/gllera/towerui/internal/runner/runnertest"
 	"github.com/gllera/towerui/internal/tower"
 )
 
@@ -77,7 +78,7 @@ const RebuiltMountsOut = FreshMountsOut +
 	"hdd/backups/vms/gw /mnt/hdd/backups/vms/gw zfs rw,noatime,xattr,posixacl,casesensitive 0 0\n"
 
 // NewRebuiltFake returns NewFreshFake answering the pools, datasets and mounts of the rebuilt scene.
-func NewRebuiltFake() *runner.Fake {
+func NewRebuiltFake() *runnertest.Fake {
 	f := NewFreshFake()
 	ok := func(out string, argv ...string) { f.Set(runner.Result{Stdout: []byte(out)}, argv...) }
 	ok(RebuiltZpoolListOut, tower.ArgvZpoolList...)
@@ -99,7 +100,7 @@ const RestoredZfsListOut = RebuiltZfsListOut +
 	"nvme/vms/gw/disk0@bk-20261204-013000\t0\t-\t42949672960\t1796347800\t-\t-\t-\t-\n"
 
 // NewRestoredFake is NewRebuiltFake once Restore has made nvme/vms/gw/disk0, before New VM makes gw on it.
-func NewRestoredFake() *runner.Fake {
+func NewRestoredFake() *runnertest.Fake {
 	f := NewRebuiltFake()
 	f.Set(runner.Result{Stdout: []byte(RestoredZfsListOut)}, zfsListArgv...)
 	return f
@@ -107,8 +108,8 @@ func NewRestoredFake() *runner.Fake {
 
 // NewFreshFake returns a Fake that answers tower.Gather, the updates listing and the ISO listing
 // as the fresh scene does. Anything else exits 127.
-func NewFreshFake() *runner.Fake {
-	f := &runner.Fake{}
+func NewFreshFake() *runnertest.Fake {
+	f := &runnertest.Fake{}
 	ok := func(out string, argv ...string) { f.Set(runner.Result{Stdout: []byte(out)}, argv...) }
 	ok(HostOut, tower.ArgvHost...)
 	ok(FreshZpoolListOut, tower.ArgvZpoolList...)

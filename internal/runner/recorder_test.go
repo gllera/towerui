@@ -1,4 +1,4 @@
-package runner
+package runner_test
 
 import (
 	"context"
@@ -8,14 +8,17 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/gllera/towerui/internal/runner"
+	"github.com/gllera/towerui/internal/runner/runnertest"
 )
 
 func TestRecorderKeepsWhatCameBack(t *testing.T) {
-	src := &Fake{}
-	src.Set(Result{Stdout: []byte("hdd\tONLINE\n")}, "zpool", "list", "-Hp")
-	src.Set(Result{Stderr: []byte("no such domain\n"), Exit: 1}, "virsh", "dominfo", "gone")
-	src.SetErr(ErrTransport, "virsh", "list", "--all", "--name")
-	rec := &Recorder{R: src}
+	src := &runnertest.Fake{}
+	src.Set(runner.Result{Stdout: []byte("hdd\tONLINE\n")}, "zpool", "list", "-Hp")
+	src.Set(runner.Result{Stderr: []byte("no such domain\n"), Exit: 1}, "virsh", "dominfo", "gone")
+	src.SetErr(runner.ErrTransport, "virsh", "list", "--all", "--name")
+	rec := &runner.Recorder{R: src}
 	ctx := context.Background()
 
 	if res, err := rec.Run(ctx, []string{"zpool", "list", "-Hp"}, nil); err != nil || string(res.Stdout) != "hdd\tONLINE\n" {
@@ -24,12 +27,12 @@ func TestRecorderKeepsWhatCameBack(t *testing.T) {
 	if res, err := rec.Run(ctx, []string{"virsh", "dominfo", "gone"}, nil); err != nil || res.Exit != 1 {
 		t.Fatalf("a failed command is passed on: %+v %v", res, err)
 	}
-	if _, err := rec.Run(ctx, []string{"virsh", "list", "--all", "--name"}, nil); !errors.Is(err, ErrTransport) {
+	if _, err := rec.Run(ctx, []string{"virsh", "list", "--all", "--name"}, nil); !errors.Is(err, runner.ErrTransport) {
 		t.Fatalf("a transport failure is passed on: %v", err)
 	}
 
 	got := rec.Calls()
-	want := []Call{
+	want := []runner.Call{
 		{Argv: []string{"virsh", "dominfo", "gone"}, Exit: 1, Stderr: "no such domain\n"},
 		{Argv: []string{"zpool", "list", "-Hp"}, Stdout: "hdd\tONLINE\n"},
 	}
@@ -44,7 +47,7 @@ func TestRecorderKeepsWhatCameBack(t *testing.T) {
 }
 
 func TestRecorderCopiesArgv(t *testing.T) {
-	rec := &Recorder{R: &Fake{}}
+	rec := &runner.Recorder{R: &runnertest.Fake{}}
 	argv := []string{"ls", "-1", "/mnt/hdd/isos"}
 	if _, err := rec.Run(context.Background(), argv, nil); err != nil {
 		t.Fatal(err)
@@ -57,20 +60,20 @@ func TestRecorderCopiesArgv(t *testing.T) {
 
 // The file and the replay keep every byte: text as text, anything else (not UTF-8) as base64.
 func TestCallsRoundTripThroughFileAndReplay(t *testing.T) {
-	src := &Fake{}
+	src := &runnertest.Fake{}
 	xml := "<domain type='kvm'>\n  <name>Desktop 11</name>\n</domain>\n"
 	latin1 := []byte("comment = caf\xe9\n")
-	src.Set(Result{Stdout: []byte(xml)}, "virsh", "dumpxml", "--inactive", "Desktop 11")
-	src.Set(Result{Stdout: latin1, Stderr: []byte("warn \xff\n"), Exit: 2}, "cat", "/etc/samba/smb.conf")
-	src.Set(Result{}, "true")
-	rec := &Recorder{R: src}
+	src.Set(runner.Result{Stdout: []byte(xml)}, "virsh", "dumpxml", "--inactive", "Desktop 11")
+	src.Set(runner.Result{Stdout: latin1, Stderr: []byte("warn \xff\n"), Exit: 2}, "cat", "/etc/samba/smb.conf")
+	src.Set(runner.Result{}, "true")
+	rec := &runner.Recorder{R: src}
 	for _, argv := range [][]string{{"virsh", "dumpxml", "--inactive", "Desktop 11"}, {"cat", "/etc/samba/smb.conf"}, {"true"}} {
 		if _, err := rec.Run(context.Background(), argv, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	path := filepath.Join(t.TempDir(), "calls.json")
-	if err := WriteCalls(path, rec.Calls()); err != nil {
+	if err := runner.WriteCalls(path, rec.Calls()); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(path)
@@ -80,18 +83,18 @@ func TestCallsRoundTripThroughFileAndReplay(t *testing.T) {
 	if !strings.Contains(string(b), "<domain type='kvm'>") {
 		t.Fatalf("the XML is not kept as readable text:\n%s", b)
 	}
-	calls, err := ReadCalls(path)
+	calls, err := runnertest.ReadCalls(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := Replay(calls)
+	f := runnertest.Replay(calls)
 	for _, c := range []struct {
 		argv []string
-		want Result
+		want runner.Result
 	}{
-		{[]string{"virsh", "dumpxml", "--inactive", "Desktop 11"}, Result{Stdout: []byte(xml)}},
-		{[]string{"cat", "/etc/samba/smb.conf"}, Result{Stdout: latin1, Stderr: []byte("warn \xff\n"), Exit: 2}},
-		{[]string{"true"}, Result{}},
+		{[]string{"virsh", "dumpxml", "--inactive", "Desktop 11"}, runner.Result{Stdout: []byte(xml)}},
+		{[]string{"cat", "/etc/samba/smb.conf"}, runner.Result{Stdout: latin1, Stderr: []byte("warn \xff\n"), Exit: 2}},
+		{[]string{"true"}, runner.Result{}},
 	} {
 		res, err := f.Run(context.Background(), c.argv, nil)
 		if err != nil || string(res.Stdout) != string(c.want.Stdout) || string(res.Stderr) != string(c.want.Stderr) || res.Exit != c.want.Exit {

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/gllera/towerui/internal/runner"
+	"github.com/gllera/towerui/internal/runner/runnertest"
 	"github.com/gllera/towerui/internal/tower"
 	"github.com/gllera/towerui/internal/towertest"
 )
@@ -135,7 +136,7 @@ func TestUpdatesListingWithoutTheDirectory(t *testing.T) {
 
 // The ISO directory's listing keeps the .iso files; a failure is an empty list, with the error.
 func TestListISOs(t *testing.T) {
-	f := &runner.Fake{}
+	f := &runnertest.Fake{}
 	f.Set(runner.Result{Stdout: []byte("b.iso\na.iso\nnotes.txt\n")}, tower.ArgvListISOs("/mnt/hdd/isos")...)
 	if isos, err := tower.ListISOs(context.Background(), f, "/mnt/hdd/isos"); err != nil || !slices.Equal(isos, []string{"a.iso", "b.iso"}) {
 		t.Fatalf("%v %q", err, isos)
@@ -167,7 +168,7 @@ func TestDomainXML(t *testing.T) {
 // A log is one of the fixed sources, tailed; an unknown source runs nothing.
 func TestReadLog(t *testing.T) {
 	ctx := context.Background()
-	f := &runner.Fake{}
+	f := &runnertest.Fake{}
 	f.Set(runner.Result{Stdout: []byte("boot line\n")}, "tail", "-n", "50", "/var/log/toweros/boots")
 	if text, err := tower.ReadLog(ctx, f, tower.LogBoots, "", 50); err != nil || text != "boot line\n" {
 		t.Fatalf("%v %q", err, text)

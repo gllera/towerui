@@ -10,6 +10,7 @@ package towertest
 
 import (
 	"github.com/gllera/towerui/internal/runner"
+	"github.com/gllera/towerui/internal/runner/runnertest"
 	"github.com/gllera/towerui/internal/tower"
 )
 
@@ -250,8 +251,8 @@ var DumpXML = map[string]string{
 
 // NewFake returns a Fake that answers every status command tower.Gather runs, plus the
 // updates listing, with the fixtures above. Anything else exits 127.
-func NewFake() *runner.Fake {
-	f := &runner.Fake{}
+func NewFake() *runnertest.Fake {
+	f := &runnertest.Fake{}
 	ok := func(out string, argv ...string) { f.Set(runner.Result{Stdout: []byte(out)}, argv...) }
 	ok(HostOut, "cat", "/proc/meminfo", "/proc/spl/kstat/zfs/arcstats", "/etc/toweros-manifest", "/proc/uptime", "/sys/devices/system/cpu/online")
 	ok(ZpoolListOut, "zpool", "list", "-Hp")

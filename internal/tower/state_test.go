@@ -10,11 +10,12 @@ import (
 	"time"
 
 	"github.com/gllera/towerui/internal/runner"
+	"github.com/gllera/towerui/internal/runner/runnertest"
 	"github.com/gllera/towerui/internal/tower"
 	"github.com/gllera/towerui/internal/towertest"
 )
 
-func gather(t *testing.T, f *runner.Fake) *tower.State {
+func gather(t *testing.T, f *runnertest.Fake) *tower.State {
 	t.Helper()
 	st, err := tower.Gather(context.Background(), f)
 	if err != nil {
@@ -57,7 +58,7 @@ func TestGather(t *testing.T) {
 }
 
 // shortCalls is f's calls as a failure shows them: a script by its $0 and parameters.
-func shortCalls(f *runner.Fake) [][]string {
+func shortCalls(f *runnertest.Fake) [][]string {
 	var out [][]string
 	for _, c := range f.Calls() {
 		if len(c) > 3 && c[0] == "sh" && c[1] == "-c" {

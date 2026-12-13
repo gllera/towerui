@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/gllera/towerui/internal/runner"
+	"github.com/gllera/towerui/internal/runner/runnertest"
 	"github.com/gllera/towerui/internal/tower"
 	"github.com/gllera/towerui/internal/towertest"
 )
@@ -143,7 +144,7 @@ func TestGatherShares(t *testing.T) {
 	}
 }
 
-func calledAny(f *runner.Fake, argv []string) bool {
+func calledAny(f *runnertest.Fake, argv []string) bool {
 	return slices.ContainsFunc(f.Calls(), func(c []string) bool { return slices.Equal(c, argv) })
 }
 
@@ -154,7 +155,7 @@ func TestSambaPassword(t *testing.T) {
 	if got := tower.ArgvSmbPasswdRemove("studio"); !slices.Equal(got, []string{"smbpasswd", "-x", "studio"}) {
 		t.Fatalf("%q", got)
 	}
-	f := &runner.Fake{}
+	f := &runnertest.Fake{}
 	argv := tower.Locked(tower.ArgvSmbPasswd("studio"))
 	f.Set(runner.Result{}, argv...)
 	if err := tower.SetSambaPassword(context.Background(), f, "studio", "correct horse"); err != nil {

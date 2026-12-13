@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gllera/towerui/internal/runner"
+	"github.com/gllera/towerui/internal/runner/runnertest"
 	"github.com/gllera/towerui/internal/tower"
 	"github.com/gllera/towerui/internal/towertest"
 )
@@ -542,7 +542,7 @@ func TestCheckDomainXMLRefusesTheQEMUNamespace(t *testing.T) {
 // 2026-10-21) passes CheckDomainXML: none uses the QEMU namespace or anything else it refuses.
 func TestCheckDomainXMLAcceptsTheRealCapture(t *testing.T) {
 	path := filepath.Join("testdata", "real", "calls.json")
-	calls, err := runner.ReadCalls(path)
+	calls, err := runnertest.ReadCalls(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		t.Skipf("no real capture at %s", path)
 	}
@@ -1064,7 +1064,7 @@ func TestCheckDomainXMLAcceptsOnlyWhatTowerUIKnows(t *testing.T) {
 		"a hostdev's ROM BAR on":        strings.Replace(puckFull(t), "<driver name='vfio'/>", "<driver name='vfio'/>\n      <rom bar='on'/>", 1),
 		"a q35 SATA CD-ROM, read back":  withDevice(t, "<disk type='file' device='cdrom'><driver name='qemu' type='raw'/><source file='/mnt/hdd/isos/u.iso'/><target dev='sda' bus='sata'/><readonly/><address type='drive' controller='0' bus='0' target='0' unit='0'/></disk>"),
 	}
-	calls, err := runner.ReadCalls(filepath.Join("testdata", "real", "calls.json"))
+	calls, err := runnertest.ReadCalls(filepath.Join("testdata", "real", "calls.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1188,7 +1188,7 @@ func TestCheckDomainXMLRefusesNamedHostPaths(t *testing.T) {
 // libvirt refuses an IDE controller on a q35 machine, so a copy of gateway (pc-q35) with an ISO gets
 // its CD-ROM on SATA, at the first free sdX; an i440fx source keeps IDE's hda.
 func TestCopyXMLPutsTheCDROMOnSATAForQ35(t *testing.T) {
-	calls, err := runner.ReadCalls(filepath.Join("testdata", "real", "calls.json"))
+	calls, err := runnertest.ReadCalls(filepath.Join("testdata", "real", "calls.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

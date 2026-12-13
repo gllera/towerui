@@ -1,19 +1,23 @@
-package runner
+// Package runnertest holds the runners that tests use in place of a Tower: Fake, and Replay, which
+// answers from a recorded calls.json.
+package runnertest
 
 import (
 	"context"
 	"strings"
 	"sync"
+
+	"github.com/gllera/towerui/internal/runner"
 )
 
 // Fake is a Runner for tests: it answers from canned responses and records every argv.
 type Fake struct {
 	// Func, when set, is asked first, with the Run's ctx; handled == false falls through to the
 	// canned responses.
-	Func func(ctx context.Context, argv []string) (res Result, handled bool, err error)
+	Func func(ctx context.Context, argv []string) (res runner.Result, handled bool, err error)
 
 	mu        sync.Mutex
-	responses map[string]Result
+	responses map[string]runner.Result
 	errs      map[string]error
 	calls     [][]string
 	stdins    [][]byte // parallel to calls
@@ -22,11 +26,11 @@ type Fake struct {
 // Key is how Fake indexes an argv.
 func Key(argv ...string) string { return strings.Join(argv, "\x1f") }
 
-func (f *Fake) Set(res Result, argv ...string) {
+func (f *Fake) Set(res runner.Result, argv ...string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.responses == nil {
-		f.responses = map[string]Result{}
+		f.responses = map[string]runner.Result{}
 	}
 	f.responses[Key(argv...)] = res
 }
@@ -40,7 +44,7 @@ func (f *Fake) SetErr(err error, argv ...string) {
 	f.errs[Key(argv...)] = err
 }
 
-func (f *Fake) Run(ctx context.Context, argv []string, stdin []byte) (Result, error) {
+func (f *Fake) Run(ctx context.Context, argv []string, stdin []byte) (runner.Result, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, append([]string(nil), argv...))
 	f.stdins = append(f.stdins, append([]byte(nil), stdin...))
@@ -54,12 +58,12 @@ func (f *Fake) Run(ctx context.Context, argv []string, stdin []byte) (Result, er
 		}
 	}
 	if hasErr {
-		return Result{}, err
+		return runner.Result{}, err
 	}
 	if hasRes {
 		return res, nil
 	}
-	return Result{Exit: 127, Stderr: []byte("fake: no response for " + Join(argv))}, nil
+	return runner.Result{Exit: 127, Stderr: []byte("fake: no response for " + runner.Join(argv))}, nil
 }
 
 // Stdin returns what the last run of argv was given on stdin (nil when it never ran).

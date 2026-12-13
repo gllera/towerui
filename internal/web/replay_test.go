@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/gllera/towerui/internal/runner"
+	"github.com/gllera/towerui/internal/runner/runnertest"
 	"github.com/gllera/towerui/internal/tower"
 	"github.com/gllera/towerui/internal/towertest"
 )
@@ -25,7 +26,7 @@ func replayLog(t *testing.T) runner.Call {
 
 // pagesRender signs in to a server answering from f and checks that every tab renders whole: 200,
 // and no error banner (a section that failed, Tower unreachable, a failed read).
-func pagesRender(t *testing.T, f *runner.Fake) {
+func pagesRender(t *testing.T, f *runnertest.Fake) {
 	t.Helper()
 	parallel(t)
 	s, err := New(Options{Runner: f, PasswordHash: testHash(), Secret: testSecret, AutoLock: true, ShareRepair: true,

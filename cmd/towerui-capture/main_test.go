@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/gllera/towerui/internal/runner"
+	"github.com/gllera/towerui/internal/runner/runnertest"
 	"github.com/gllera/towerui/internal/tower"
 	"github.com/gllera/towerui/internal/towertest"
 )
@@ -20,7 +21,7 @@ import (
 const testISOs = "/mnt/hdd/isos"
 
 // towerFake is towertest's Tower, which also answers the job status and the ISO listing.
-func towerFake() *runner.Fake {
+func towerFake() *runnertest.Fake {
 	f := towertest.NewFake()
 	f.Set(runner.Result{Stdout: []byte("tower-update toweros-20261015.1\n--towerui--\nok\n--towerui--\n0\n")}, tower.ArgvJobStatus...)
 	f.Set(runner.Result{Stdout: []byte("ubuntu-26.04.1-desktop-amd64.iso\n")}, tower.ArgvListISOs(testISOs)...)
@@ -40,24 +41,24 @@ func TestCaptureRoundTrip(t *testing.T) {
 		t.Fatalf("output %q", out.String())
 	}
 
-	calls, err := runner.ReadCalls(path)
+	calls, err := runnertest.ReadCalls(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var recorded []string
 	for _, c := range calls {
-		recorded = append(recorded, runner.Key(c.Argv...))
+		recorded = append(recorded, runnertest.Key(c.Argv...))
 		if slices.Contains(c.Argv, "--security-info") {
 			t.Errorf("a VNC password could be captured: %q", c.Argv)
 		}
 	}
 	for _, argv := range src.Calls() {
-		if !slices.Contains(recorded, runner.Key(argv...)) {
+		if !slices.Contains(recorded, runnertest.Key(argv...)) {
 			t.Errorf("ran but not recorded: %q", argv)
 		}
 	}
 	for _, argv := range [][]string{tower.ArgvJobStatus, tower.ArgvUpdates, tower.ArgvListISOs(testISOs), tower.ArgvDumpXML("puck"), tower.ArgvShareProbe(tower.DefaultSMBFile, tower.DefaultNFSFile)} {
-		if !slices.Contains(recorded, runner.Key(argv...)) {
+		if !slices.Contains(recorded, runnertest.Key(argv...)) {
 			t.Errorf("not captured: %q", argv)
 		}
 	}
@@ -100,7 +101,7 @@ func TestCaptureReportsAFailedReadAndStillWrites(t *testing.T) {
 			t.Errorf("output lacks %q:\n%s", want, out.String())
 		}
 	}
-	calls, rerr := runner.ReadCalls(path)
+	calls, rerr := runnertest.ReadCalls(path)
 	if rerr != nil {
 		t.Fatal(rerr)
 	}
