@@ -113,17 +113,8 @@ func TestParseShareRecords(t *testing.T) {
 	}
 }
 
-func foldersState(t *testing.T) *tower.State {
-	t.Helper()
-	st, err := tower.Gather(t.Context(), towertest.NewFake())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return st
-}
-
 func TestHolderAndMountInside(t *testing.T) {
-	st := foldersState(t)
+	st := gather(t, towertest.NewFake())
 	if d := st.HolderOf("/mnt/hdd/tank/Music"); d == nil || d.Name != "hdd/tank" {
 		t.Errorf("tank/Music: %+v", d)
 	}
@@ -149,7 +140,7 @@ func TestHolderAndMountInside(t *testing.T) {
 }
 
 func TestResolveFolders(t *testing.T) {
-	st := foldersState(t)
+	st := gather(t, towertest.NewFake())
 	st.Datasets = append(st.Datasets, tower.Dataset{Name: "hdd/off", Mountpoint: "/mnt/hdd/off"},
 		tower.Dataset{Name: "hdd/none", Mountpoint: "none"}, tower.Dataset{Name: "hdd/legacy", Mountpoint: "legacy"})
 	st.Shares.Records = []tower.ShareRecord{
@@ -173,7 +164,7 @@ func TestResolveFolders(t *testing.T) {
 }
 
 func TestShareFlag(t *testing.T) {
-	st := foldersState(t)
+	st := gather(t, towertest.NewFake())
 	st.Datasets = append(st.Datasets, tower.Dataset{Name: "hdd/off", Mountpoint: "/mnt/hdd/off"})
 	good := "name=a path=. smb=guest-rw"
 	for _, c := range []struct {

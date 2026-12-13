@@ -13,15 +13,6 @@ import (
 	"github.com/gllera/towerui/internal/towertest"
 )
 
-func gatherFolders(t *testing.T) *tower.State {
-	t.Helper()
-	st, err := tower.Gather(context.Background(), towertest.NewFake())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return st
-}
-
 func TestParseFolders(t *testing.T) {
 	got, err := tower.ParseFolders([]byte("dir /mnt/hdd/a b\nmissing /mnt/hdd/c\n"))
 	if err != nil {
@@ -95,7 +86,7 @@ func TestArgvFolders(t *testing.T) {
 // A towerui share named like a section of towerOS's own smb.conf is left out of the SMB file
 // (Samba would take one of the two), not out of the exports (final review M4).
 func TestRenderFolderSharesImageSection(t *testing.T) {
-	st := gatherFolders(t)
+	st := gather(t, towertest.NewFake())
 	st.Shares.Records = append(st.Shares.Records, tower.ShareRecord{Holder: "hdd/tank", Key: "studio", Value: "name=STUDIO path=Sub smb=guest-ro nfs=ro clients=*", Folder: "/mnt/hdd/tank/Sub"})
 	smb, err := tower.RenderFolderShares(st, "smb", nil)
 	if err != nil {
@@ -114,7 +105,7 @@ func TestRenderFolderSharesImageSection(t *testing.T) {
 }
 
 func TestRenderFolderSharesSMB(t *testing.T) {
-	st := gatherFolders(t)
+	st := gather(t, towertest.NewFake())
 	got, err := tower.RenderFolderShares(st, "smb", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +124,7 @@ func TestRenderFolderSharesSMB(t *testing.T) {
 }
 
 func TestRenderFolderSharesNFS(t *testing.T) {
-	st := gatherFolders(t)
+	st := gather(t, towertest.NewFake())
 	st.Shares.Records = append(st.Shares.Records, tower.ShareRecord{Holder: "hdd/studio", Key: "framesnfs", Value: "name=FramesNfs path=Gallery%20Frames nfs=rw clients=*", Folder: "/mnt/hdd/studio/Gallery Frames"})
 	got, err := tower.RenderFolderShares(st, "nfs", nil)
 	if err != nil {
@@ -151,7 +142,7 @@ func TestRenderFolderSharesNFS(t *testing.T) {
 }
 
 func TestRenderFolderSharesLeavesOut(t *testing.T) {
-	st := gatherFolders(t)
+	st := gather(t, towertest.NewFake())
 	add := func(holder, key, value, folder string, missing bool) {
 		st.Shares.Records = append(st.Shares.Records, tower.ShareRecord{Holder: holder, Key: key, Value: value, Folder: folder, Missing: missing})
 	}
@@ -180,7 +171,7 @@ func TestRenderFolderSharesLeavesOut(t *testing.T) {
 }
 
 func TestRenderFolderSharesChange(t *testing.T) {
-	st := gatherFolders(t)
+	st := gather(t, towertest.NewFake())
 	// a new key: the folder is taken as present
 	got, err := tower.RenderFolderShares(st, "smb", &tower.ShareChange{Holder: "hdd/studio", Key: "new", Value: "name=New path=new smb=guest-rw", Folder: "/mnt/hdd/studio/new"})
 	if err != nil || !strings.Contains(got, "[New]\n\tpath = /mnt/hdd/studio/new\n") || !strings.Contains(got, "[Frames]") {
@@ -209,7 +200,7 @@ func TestRenderFolderSharesChange(t *testing.T) {
 }
 
 func TestGatherFolderShares(t *testing.T) {
-	st := gatherFolders(t)
+	st := gather(t, towertest.NewFake())
 	if len(st.Errors) != 0 {
 		t.Fatalf("errors %v", st.Errors)
 	}
@@ -249,7 +240,7 @@ func TestGatherFolderShares(t *testing.T) {
 
 // The files open with a header naming the record they are written from.
 func TestRenderFolderSharesHeader(t *testing.T) {
-	st := gatherFolders(t)
+	st := gather(t, towertest.NewFake())
 	const header = "# towerui writes this file from the towerui:share:* properties of the folder shares; do not edit.\n"
 	for _, proto := range []string{"smb", "nfs"} {
 		got, _ := tower.RenderFolderShares(st, proto, nil)
@@ -262,7 +253,7 @@ func TestRenderFolderSharesHeader(t *testing.T) {
 // The per-share options: a comment, hidden, an owner (force user and the account's own group),
 // readers (read only, with the writers in the write list), a user named as writer and reader once.
 func TestRenderFolderSharesOptions(t *testing.T) {
-	st := gatherFolders(t)
+	st := gather(t, towertest.NewFake())
 	st.Shares.Accounts = append(st.Shares.Accounts, tower.Account{Name: "anne", UID: 1004, GID: 100, Group: "users"})
 	add := func(key, value string) {
 		st.Shares.Records = []tower.ShareRecord{{Holder: "hdd/studio", Key: key, Value: value, Folder: "/mnt/hdd/studio"}}
