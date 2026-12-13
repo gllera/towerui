@@ -41,7 +41,7 @@ type outcome struct {
 func (s *Server) mutate(w http.ResponseWriter, r *http.Request, m mutation, body func(m *mutation, st *tower.State) (outcome, error)) {
 	fail := func(st *tower.State, err error) {
 		if m.Fail == nil {
-			s.done(w, r, m.Back, m.Action, m.Target, "", err)
+			s.report(w, r, m.Back, m.Action, m.Target, "ok", "", err)
 			return
 		}
 		s.audit(r, m.Action, m.Target, "ok", err)
@@ -70,10 +70,10 @@ func (s *Server) mutate(w http.ResponseWriter, r *http.Request, m mutation, body
 	switch {
 	case err != nil:
 		fail(st, err)
-	case out.Job:
-		s.started(w, r, m.Action, m.Target, out.Msg)
+	case out.Job: // audited as "started": the launch is all towerui sees, and the job logs the real exit code on Tower
+		s.report(w, r, "/job", m.Action, m.Target, "started", out.Msg, nil)
 	default:
-		s.done(w, r, m.Back, m.Action, m.Target, out.Msg, nil)
+		s.report(w, r, m.Back, m.Action, m.Target, "ok", out.Msg, nil)
 	}
 }
 

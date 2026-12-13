@@ -122,11 +122,6 @@ func detach(ctx context.Context, d time.Duration) (context.Context, context.Canc
 	return context.WithTimeout(context.WithoutCancel(ctx), d)
 }
 
-// done audits an action's outcome (ok, refused or failed) and redirects with a message.
-func (s *Server) done(w http.ResponseWriter, r *http.Request, back, action, target, okMsg string, err error) {
-	s.report(w, r, back, action, target, "ok", okMsg, err)
-}
-
 // refuseInput audits and reports a field refused before the action's frame (a name with a space or
 // a line break, a dataset outside the pools), as the refusal it is. The audit line carries the
 // fields as they came, escaped where they hold a control character (tower.Audit) and each cut at
@@ -146,12 +141,6 @@ func capRefused(s string) string {
 		return s
 	}
 	return strconv.Quote(s[:refusedMax]) + fmt.Sprintf(" (+%d bytes)", len(s)-refusedMax)
-}
-
-// started reports a job launch, audited as "started" rather than "ok": the launch is all towerui
-// sees, and the job script logs the real exit code on Tower when the job ends.
-func (s *Server) started(w http.ResponseWriter, r *http.Request, action, target, okMsg string) {
-	s.report(w, r, "/job", action, target, "started", okMsg, nil)
 }
 
 // audit writes an action's outcome (success when err is nil, else refused or failed).

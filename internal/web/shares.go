@@ -20,18 +20,14 @@ func (s *Server) towerAddr() string {
 	return "tower"
 }
 
-// listField turns a typed list (spaces, commas or semicolons between items) into the property's
-// ;-separated form.
-func listField(v string) string {
-	return strings.Join(strings.FieldsFunc(strings.TrimSpace(v), func(r rune) bool { return strings.ContainsRune(" \t\n\r,;", r) }), ";")
-}
-
-// listItems is listField split into its items; nil when there are none.
+// listItems turns a typed list (spaces, commas or semicolons between items) into its items; nil
+// when there are none.
 func listItems(v string) []string {
-	if l := listField(v); l != "" {
-		return strings.Split(l, ";")
+	l := strings.FieldsFunc(v, func(r rune) bool { return strings.ContainsRune(" \t\n\r,;", r) })
+	if len(l) == 0 {
+		return nil
 	}
-	return nil
+	return l
 }
 
 // oneToken refuses a field with whitespace in it: the property value is space-separated key=value
