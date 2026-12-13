@@ -272,6 +272,66 @@ func TestGatherHungCommandFailsOnlyItsSection(t *testing.T) {
 	}
 }
 
+// isVMCommand is a VM round's command: a VM's dominfo or dumpxml.
+func isVMCommand(argv []string) bool {
+	return len(argv) > 1 && argv[0] == "virsh" && (argv[1] == "dominfo" || argv[1] == "dumpxml")
+}
+
+// A first-round command hung to its own deadline (zpool list) fails only its section, and the VM
+// round, whose commands take a moment each, still reads every VM in what is left of the page. The
+// VM round runs straight after the first round, so a folders walk hung as well fails only the
+// shares: it does not stand between the first round and the VM commands with a deadline of its own.
+func TestGatherVMRoundAfterAHungRead(t *testing.T) {
+	hang := func(ctx context.Context) (runner.Result, bool, error) {
+		<-ctx.Done()
+		return runner.Result{}, true, fmt.Errorf("%w: %v", runner.ErrTransport, ctx.Err())
+	}
+	isFolders := func(argv []string) bool { return len(argv) > 3 && argv[0] == "sh" && argv[3] == "towerui-folders" }
+	for _, c := range []struct {
+		name    string
+		folders bool              // the folders walk hangs too
+		want    map[string]string // each failed section, by the start of its error
+	}{
+		{"zpool list", false, map[string]string{"pools": "zpool list -Hp timed out after "}},
+		{"zpool list and the folders walk", true, map[string]string{"pools": "zpool list -Hp timed out after ", "shares": "towerui-folders "}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := towertest.NewFake()
+			f.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
+				switch {
+				case slices.Equal(argv, tower.ArgvZpoolList), c.folders && isFolders(argv):
+					return hang(ctx)
+				case isVMCommand(argv):
+					select {
+					case <-ctx.Done():
+						return runner.Result{}, true, fmt.Errorf("%w: %v", runner.ErrTransport, ctx.Err())
+					case <-time.After(20 * time.Millisecond):
+					}
+				}
+				return runner.Result{}, false, nil // the fixtures answer
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+			defer cancel()
+			st, err := tower.Gather(ctx, f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for k, v := range st.Errors {
+				if w, ok := c.want[k]; !ok || !strings.HasPrefix(v, w) {
+					t.Errorf("errors %v, want only %v", st.Errors, c.want)
+					break
+				}
+			}
+			if len(st.Errors) != len(c.want) {
+				t.Errorf("errors %v, want %v", st.Errors, c.want)
+			}
+			if len(st.VMs) != 4 || st.VM("puck.v2").MemoryKiB != 31457280 {
+				t.Errorf("VMs: %+v", st.VMs)
+			}
+		})
+	}
+}
+
 // The page budget itself ending is not one command's fault: Gather fails, as for a dead link.
 func TestGatherParentExpiryIsTransport(t *testing.T) {
 	f := towertest.NewFake()

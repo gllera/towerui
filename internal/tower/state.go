@@ -367,6 +367,24 @@ func GatherWith(ctx context.Context, r runner.Runner, paths SharePaths, need Sec
 	if err := firstTransport(errs); err != nil {
 		return nil, err
 	}
+	// The VM round needs the names virsh list printed, so it runs once the first round is done, and
+	// at once: before the folders round, so that the VM commands never wait behind a second command
+	// that could hang to its deadline and keep its sshd session open. The VMs are put together from
+	// its answers at the end.
+	var names []string
+	var vouts [][]byte
+	var verrs []error
+	if i, ok := at["virsh list"]; ok && errs[i] == nil {
+		names = ParseVirshList(outs[i])
+		var vcmds [][]string
+		for _, n := range names {
+			vcmds = append(vcmds, ArgvDominfo(n), ArgvDumpXML(n))
+		}
+		vouts, verrs = runAll(ctx, r, vcmds)
+		if err := firstTransport(verrs); err != nil {
+			return nil, err
+		}
+	}
 	res := func(name string) ([]byte, error) { return outs[at[name]], errs[at[name]] }
 	fail := func(section string, err error) { st.Errors[section] = err.Error() }
 	// read hands the command's answer to parse unless the command failed; a failure of either is
@@ -417,20 +435,9 @@ func GatherWith(ctx context.Context, r runner.Runner, paths SharePaths, need Sec
 	if need&SecVMs == 0 {
 		return st, nil
 	}
-	// The VM round reads each VM virsh list names, after the first round and the folders round.
-	out, err := res("virsh list")
-	if err != nil {
+	if _, err := res("virsh list"); err != nil {
 		fail("vms", err)
 		return st, nil
-	}
-	names := ParseVirshList(out)
-	var vcmds [][]string
-	for _, n := range names {
-		vcmds = append(vcmds, ArgvDominfo(n), ArgvDumpXML(n))
-	}
-	vouts, verrs := runAll(ctx, r, vcmds)
-	if err := firstTransport(verrs); err != nil {
-		return nil, err
 	}
 	for i, name := range names {
 		vm := VM{Name: name, State: "unknown"}
