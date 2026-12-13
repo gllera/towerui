@@ -19,7 +19,7 @@ const Emulator = "/usr/bin/qemu-system-x86_64"
 // and towerui's own: every console on loopback, no disk or filesystem its rules cannot place, no device
 // that reaches the network beyond loopback (offTheNetwork) or a host program or file past the rules
 // (noHostAccess), none of the constructs libvirt and encoding/xml read two ways (readsAlike),
-// nothing in libvirt's QEMU namespace (noQEMUNamespace), which libvirt hands to QEMU past all of
+// nothing in libvirt's QEMU namespace (readsAlike too), which libvirt hands to QEMU past all of
 // those rules, and no element, attribute or value but those towerui knows (onlyAccepted).
 func CheckDomainXML(xml string) (VM, error) {
 	switch {
@@ -35,9 +35,6 @@ func CheckDomainXML(xml string) (VM, error) {
 	vm, d, err := parseDomain([]byte(xml))
 	if err == nil {
 		err = readsAlike(xml)
-	}
-	if err == nil {
-		err = noQEMUNamespace(xml)
 	}
 	var se *encxml.SyntaxError
 	if errors.As(err, &se) {
@@ -397,7 +394,7 @@ func offTheNetwork(d *domXML) error {
 //
 // An attribute towerui does not read may sit under a prefix (y:note), and an element it does not
 // read may be in a namespace (the metadata's): neither side reads it as towerui's. (One in
-// libvirt's QEMU namespace is refused all the same, by noQEMUNamespace, for what libvirt hands
+// libvirt's QEMU namespace is refused all the same, wherever it sits, for what libvirt hands
 // QEMU from it.) readsAlike reads up to the end of the root element, as xml.Unmarshal does.
 func readsAlike(xml string) error {
 	// element is an open element: its local name, its path as readElems names it (read is false
@@ -419,6 +416,15 @@ func readsAlike(xml string) error {
 		case encxml.Directive:
 			return errors.New("a <!DOCTYPE> is not allowed: libvirt would apply attribute defaults from it that towerui does not read")
 		case encxml.StartElement:
+			// libvirt hands what its QEMU namespace holds to QEMU as it is: a qemu:commandline -drive
+			// would open the replica and a -vnc listen on the LAN, and a qemu:override would set a
+			// device's properties, past every console and disk rule CheckDomainXML and the policy read
+			// from the definition. libvirt finds the namespace by its URI, not by the qemu prefix its
+			// own XML writes, so the URI is matched under whatever prefix declares it, and as a
+			// default namespace.
+			if t.Name.Space == qemuNamespace {
+				return fmt.Errorf("<%s> is in libvirt's QEMU namespace, which is not allowed: libvirt would hand it to QEMU past the console and disk rules", t.Name.Local)
+			}
 			if err := attrsAlike(t); err != nil {
 				return err
 			}
@@ -487,35 +493,6 @@ func attrsAlike(t encxml.StartElement) error {
 // qemuNamespace is libvirt's QEMU namespace: qemu:commandline, qemu:capabilities, qemu:override,
 // qemu:deprecation and whatever libvirt adds to it.
 const qemuNamespace = "http://libvirt.org/schemas/domain/qemu/1.0"
-
-// noQEMUNamespace refuses an element in libvirt's QEMU namespace, wherever it sits. libvirt hands
-// what that namespace holds to QEMU as it is: a qemu:commandline -drive would open the replica and
-// a -vnc listen on the LAN, and a qemu:override would set a device's properties, past every
-// console and disk rule CheckDomainXML and the policy read from the definition. libvirt finds the
-// namespace by its URI, not by the qemu prefix its own XML writes, so the URI is matched under
-// whatever prefix declares it, and as a default namespace. It reads up to the end of the root
-// element, as readsAlike does.
-func noQEMUNamespace(xml string) error {
-	dec := encxml.NewDecoder(strings.NewReader(xml))
-	depth := 0
-	for {
-		tok, err := dec.Token()
-		if err != nil {
-			return err
-		}
-		switch t := tok.(type) {
-		case encxml.StartElement:
-			if t.Name.Space == qemuNamespace {
-				return fmt.Errorf("<%s> is in libvirt's QEMU namespace, which is not allowed: libvirt would hand it to QEMU past the console and disk rules", t.Name.Local)
-			}
-			depth++
-		case encxml.EndElement:
-			if depth--; depth == 0 {
-				return nil
-			}
-		}
-	}
-}
 
 // elemRead is how towerui reads an element.
 type elemRead struct {

@@ -164,7 +164,7 @@ func elemName(path []string) string {
 
 // onlyAccepted refuses an element, an attribute or a value outside acceptedElems, an element or
 // attribute in a namespace (a namespace declaration is fine), and text an element may not hold.
-// What a <metadata> holds is libvirt's opaque store and is not walked (noQEMUNamespace still is).
+// What a <metadata> holds is libvirt's opaque store and is not walked (readsAlike still walks it).
 // It reads up to the end of the root element, as readsAlike does.
 func onlyAccepted(xml string) error {
 	const edit = "; edit it on Tower with virsh"
