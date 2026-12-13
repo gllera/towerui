@@ -265,12 +265,56 @@ func within(t *testing.T, d time.Duration, what string, cond func() bool) {
 
 func newTestSSH(t *testing.T, s *testServer) *SSH {
 	t.Helper()
-	r, err := NewSSH(SSHConfig{Addr: s.addr, User: "root", KeyPath: s.keyPath, KnownHostsPath: s.knownPath})
+	return newTestSSHWith(t, s, s.addr, 0, 0)
+}
+
+// newTestSSHWith is a runner for addr with s's client key and known_hosts, a DialTimeout of dial
+// and an open timer of open (zero for NewSSH's defaults). The open timer is set apart so that a
+// test can give an open up early while its dials keep a budget that load cannot overrun.
+func newTestSSHWith(t *testing.T, s *testServer, addr string, dial, open time.Duration) *SSH {
+	t.Helper()
+	r, err := NewSSH(SSHConfig{Addr: addr, User: "root", KeyPath: s.keyPath, KnownHostsPath: s.knownPath, DialTimeout: dial})
 	if err != nil {
 		t.Fatal(err)
 	}
+	if open > 0 {
+		r.openTimeout = open
+	}
 	t.Cleanup(func() { r.Close() })
 	return r
+}
+
+// silentListener listens on a free port, accepts every connection and never answers on it: a peer
+// that takes TCP but never speaks SSH. It returns the address. The listener and the connections
+// it accepted close with the test.
+func silentListener(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var conns []net.Conn
+	t.Cleanup(func() {
+		ln.Close()
+		mu.Lock()
+		for _, c := range conns {
+			c.Close()
+		}
+		mu.Unlock()
+	})
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			conns = append(conns, c)
+			mu.Unlock()
+		}
+	}()
+	return ln.Addr().String()
 }
 
 // runGivenUp runs argv with a ctx, from parent, that ends as soon as the server has the command's
@@ -478,12 +522,7 @@ func TestSSHBlackholedConnectionTimesOutAndRecovers(t *testing.T) {
 			if err := os.WriteFile(s.knownPath, []byte(knownhosts.Line([]string{p.addr}, s.hostKey.PublicKey())+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			r, err := NewSSH(SSHConfig{Addr: p.addr, User: "root", KeyPath: s.keyPath, KnownHostsPath: s.knownPath, DialTimeout: 10 * time.Second})
-			if err != nil {
-				t.Fatal(err)
-			}
-			r.openTimeout = 400 * time.Millisecond
-			t.Cleanup(func() { r.Close() })
+			r := newTestSSHWith(t, s, p.addr, 10*time.Second, 400*time.Millisecond)
 			if _, err := r.Run(context.Background(), []string{"one"}, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -491,7 +530,7 @@ func TestSSHBlackholedConnectionTimesOutAndRecovers(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), tc.ctx)
 			defer cancel()
 			start := time.Now()
-			_, err = r.Run(ctx, []string{"two"}, nil)
+			_, err := r.Run(ctx, []string{"two"}, nil)
 			if !errors.Is(err, ErrTransport) {
 				t.Fatalf("got %v, want ErrTransport", err)
 			}
@@ -519,39 +558,9 @@ func TestSSHBlackholedConnectionTimesOutAndRecovers(t *testing.T) {
 
 func TestSSHSilentPeerHandshakeTimesOut(t *testing.T) {
 	t.Parallel()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var mu sync.Mutex
-	var conns []net.Conn
-	t.Cleanup(func() {
-		ln.Close()
-		mu.Lock()
-		for _, c := range conns {
-			c.Close()
-		}
-		mu.Unlock()
-	})
-	go func() { // accepts and never speaks SSH
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			mu.Lock()
-			conns = append(conns, c)
-			mu.Unlock()
-		}
-	}()
-	s := startServer(t)
-	r, err := NewSSH(SSHConfig{Addr: ln.Addr().String(), User: "root", KeyPath: s.keyPath, KnownHostsPath: s.knownPath, DialTimeout: 500 * time.Millisecond})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { r.Close() })
+	r := newTestSSHWith(t, startServer(t), silentListener(t), 500*time.Millisecond, 0)
 	start := time.Now()
-	_, err = r.Run(context.Background(), []string{"x"}, nil)
+	_, err := r.Run(context.Background(), []string{"x"}, nil)
 	if !errors.Is(err, ErrTransport) {
 		t.Fatalf("got %v, want ErrTransport", err)
 	}
@@ -802,44 +811,14 @@ func TestSSHNeverSignalsAnUnmarkedCommand(t *testing.T) {
 
 func TestSSHWaiterObeysOwnContextDuringDial(t *testing.T) {
 	t.Parallel()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var mu sync.Mutex
-	var conns []net.Conn
-	t.Cleanup(func() {
-		ln.Close()
-		mu.Lock()
-		for _, c := range conns {
-			c.Close()
-		}
-		mu.Unlock()
-	})
-	go func() {
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			mu.Lock()
-			conns = append(conns, c)
-			mu.Unlock()
-		}
-	}()
-	s := startServer(t)
-	r, err := NewSSH(SSHConfig{Addr: ln.Addr().String(), User: "root", KeyPath: s.keyPath, KnownHostsPath: s.knownPath, DialTimeout: time.Second})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { r.Close() })
+	r := newTestSSHWith(t, startServer(t), silentListener(t), time.Second, 0)
 	first := make(chan error, 1)
 	go func() { _, err := r.Run(context.Background(), []string{"x"}, nil); first <- err }()
 	time.Sleep(100 * time.Millisecond) // first Run is now dialing against the silent peer
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err = r.Run(ctx, []string{"y"}, nil)
+	_, err := r.Run(ctx, []string{"y"}, nil)
 	if !errors.Is(err, ErrTransport) {
 		t.Fatalf("got %v, want ErrTransport", err)
 	}
@@ -1013,12 +992,7 @@ func lateOpen(t *testing.T, s *testServer, r *SSH, delay time.Duration) (*conn, 
 		late <- err
 	}()
 	eventually(t, "the late open to reach the server", func() bool { return s.opens.Load() == 3 })
-	r.mu.Lock()
-	if r.client == c {
-		r.client = nil
-	}
-	c.retired = true
-	r.mu.Unlock()
+	r.retire(c) // the late open is counted on c, so retire does not close it
 	err := <-late
 	wg.Wait()
 	return c, err
@@ -1054,12 +1028,7 @@ func lateCases(exec bool) []lateCase {
 func giveUpLate(t *testing.T, tc lateCase, read bool, cmd string) (*testServer, func(), error) {
 	t.Helper()
 	s := startServer(t)
-	r, err := NewSSH(SSHConfig{Addr: s.addr, User: "root", KeyPath: s.keyPath, KnownHostsPath: s.knownPath, DialTimeout: 10 * time.Second})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.openTimeout = tc.timer // the dial keeps 10 s, which load cannot overrun
-	t.Cleanup(func() { r.Close() })
+	r := newTestSSHWith(t, s, s.addr, 10*time.Second, tc.timer)
 	var wg sync.WaitGroup
 	release := sync.OnceFunc(func() { close(s.held); wg.Wait() })
 	t.Cleanup(release) // the sibling reports through t: it never outlives the test
@@ -1088,12 +1057,7 @@ func giveUpLate(t *testing.T, tc lateCase, read bool, cmd string) (*testServer, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.mu.Lock()
-	if r.client == c {
-		r.client = nil
-	}
-	c.retired = true
-	r.mu.Unlock()
+	r.retire(c) // the open getClient counted keeps c from being closed here
 	done := make(chan error, 1)
 	go func() {
 		var out, errb bytes.Buffer
@@ -1114,7 +1078,9 @@ func giveUpLate(t *testing.T, tc lateCase, read bool, cmd string) (*testServer, 
 // A session answered only after start gave it up, by its timer, by the caller's ctx and then its
 // timer, or by the ctx alone, is closed as soon as it comes, while the sibling it shares the
 // connection with runs on: one whose open came late, and one whose exec came late, a read's
-// killed. The connection, retired meanwhile, still closes after its last session.
+// killed. A session that opens late never sends its command: Run has reported it as not run
+// (ErrTransport), so a mutation must not then run on Tower, and the server sees only the sibling's
+// exec. The connection, retired meanwhile, still closes after its last session.
 func TestSSHClosesASessionAnsweredAfterStartGaveItUp(t *testing.T) {
 	t.Parallel()
 	for _, tc := range append(lateCases(false), lateCases(true)...) {
@@ -1129,6 +1095,14 @@ func TestSSHClosesASessionAnsweredAfterStartGaveItUp(t *testing.T) {
 				t.Fatalf("start: got %v, want %v", err, tc.want)
 			}
 			within(t, 3*time.Second, "the session answered after start gave it up to be closed", func() bool { return s.closed.Load() == 1 })
+			if !tc.exec {
+				if n := s.execs.Load(); n != 1 {
+					t.Fatalf("server got %d exec requests, want 1 (the sibling's): the late session sent its command", n)
+				}
+				if n := s.active.Load(); n != 1 {
+					t.Fatalf("server holds %d sessions, want 1 (the sibling's)", n)
+				}
+			}
 			if n := s.conns.Load(); n != 1 {
 				t.Fatalf("%d connections open, want 1: the held sibling's", n)
 			}
@@ -1145,40 +1119,12 @@ func TestSSHClosesASessionAnsweredAfterStartGaveItUp(t *testing.T) {
 	}
 }
 
-// A session that opens only after start gave it up, by its timer or by the caller's ctx, never
-// sends its command: Run has reported it as not run (ErrTransport), so a mutation must not then
-// run on Tower. The session is closed unused, and the server sees only the sibling's exec.
-func TestSSHSendsNoCommandOnASessionThatOpensAfterStartGaveItUp(t *testing.T) {
-	t.Parallel()
-	for _, tc := range lateCases(false) {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			s, _, err := giveUpLate(t, tc, false, "late held")
-			if !errors.Is(err, tc.want) {
-				t.Fatalf("start: got %v, want %v", err, tc.want)
-			}
-			within(t, 3*time.Second, "the session that opened after start gave it up to be closed", func() bool { return s.closed.Load() == 1 })
-			if n := s.execs.Load(); n != 1 {
-				t.Fatalf("server got %d exec requests, want 1 (the sibling's): the late session sent its command", n)
-			}
-			if n := s.active.Load(); n != 1 {
-				t.Fatalf("server holds %d sessions, want 1 (the sibling's)", n)
-			}
-		})
-	}
-}
-
 // An open Run gave up on when its timer fired no longer keeps a retired connection open, even when
 // sshd never answers it: the connection closes after its last session, which fails the open.
 func TestSSHAnOpenItsTimerGaveUpOnKeepsNoConnectionOpen(t *testing.T) {
 	t.Parallel()
 	s := startServer(t)
-	r, err := NewSSH(SSHConfig{Addr: s.addr, User: "root", KeyPath: s.keyPath, KnownHostsPath: s.knownPath, DialTimeout: 10 * time.Second})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.openTimeout = 500 * time.Millisecond // the dial keeps 10 s, which load cannot overrun
-	t.Cleanup(func() { r.Close() })
+	r := newTestSSHWith(t, s, s.addr, 10*time.Second, 500*time.Millisecond)
 	c, err := lateOpen(t, s, r, 5*time.Second) // past the test: the server never answers it here
 	if !errors.Is(err, ErrTransport) || !strings.Contains(err.Error(), errOpenTimeout.Error()) {
 		t.Fatalf("late: got %v, want the open to time out", err)
