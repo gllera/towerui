@@ -86,12 +86,12 @@ func TestRefusedFieldIsCappedInTheAudit(t *testing.T) {
 	name := strings.Repeat("b", 256)
 	ts.do("POST", "/dataset/create", url.Values{"parent": {"nvme"}, "name": {name}}, true)
 	want = "password dataset-create " + strconv.Quote("nvme/"+name[:251]) + " (+5 bytes) -> refused: "
-	if c := ts.fake.Calls(); len(c) != 1 || !auditedPrefix(ts, want) {
+	if c := ts.fake.Calls(); len(c) != 1 || audits(ts, want) == 0 {
 		t.Fatalf("calls %q, want a line starting %q", c, want)
 	}
 	ts = newTestServer(t)
 	ts.do("POST", "/dataset/create", url.Values{"parent": {"nvme"}, "name": {name[:251]}}, true)
-	if want = "password dataset-create nvme/" + name[:251] + " -> refused: "; !auditedPrefix(ts, want) {
+	if want = "password dataset-create nvme/" + name[:251] + " -> refused: "; audits(ts, want) == 0 {
 		t.Fatalf("calls %q, want a line starting %q", ts.fake.Calls(), want)
 	}
 }

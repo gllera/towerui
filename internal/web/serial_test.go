@@ -52,7 +52,7 @@ func TestStartRefusedWhileRollbackChecks(t *testing.T) {
 		t.Fatalf("start during the rollback's check: err %q calls %q", errOf(t, w), ts.fake.Calls())
 	}
 	unblock()
-	if w := <-rollback; errOf(t, w) != "" || !strings.HasPrefix(location(w), "/job") || !calledAny(ts, launch) {
+	if w := <-rollback; errOf(t, w) != "" || !strings.HasPrefix(location(w), "/job") || runs(ts, launch) == 0 {
 		t.Fatalf("rollback: err %q location %q", errOf(t, w), location(w))
 	}
 }

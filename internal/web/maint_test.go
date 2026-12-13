@@ -18,7 +18,7 @@ func location(w interface{ Header() http.Header }) string { return w.Header().Ge
 
 // audited reports whether line was sent to Tower's syslog with logger -t towerui.
 func audited(ts *testServer, line string) bool {
-	return calledAny(ts, []string{"logger", "-t", "towerui", line})
+	return runs(ts, []string{"logger", "-t", "towerui", line}) > 0
 }
 
 func TestStoragePage(t *testing.T) {
@@ -307,11 +307,6 @@ func TestJobPageRefreshDropsQuery(t *testing.T) {
 	}
 }
 
-// calledAny reports whether any recorded call has the given argv.
-func calledAny(ts *testServer, argv []string) bool {
-	return slices.ContainsFunc(ts.fake.Calls(), func(c []string) bool { return slices.Equal(c, argv) })
-}
-
 func TestDestroyNearMissConfirmation(t *testing.T) {
 	ts := newTestServer(t)
 	ds, snap := "nvme/vms/Desktop 11", "ui-20261010-1200"
@@ -328,7 +323,7 @@ func TestRollbackNearMissConfirmation(t *testing.T) {
 	for _, c := range []string{"desktop 11", ds, ""} {
 		ts := newTestServer(t)
 		w := ts.do("POST", "/snapshot/rollback", url.Values{"dataset": {ds}, "snap": {"cutover"}, "confirm": {c}}, true)
-		if !strings.Contains(errOf(t, w), `type "Desktop 11" to confirm`) || calledAny(ts, launch) {
+		if !strings.Contains(errOf(t, w), `type "Desktop 11" to confirm`) || runs(ts, launch) > 0 {
 			t.Fatalf("confirm %q: %q", c, errOf(t, w))
 		}
 	}
@@ -338,7 +333,7 @@ func TestInstallNearMissConfirmation(t *testing.T) {
 	ts := newTestServer(t)
 	launch := tower.ArgvStartJob(tower.ArgvInstall("toweros-20261012.1"))
 	w := ts.do("POST", "/updates/install", url.Values{"id": {"toweros-20261012.1"}, "confirm": {"toweros-20261012."}}, true)
-	if !strings.Contains(errOf(t, w), `type "toweros-20261012.1" to confirm`) || calledAny(ts, launch) {
+	if !strings.Contains(errOf(t, w), `type "toweros-20261012.1" to confirm`) || runs(ts, launch) > 0 {
 		t.Fatalf("near miss: %q", errOf(t, w))
 	}
 }
@@ -580,7 +575,7 @@ func TestUnlockAFilesystem(t *testing.T) {
 	argv := locked(tower.ArgvLoadMount("nvme/vault")...)
 	ts.fake.Set(runner.Result{}, argv...)
 	w := ts.do("POST", "/dataset/unlock", url.Values{"dataset": {"nvme/vault"}, "passphrase": {"s3cret"}}, true)
-	if errOf(t, w) != "" || !calledAny(ts, argv) || calledAny(ts, locked(tower.ArgvLoadKey("nvme/vault")...)) || !audited(ts, "password unlock nvme/vault -> ok") {
+	if errOf(t, w) != "" || runs(ts, argv) == 0 || runs(ts, locked(tower.ArgvLoadKey("nvme/vault")...)) > 0 || !audited(ts, "password unlock nvme/vault -> ok") {
 		t.Fatalf("unlock: %q %q", errOf(t, w), ts.fake.Calls())
 	}
 	if got := string(ts.fake.Stdin(argv...)); got != "s3cret\n" {
@@ -588,7 +583,7 @@ func TestUnlockAFilesystem(t *testing.T) {
 	}
 	ts.fake.Set(runner.Result{Exit: 255, Stderr: []byte("Key load error: Incorrect key provided for 'nvme/vault'.\n")}, argv...)
 	w = ts.do("POST", "/dataset/unlock", url.Values{"dataset": {"nvme/vault"}, "passphrase": {"wrong"}}, true)
-	if !strings.Contains(errOf(t, w), "Incorrect key") || !auditedPrefix(ts, "password unlock nvme/vault -> failed: towerui-unlock nvme/vault: exit 255: Key load error") {
+	if !strings.Contains(errOf(t, w), "Incorrect key") || audits(ts, "password unlock nvme/vault -> failed: towerui-unlock nvme/vault: exit 255: Key load error") == 0 {
 		t.Fatalf("wrong key: %q", errOf(t, w))
 	}
 	for _, c := range ts.fake.Calls() {

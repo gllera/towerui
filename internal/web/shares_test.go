@@ -19,33 +19,9 @@ func setProbe(ts *testServer, out string) {
 	ts.fake.Set(runner.Result{Stdout: []byte(out)}, probeArgv...)
 }
 
-// probeRuns counts the shares probe's runs so far.
-func probeRuns(ts *testServer) int {
-	n := 0
-	for _, c := range ts.fake.Calls() {
-		if slices.Equal(c, probeArgv) {
-			n++
-		}
-	}
-	return n
-}
-
 // withAna is the fixture probe with a second Samba user and account, anne, whom no smb.conf names.
 var withAna = strings.Replace(strings.Replace(towertest.ShareProbeOut, "user=studio\n", "user=studio\nuser=anne\n", 1),
 	"account=studio:1002:100:users\n", "account=studio:1002:100:users\naccount=anne:1004:100:users\naccount=bob:1003:1003:bob\n", 1)
-
-func shareRuns(ts *testServer) int {
-	n := 0
-	for _, c := range ts.fake.Calls() {
-		for _, a := range c {
-			if a == "towerui-share" {
-				n++
-				break
-			}
-		}
-	}
-	return n
-}
 
 func TestSharesUnknownWhenProbeFails(t *testing.T) {
 	ts := newTestServer(t)
@@ -60,12 +36,12 @@ func TestSharesUnknownWhenProbeFails(t *testing.T) {
 	// The sweep writes nothing on a partial read.
 	ts.opt.ShareRepair = true
 	ts.Sweep(context.Background())
-	if shareRuns(ts) != 0 {
+	if len(shareScripts(ts)) != 0 {
 		t.Fatal("the sweep wrote on a failed probe")
 	}
 	// A Samba password is refused too: the accounts are unknown.
 	w := ts.do("POST", "/shares/smbpasswd", url.Values{"user": {"studio"}, "passphrase": {"correct horse"}, "passphrase2": {"correct horse"}}, true)
-	if !strings.Contains(errOf(t, w), "could not be read") || calledAny(ts, locked(tower.ArgvSmbPasswd("studio")...)) {
+	if !strings.Contains(errOf(t, w), "could not be read") || runs(ts, locked(tower.ArgvSmbPasswd("studio")...)) > 0 {
 		t.Fatalf("smbpasswd on a failed probe: %q", errOf(t, w))
 	}
 }
@@ -100,7 +76,7 @@ func TestProbeRunsWithEveryRead(t *testing.T) {
 	ts.do("GET", "/shares", nil, true)
 	ts.do("GET", "/shares", nil, true)
 	ts.Sweep(context.Background())
-	if n := probeRuns(ts); n != 3 {
+	if n := runs(ts, probeArgv); n != 3 {
 		t.Fatalf("the probe ran %d times over two pages and a sweep, want 3", n)
 	}
 }
@@ -122,7 +98,7 @@ func TestSharesUseTheConfiguredPaths(t *testing.T) {
 	smb := locked(tower.ArgvShareFolder("smb", "", "", "", paths.SMB, "", "", tower.ModeKeep, false, "")...)
 	ts.fake.Set(runner.Result{}, smb...)
 	ts.Sweep(context.Background())
-	if !calledAny(ts, smb) {
+	if runs(ts, smb) == 0 {
 		t.Fatalf("the repair did not write %s: %q", paths.SMB, shareScripts(ts))
 	}
 	// The re-read after a copy's unparseable definition, before it is deleted again.
@@ -144,7 +120,7 @@ func TestSharesUseTheConfiguredPaths(t *testing.T) {
 	if len(scriptCalls(ts, "towerui-delete")) != 1 {
 		t.Fatalf("the copy was not deleted again: %q", ts.fake.Calls())
 	}
-	if calledAny(ts, probeArgv) {
+	if runs(ts, probeArgv) > 0 {
 		t.Fatal("a read probed the default share files")
 	}
 }
@@ -181,7 +157,7 @@ func TestShareActionsReadAFreshProbe(t *testing.T) {
 	ts.fake.Set(runner.Result{}, smb...)
 	ts.fake.Set(runner.Result{}, nfsFileOnly...)
 	w := ts.do("POST", "/shares/new", url.Values{"name": {"Anne"}, "path": {"/mnt/hdd/tank/Anne"}, "smb_on": {"1"}, "access": {"users"}, "users": {"anne"}, "browseable": {"1"}}, true)
-	if errOf(t, w) != "" || !calledAny(ts, smb) {
+	if errOf(t, w) != "" || runs(ts, smb) == 0 {
 		t.Fatalf("share: the handler decided on the page's probe: %q", errOf(t, w))
 	}
 
@@ -189,7 +165,7 @@ func TestShareActionsReadAFreshProbe(t *testing.T) {
 	set := locked(tower.ArgvSmbPasswd("bob")...)
 	ts.fake.Set(runner.Result{}, set...)
 	w = ts.do("POST", "/shares/smbpasswd", url.Values{"user": {"bob"}, "passphrase": {"correct horse"}, "passphrase2": {"correct horse"}}, true)
-	if errOf(t, w) != "" || !calledAny(ts, set) {
+	if errOf(t, w) != "" || runs(ts, set) == 0 {
 		t.Fatalf("smbpasswd: the handler decided on the page's probe: %q", errOf(t, w))
 	}
 
@@ -197,7 +173,7 @@ func TestShareActionsReadAFreshProbe(t *testing.T) {
 	rm := locked(tower.ArgvSmbPasswdRemove("anne")...)
 	ts.fake.Set(runner.Result{}, rm...)
 	w = ts.do("POST", "/shares/smbpasswd/remove", url.Values{"user": {"anne"}}, true)
-	if errOf(t, w) != "" || !calledAny(ts, rm) {
+	if errOf(t, w) != "" || runs(ts, rm) == 0 {
 		t.Fatalf("remove: the handler decided on the page's probe: %q", errOf(t, w))
 	}
 
@@ -205,9 +181,9 @@ func TestShareActionsReadAFreshProbe(t *testing.T) {
 	// due); the locked re-read probes anew, finds the file right, and writes nothing.
 	stale := strings.Replace(towertest.ShareProbeOut, "\twrite list = studio\n", "", 1)
 	changedSincePage(ts, stale, towertest.ShareProbeOut)
-	before := shareRuns(ts)
+	before := len(shareScripts(ts))
 	ts.repairOnce(context.Background())
-	if shareRuns(ts) != before {
+	if len(shareScripts(ts)) != before {
 		t.Fatalf("the repair wrote from the unlocked read's probe: %q", ts.fake.Calls())
 	}
 }
@@ -219,7 +195,7 @@ func TestSambaPassword(t *testing.T) {
 	argv := locked(tower.ArgvSmbPasswd("studio")...)
 	ts.fake.Set(runner.Result{}, argv...)
 	w := ts.do("POST", "/shares/smbpasswd", url.Values{"user": {"studio"}, "passphrase": {"correct horse"}, "passphrase2": {"correct horse"}}, true)
-	if errOf(t, w) != "" || !calledAny(ts, argv) {
+	if errOf(t, w) != "" || runs(ts, argv) == 0 {
 		t.Fatalf("err %q calls %q", errOf(t, w), ts.fake.Calls())
 	}
 	if got := string(ts.fake.Stdin(argv...)); got != "correct horse\ncorrect horse\n" {
@@ -232,15 +208,15 @@ func TestSambaPassword(t *testing.T) {
 		t.Fatalf("not audited: %q", ts.fake.Calls())
 	}
 	// The passdb changed: the next read probes again.
-	runs := probeRuns(ts)
+	probes := runs(ts, probeArgv)
 	ts.do("GET", "/shares", nil, true)
-	if probeRuns(ts) != runs+1 {
+	if runs(ts, probeArgv) != probes+1 {
 		t.Fatal("the probe was not run again after a password change")
 	}
 	// An account with no passdb entry yet is added.
 	add := locked(tower.ArgvSmbPasswd("bob")...)
 	ts.fake.Set(runner.Result{}, add...)
-	if w := ts.do("POST", "/shares/smbpasswd", url.Values{"user": {"bob"}, "passphrase": {"12345678"}, "passphrase2": {"12345678"}}, true); errOf(t, w) != "" || !calledAny(ts, add) {
+	if w := ts.do("POST", "/shares/smbpasswd", url.Values{"user": {"bob"}, "passphrase": {"12345678"}, "passphrase2": {"12345678"}}, true); errOf(t, w) != "" || runs(ts, add) == 0 {
 		t.Fatalf("add bob: %q", errOf(t, w))
 	}
 	// A failure is reported, without the password.
@@ -272,7 +248,7 @@ func TestSambaPassword(t *testing.T) {
 		if !strings.Contains(errOf(t, w), c.want) {
 			t.Errorf("%q %q: err %q, want %q", c.user, c.p1, errOf(t, w), c.want)
 		}
-		if got := auditedPrefix(ts, "password smbpasswd "+esc(c.user)+" -> refused"); got != c.audited {
+		if got := audits(ts, "password smbpasswd "+esc(c.user)+" -> refused") > 0; got != c.audited {
 			t.Errorf("%q: audited %v, want %v", c.user, got, c.audited)
 		}
 	}
@@ -300,15 +276,15 @@ func TestSambaRemove(t *testing.T) {
 	argv := locked(tower.ArgvSmbPasswdRemove("anne")...)
 	ts.fake.Set(runner.Result{}, argv...)
 	w := ts.do("POST", "/shares/smbpasswd/remove", url.Values{"user": {"anne"}}, true)
-	if errOf(t, w) != "" || !calledAny(ts, argv) {
+	if errOf(t, w) != "" || runs(ts, argv) == 0 {
 		t.Fatalf("err %q calls %q", errOf(t, w), ts.fake.Calls())
 	}
 	if !audited(ts, "password smbpasswd-remove anne -> ok") {
 		t.Fatalf("not audited: %q", ts.fake.Calls())
 	}
-	runs := probeRuns(ts)
+	probes := runs(ts, probeArgv)
 	ts.do("GET", "/shares", nil, true)
-	if probeRuns(ts) != runs+1 {
+	if runs(ts, probeArgv) != probes+1 {
 		t.Fatal("the probe was not run again after a removal")
 	}
 	before := len(ts.fake.Calls())

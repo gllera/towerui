@@ -234,7 +234,7 @@ func TestSharesTabFlagged(t *testing.T) {
 		w := ts.do("POST", "/shares/edit", url.Values{"name": {"Frames"}, "smb_on": {"1"}, "access": {"guest-rw"}, "browseable": {"1"}}, true)
 		if c.editable {
 			// Saved: the SMB run carries create 1, so the script makes the folder again.
-			if errOf(t, w) != "" || !calledAny(ts, smb) || !strings.Contains(string(ts.fake.Stdin(smb...)), "[Frames]\n\tpath = /mnt/hdd/studio/Gallery Frames\n") {
+			if errOf(t, w) != "" || runs(ts, smb) == 0 || !strings.Contains(string(ts.fake.Stdin(smb...)), "[Frames]\n\tpath = /mnt/hdd/studio/Gallery Frames\n") {
 				t.Errorf("%s: edit: err %q runs %q", c.flag, errOf(t, w), shareScripts(ts))
 			}
 		} else if !strings.Contains(errShown(t, w), "Frames is flagged "+c.flag+": it can only be unshared") || len(shareScripts(ts)) != 0 {
@@ -295,7 +295,7 @@ func TestSharesNew(t *testing.T) {
 	ts.fake.Set(runner.Result{}, smb...)
 	w = ts.do("POST", "/shares/new", url.Values{"name": {"Music"}, "path": {"/mnt/hdd/tank/Music/"}, "owner": {"anne"}, "smb_on": {"1"}, "access": {"guest-ro"},
 		"browseable": {"1"}, "nfs_on": {"1"}, "clients": {"*"}, "nfs_access": {"ro"}}, true)
-	if errOf(t, w) != "" || !calledAny(ts, smb) {
+	if errOf(t, w) != "" || runs(ts, smb) == 0 {
 		t.Fatalf("read-only: err %q calls %q", errOf(t, w), shareScripts(ts))
 	}
 	if text := string(ts.fake.Stdin(nfsFileOnly...)); !strings.Contains(text, "\n\"/mnt/hdd/tank/Music\" *(ro,sync,no_subtree_check,all_squash,anonuid=1004,anongid=100)\n") {
@@ -381,7 +381,7 @@ func TestSharesEdit(t *testing.T) {
 	value = "name=Frames path=Gallery%20Frames smb=guest-ro browseable=no"
 	smb = folderArgv("smb", "hdd/studio", "frames", value, "/mnt/hdd/studio/Gallery Frames", "/mnt/hdd/studio", tower.ModeRestore, true, "65534:100")
 	ts.fake.Set(runner.Result{}, smb...)
-	if w := ts.do("POST", "/shares/edit", url.Values{"name": {"Frames"}, "smb_on": {"1"}, "access": {"guest-ro"}}, true); errOf(t, w) != "" || !calledAny(ts, smb) {
+	if w := ts.do("POST", "/shares/edit", url.Values{"name": {"Frames"}, "smb_on": {"1"}, "access": {"guest-ro"}}, true); errOf(t, w) != "" || runs(ts, smb) == 0 {
 		t.Fatalf("read-only: err %q calls %q", errOf(t, w), shareScripts(ts))
 	}
 	// Refusals run nothing.
@@ -431,7 +431,7 @@ func TestSharesUnshare(t *testing.T) {
 	if w := ts.do("POST", "/shares/unshare", url.Values{"name": {"nope"}}, true); !strings.Contains(errOf(t, w), `no share named "nope"`) {
 		t.Fatalf("nope: %q", errOf(t, w))
 	}
-	if w := ts.do("POST", "/shares/unshare", url.Values{"name": {"a\nb"}}, true); !strings.Contains(errOf(t, w), "no spaces") || auditedPrefix(ts, "password unshare a") {
+	if w := ts.do("POST", "/shares/unshare", url.Values{"name": {"a\nb"}}, true); !strings.Contains(errOf(t, w), "no spaces") || audits(ts, "password unshare a") > 0 {
 		t.Fatalf("a malformed name: %q", errOf(t, w))
 	}
 	// An unreadable record goes too: nothing is known of its folder, so its holder's top is passed
@@ -439,7 +439,7 @@ func TestSharesUnshare(t *testing.T) {
 	ts.fake.Set(runner.Result{Stdout: []byte(towertest.ShareRecordsOut + "hdd/tank\ttowerui:share:junk\tgarbage here\n")}, tower.ArgvShareRecords...)
 	junk := folderArgv("smb", "hdd/tank", "junk", "", "/mnt/hdd/tank", "/mnt/hdd/tank", tower.ModeKeep, false, "")
 	ts.fake.Set(runner.Result{}, junk...)
-	if w := ts.do("POST", "/shares/unshare", url.Values{"name": {"junk"}}, true); errOf(t, w) != "" || !calledAny(ts, junk) {
+	if w := ts.do("POST", "/shares/unshare", url.Values{"name": {"junk"}}, true); errOf(t, w) != "" || runs(ts, junk) == 0 {
 		t.Fatalf("unreadable: %q calls %q", errOf(t, w), shareScripts(ts))
 	}
 	// Its kept mode goes with it (the script inherits it), and the panel, the message and the
@@ -561,7 +561,7 @@ func TestSharesUnshareNotMounted(t *testing.T) {
 	ts.fake.Set(runner.Result{Stdout: []byte("NOTE: /mnt/hdd/studio/Gallery Frames is not there; the kept mode is dropped\nDONE: smb shares written\n")}, smb...)
 	ts.fake.Set(runner.Result{}, nfsFileOnly...)
 	w := ts.do("POST", "/shares/unshare", url.Values{"name": {"Frames"}}, true)
-	if errOf(t, w) != "" || !calledAny(ts, smb) || !calledAny(ts, nfsFileOnly) {
+	if errOf(t, w) != "" || runs(ts, smb) == 0 || runs(ts, nfsFileOnly) == 0 {
 		t.Fatalf("err %q calls %q", errOf(t, w), shareScripts(ts))
 	}
 	if text := string(ts.fake.Stdin(smb...)); strings.Contains(text, "Frames") || !strings.Contains(text, "[tank]") {
@@ -651,7 +651,7 @@ func TestSweepRepairsFolderShares(t *testing.T) {
 	setProbe(ts, strings.Replace(towertest.ShareProbeOut, "\twrite list = studio\n", "", 1))
 	ts.fake.Set(runner.Result{}, smb...)
 	ts.repairOnce(context.Background())
-	if !calledAny(ts, smb) || string(ts.fake.Stdin(smb...)) != towertest.SMBFileText {
+	if runs(ts, smb) == 0 || string(ts.fake.Stdin(smb...)) != towertest.SMBFileText {
 		t.Fatalf("calls %q stdin %q", shareScripts(ts), ts.fake.Stdin(smb...))
 	}
 	if !audited(ts, "sweep share-repair smb -> ok") {
@@ -662,7 +662,7 @@ func TestSweepRepairsFolderShares(t *testing.T) {
 	setProbe(ts, probe)
 	nfs := folderArgv("nfs", "", "", "", "", "", tower.ModeKeep, false, "")
 	ts.repairOnce(context.Background())
-	if calledAny(ts, nfs) {
+	if runs(ts, nfs) > 0 {
 		t.Fatal("the NFS file was written although Tower serves no NFS")
 	}
 	// With a server it is, and a repeated failure (retried RepairRetry later) is audited once.

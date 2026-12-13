@@ -123,7 +123,7 @@ func TestDatasetDeleteMergeAndLockRefusedBesideADiskTowerUICannotPlace(t *testin
 	}
 	launch := tower.ArgvStartJob(tower.ArgvDatasetMerge(ds, "/mnt/nvme/data", "/mnt/nvme"))
 	w = ts.do("POST", "/dataset/delete", url.Values{"dataset": {ds}, "confirm": {ds}, "keep": {"on"}}, true)
-	if errOf(t, w) != want || calledAny(ts, launch) {
+	if errOf(t, w) != want || runs(ts, launch) > 0 {
 		t.Fatalf("delete keeping the files: %q", errOf(t, w))
 	}
 
@@ -237,7 +237,7 @@ func TestXMLSaveRestoresWhenTheRereadFailsCanDefine(t *testing.T) {
 			if !ran(ts, restore...) {
 				t.Fatalf("backup not redefined: %q", ts.fake.Calls())
 			}
-			if !auditedPrefix(ts, "password vm-define Desktop 11 -> failed: as libvirt reads it") {
+			if audits(ts, "password vm-define Desktop 11 -> failed: as libvirt reads it") == 0 {
 				t.Fatalf("not audited: %q", ts.fake.Calls())
 			}
 		})
@@ -260,7 +260,7 @@ func TestFolderOnlyRootIsNotRelocked(t *testing.T) {
 		ts.opt.Now = func() time.Time { return sweepT0.Add(d) }
 		ts.relockOnce(context.Background())
 	}
-	if calledAny(ts, unload) || calledAny(ts, unmount) || audits(ts, "sweep lock nvme/vault") != 0 {
+	if runs(ts, unload) > 0 || runs(ts, unmount) > 0 || audits(ts, "sweep lock nvme/vault") != 0 {
 		t.Fatalf("the sweep tried nvme/vault: %q", ts.fake.Calls())
 	}
 	if body := ts.do("GET", "/storage", nil, true).Body.String(); strings.Contains(body, "Locks again on its own") {
@@ -360,7 +360,7 @@ func TestDeleteAndRollbackRefusedBesideAPathTowerUICannotPlace(t *testing.T) {
 	ds := "nvme/vms/Desktop 11"
 	launch := tower.ArgvStartJob(tower.ArgvRollback("Desktop 11", ds, "cutover"))
 	w = ts.do("POST", "/snapshot/rollback", url.Values{"dataset": {ds}, "snap": {"cutover"}, "confirm": {"Desktop 11"}}, true)
-	if errOf(t, w) != "towerui cannot place puck's disk /dev/zd32 on a dataset, so puck may use nvme/vms/Desktop 11"+way || calledAny(ts, launch) {
+	if errOf(t, w) != "towerui cannot place puck's disk /dev/zd32 on a dataset, so puck may use nvme/vms/Desktop 11"+way || runs(ts, launch) > 0 {
 		t.Fatalf("rollback: %q", errOf(t, w))
 	}
 	if ranUnderLock(ts) || ran(ts, "virsh", "undefine", "--nvram", "--tpm", "Desktop 11") {
@@ -454,7 +454,7 @@ func TestRollbackRefusedUnderAnotherUser(t *testing.T) {
 	withDevices(ts, "puck", "<disk type='file' device='floppy'><source file='/mnt/nvme/vms/Desktop 11/f.img'/><target dev='fda' bus='fdc'/></disk>")
 	launch := tower.ArgvStartJob(tower.ArgvRollback("Desktop 11", ds, "cutover"))
 	w := ts.do("POST", "/snapshot/rollback", url.Values{"dataset": {ds}, "snap": {"cutover"}, "confirm": {"Desktop 11"}}, true)
-	if errOf(t, w) != "puck's floppy /mnt/nvme/vms/Desktop 11/f.img uses nvme/vms/Desktop 11; remove it in the XML editor first" || calledAny(ts, launch) || ranUnderLock(ts) {
+	if errOf(t, w) != "puck's floppy /mnt/nvme/vms/Desktop 11/f.img uses nvme/vms/Desktop 11; remove it in the XML editor first" || runs(ts, launch) > 0 || ranUnderLock(ts) {
 		t.Fatalf("err %q calls %q", errOf(t, w), ts.fake.Calls())
 	}
 }

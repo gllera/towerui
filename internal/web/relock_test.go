@@ -160,11 +160,11 @@ func TestRelockAFilesystemRoot(t *testing.T) {
 	unmount := locked(tower.ArgvUnmountUnload(winDisk)...)
 	ts.fake.Set(runner.Result{}, unmount...)
 	sweep(ts, 0)
-	if calledAny(ts, unmount) {
+	if runs(ts, unmount) > 0 {
 		t.Fatal("relocked inside the grace")
 	}
 	sweep(ts, 10*time.Minute)
-	if !calledAny(ts, unmount) || calledAny(ts, locked(tower.ArgvUnloadKey(winDisk)...)) || !audited(ts, "sweep lock "+winDisk+" -> ok") {
+	if runs(ts, unmount) == 0 || runs(ts, locked(tower.ArgvUnloadKey(winDisk)...)) > 0 || !audited(ts, "sweep lock "+winDisk+" -> ok") {
 		t.Fatalf("not unmounted and relocked after the grace: %q", shownCalls(ts.fake.Calls()))
 	}
 }
@@ -310,11 +310,11 @@ func TestRelockAsksNoJobUnlessDue(t *testing.T) {
 	sweep(ts, 9*time.Minute) // inside the grace
 	setDominfo(ts, "puck", "running")
 	sweep(ts, time.Hour) // in use
-	if calledAny(ts, tower.ArgvJobStatus) {
+	if runs(ts, tower.ArgvJobStatus) > 0 {
 		t.Fatal("the job status was read with no disk due")
 	}
 	setDominfo(ts, "puck", "shut off")
-	if !sweep(ts, time.Hour+time.Minute) || !calledAny(ts, tower.ArgvJobStatus) {
+	if !sweep(ts, time.Hour+time.Minute) || runs(ts, tower.ArgvJobStatus) == 0 {
 		t.Fatal("positive control: a due disk reads the job status and unloads")
 	}
 }
@@ -406,7 +406,7 @@ func TestRelockJobWaitStartsOver(t *testing.T) {
 func TestSweepRelocksOnItsNarrowRead(t *testing.T) {
 	ts := relockServer(t)
 	ts.opt.ShareRepair = true
-	if sweepWith(ts, 0, ts.Sweep) || !calledAny(ts, tower.ArgvVirshList) {
+	if sweepWith(ts, 0, ts.Sweep) || runs(ts, tower.ArgvVirshList) == 0 {
 		t.Fatal("a sweep with a key loaded must read the VMs and wait out the grace")
 	}
 	ts.fake.Set(runner.Result{Exit: 1, Stderr: []byte("libvirt down")}, "virsh", "dominfo", "gateway")

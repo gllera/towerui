@@ -65,7 +65,7 @@ func TestShareNewRefusedKeepsTheForm(t *testing.T) {
 	if g := ts.do(http.MethodGet, "/shares", nil, true); g.Code != http.StatusOK || retryCard(g.Body.String()) != "" {
 		t.Errorf("Refresh: %d, or the card stays", g.Code)
 	}
-	if !auditedPrefix(ts, "password share-new Music /mnt/hdd/tank [") || ranUnderLock(ts) || len(shareScripts(ts)) != 0 {
+	if audits(ts, "password share-new Music /mnt/hdd/tank [") == 0 || ranUnderLock(ts) || len(shareScripts(ts)) != 0 {
 		t.Errorf("want the refusal audited and nothing run: %q", ts.fake.Calls())
 	}
 }
@@ -102,7 +102,7 @@ func TestShareEditFailedKeepsTheForm(t *testing.T) {
 	if m := refreshLink(body); m != "/shares" {
 		t.Errorf("Refresh leads to %q, want /shares", m)
 	}
-	if !auditedPrefix(ts, "password share-edit frames [name=Frames ") {
+	if audits(ts, "password share-edit frames [name=Frames ") == 0 {
 		t.Errorf("not audited: %q", ts.fake.Calls())
 	}
 }

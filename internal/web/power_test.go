@@ -20,10 +20,6 @@ func powerArgv(t *testing.T, action string) []string {
 	return argv
 }
 
-func ranPower(ts *testServer, argv []string) bool {
-	return slices.ContainsFunc(ts.fake.Calls(), func(c []string) bool { return slices.Equal(c, tower.Locked(argv)) })
-}
-
 func hostPanel(t *testing.T, ts *testServer) string {
 	t.Helper()
 	body := ts.do("GET", "/", nil, true).Body.String()
@@ -90,7 +86,7 @@ func TestPowerNeedsTypedName(t *testing.T) {
 	ts := newTestServer(t)
 	setDominfo(ts, "puck.v2", "shut off")
 	w := ts.do("POST", "/tower/restart", url.Values{"confirm": {"Tower"}}, true)
-	if !strings.Contains(errOf(t, w), `type "tower" to confirm`) || ranPower(ts, powerArgv(t, "restart")) {
+	if !strings.Contains(errOf(t, w), `type "tower" to confirm`) || ran(ts, powerArgv(t, "restart")...) {
 		t.Fatalf("err %q calls %q", errOf(t, w), ts.fake.Calls())
 	}
 }
@@ -98,7 +94,7 @@ func TestPowerNeedsTypedName(t *testing.T) {
 func TestPowerRefusedWhileAVMStartedByHandRuns(t *testing.T) {
 	ts := newTestServer(t)
 	w := ts.do("POST", "/tower/poweroff", url.Values{"confirm": {"tower"}}, true)
-	if !strings.Contains(errOf(t, w), "puck.v2 is running and does not start with Tower") || ranPower(ts, powerArgv(t, "poweroff")) {
+	if !strings.Contains(errOf(t, w), "puck.v2 is running and does not start with Tower") || ran(ts, powerArgv(t, "poweroff")...) {
 		t.Fatalf("err %q calls %q", errOf(t, w), ts.fake.Calls())
 	}
 }
@@ -112,7 +108,7 @@ func TestRestartRunsUnderLockAndAudits(t *testing.T) {
 	if w.Code != http.StatusSeeOther || errOf(t, w) != "" || !strings.Contains(location(w), "Tower+is+restarting") {
 		t.Fatalf("got %d %q", w.Code, location(w))
 	}
-	if !ranPower(ts, argv) || argv[len(argv)-1] != "reboot" {
+	if !ran(ts, argv...) || argv[len(argv)-1] != "reboot" {
 		t.Fatalf("calls %q", ts.fake.Calls())
 	}
 	if !slices.ContainsFunc(ts.fake.Calls(), func(c []string) bool {

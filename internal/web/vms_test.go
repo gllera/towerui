@@ -34,13 +34,6 @@ func errShown(t *testing.T, w *httptest.ResponseRecorder) string {
 
 var bannerRe = regexp.MustCompile(`<p class="banner err">(.*?)</p>`)
 
-// auditedPrefix: an audit line starting with prefix was sent to Tower's logger.
-func auditedPrefix(ts *testServer, prefix string) bool {
-	return slices.ContainsFunc(ts.fake.Calls(), func(c []string) bool {
-		return len(c) == 4 && c[0] == "logger" && strings.HasPrefix(c[3], prefix)
-	})
-}
-
 func setISOs(ts *testServer) {
 	ts.fake.Set(runner.Result{Stdout: []byte("ubuntu-26.04.1-desktop-amd64.iso\nvirtio-win-0.1.266-1.iso\n")}, "ls", "-1", "/mnt/hdd/isos")
 }
@@ -273,7 +266,7 @@ func TestNewVMCreateScriptFailure(t *testing.T) {
 	if !strings.Contains(errShown(t, w), "undone: nothing defined") {
 		t.Fatalf("code %d err %q", w.Code, errShown(t, w))
 	}
-	if !auditedPrefix(ts, "password vm-create ui-test -> failed:") {
+	if audits(ts, "password vm-create ui-test -> failed:") == 0 {
 		t.Fatalf("not audited as failed: %q", ts.fake.Calls())
 	}
 }
@@ -503,7 +496,7 @@ func TestXMLPageShowsSecureDump(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(body, `<textarea name="xml"`) || !strings.Contains(body, "&lt;name&gt;Desktop 11&lt;/name&gt;") || !strings.Contains(body, ">Save<") {
 		t.Fatalf("code %d body %s", w.Code, body)
 	}
-	if !ran(ts, tower.ArgvDumpXMLSecure("Desktop 11")...) && !calledAny(ts, tower.ArgvDumpXMLSecure("Desktop 11")) {
+	if !ran(ts, tower.ArgvDumpXMLSecure("Desktop 11")...) && runs(ts, tower.ArgvDumpXMLSecure("Desktop 11")) == 0 {
 		t.Fatalf("the secure dump was not read: %q (xml %d bytes)", ts.fake.Calls(), len(x))
 	}
 	if w := ts.do("GET", "/vm/nope/xml", nil, true); w.Code != 404 {
@@ -630,7 +623,7 @@ func TestXMLSaveRestoreIsLoggedOnTower(t *testing.T) {
 	if e := errShown(t, w); !strings.Contains(e, "the previous definition could NOT be restored") || !strings.Contains(e, "FAILED: virsh define: error: no such file") || !strings.Contains(e, "define "+backup+" by hand") {
 		t.Fatalf("failed restore: err %q", e)
 	}
-	if !auditedPrefix(ts, "password vm-define Desktop 11 -> failed: could not be verified") {
+	if audits(ts, "password vm-define Desktop 11 -> failed: could not be verified") == 0 {
 		t.Fatalf("not audited: %q", ts.fake.Calls())
 	}
 }
@@ -643,7 +636,7 @@ func TestXMLSaveLibvirtErrorShown(t *testing.T) {
 	if e := errShown(t, w); !strings.Contains(e, "failed to validate") || !strings.Contains(e, "restored") {
 		t.Fatalf("err %q", e)
 	}
-	if !auditedPrefix(ts, "password vm-define Desktop 11 -> failed:") {
+	if audits(ts, "password vm-define Desktop 11 -> failed:") == 0 {
 		t.Fatalf("not audited: %q", ts.fake.Calls())
 	}
 }
@@ -725,7 +718,7 @@ func TestDeleteReportsPartialFailure(t *testing.T) {
 		!strings.Contains(e, "done so far: virsh undefine Desktop 11, zfs destroy -r nvme/vms/Desktop 11;") || !strings.Contains(e, "remains") {
 		t.Fatalf("err %q", e)
 	}
-	if !auditedPrefix(ts, "password vm-delete Desktop 11 -> failed:") {
+	if audits(ts, "password vm-delete Desktop 11 -> failed:") == 0 {
 		t.Fatalf("not audited: %q", ts.fake.Calls())
 	}
 }
@@ -748,7 +741,7 @@ func TestDeleteRefusedOnTower(t *testing.T) {
 		if e := errShown(t, w); !strings.HasSuffix(e, "exit 2: REFUSED: Desktop 11 is not shut off (running)"+done+"; shut it off and delete it again") || strings.Contains(e, "by hand") {
 			t.Fatalf("clone %v: err %q", clone, e)
 		}
-		if !auditedPrefix(ts, "password vm-delete Desktop 11 -> failed:") {
+		if audits(ts, "password vm-delete Desktop 11 -> failed:") == 0 {
 			t.Fatalf("clone %v: not audited: %q", clone, ts.fake.Calls())
 		}
 	}

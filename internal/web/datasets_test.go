@@ -45,7 +45,7 @@ func TestDatasetCreate(t *testing.T) {
 	plain := locked(tower.ArgvCreateDataset("nvme/media", false, tower.DatasetProps{})...)
 	ts.fake.Set(runner.Result{}, plain...)
 	w := ts.do("POST", "/dataset/create", url.Values{"parent": {"nvme"}, "name": {"media"}}, true)
-	if errOf(t, w) != "" || !calledAny(ts, plain) {
+	if errOf(t, w) != "" || runs(ts, plain) == 0 {
 		t.Fatalf("err %q calls %q", errOf(t, w), ts.fake.Calls())
 	}
 	if u, _ := url.Parse(location(w)); u.Path != "/storage" || u.Query().Get("msg") != "created nvme/media" {
@@ -70,7 +70,7 @@ func TestDatasetCreate(t *testing.T) {
 	tuned := locked(tower.ArgvCreateDataset("nvme/photos", false, tower.DatasetProps{Compression: "lz4", RecordSize: "1M"})...)
 	ts.fake.Set(runner.Result{}, tuned...)
 	w = ts.do("POST", "/dataset/create", url.Values{"parent": {"nvme"}, "name": {"photos"}, "compression": {"lz4"}, "recordsize": {"1M"}}, true)
-	if errOf(t, w) != "" || !calledAny(ts, tuned) {
+	if errOf(t, w) != "" || runs(ts, tuned) == 0 {
 		t.Fatalf("tuned: err %q calls %q", errOf(t, w), ts.fake.Calls())
 	}
 
@@ -160,24 +160,24 @@ func TestDatasetDelete(t *testing.T) {
 	ts.fake.Set(runner.Result{}, argv...)
 
 	w := ts.do("POST", "/dataset/delete", url.Values{"dataset": {ds}, "confirm": {"nvme/dat"}}, true)
-	if !strings.Contains(errOf(t, w), "to confirm") || calledAny(ts, argv) {
+	if !strings.Contains(errOf(t, w), "to confirm") || runs(ts, argv) > 0 {
 		t.Fatalf("near miss: %q", errOf(t, w))
 	}
 	w = ts.do("POST", "/dataset/delete", url.Values{"dataset": {"nvme/vms/gateway"}, "confirm": {"nvme/vms/gateway"}}, true)
-	if !strings.Contains(errOf(t, w), "gateway boots from") || calledAny(ts, locked(tower.ArgvDestroyRecursive("nvme/vms/gateway")...)) {
+	if !strings.Contains(errOf(t, w), "gateway boots from") || runs(ts, locked(tower.ArgvDestroyRecursive("nvme/vms/gateway")...)) > 0 {
 		t.Fatalf("vm dataset: %q", errOf(t, w))
 	}
 
 	// A snapshot with a clone pins the dataset.
 	ts.fake.Set(runner.Result{Stdout: []byte("nvme/copy\n0\n")}, tower.ArgvSnapInfo(ds, "ui-20261010-1100")...)
 	w = ts.do("POST", "/dataset/delete", url.Values{"dataset": {ds}, "confirm": {ds}}, true)
-	if !strings.Contains(errOf(t, w), "clone") || calledAny(ts, argv) {
+	if !strings.Contains(errOf(t, w), "clone") || runs(ts, argv) > 0 {
 		t.Fatalf("clone: %q", errOf(t, w))
 	}
 	ts.fake.Set(runner.Result{Stdout: []byte("-\n0\n")}, tower.ArgvSnapInfo(ds, "ui-20261010-1100")...)
 
 	w = ts.do("POST", "/dataset/delete", url.Values{"dataset": {ds}, "confirm": {ds}}, true)
-	if errOf(t, w) != "" || !calledAny(ts, argv) {
+	if errOf(t, w) != "" || runs(ts, argv) == 0 {
 		t.Fatalf("err %q calls %q", errOf(t, w), ts.fake.Calls())
 	}
 	if u, _ := url.Parse(location(w)); u.Path != "/storage" || u.Query().Get("msg") != "deleted nvme/data" {
@@ -209,10 +209,10 @@ func TestDatasetDeleteKeepingFilesStartsJob(t *testing.T) {
 	launch := tower.ArgvStartJob(tower.ArgvDatasetMerge(ds, "/mnt/nvme/data", "/mnt/nvme"))
 	ts.fake.Set(runner.Result{}, launch...)
 	w := ts.do("POST", "/dataset/delete", url.Values{"dataset": {ds}, "confirm": {ds}, "keep": {"on"}}, true)
-	if errOf(t, w) != "" || !strings.HasPrefix(location(w), "/job") || !calledAny(ts, launch) {
+	if errOf(t, w) != "" || !strings.HasPrefix(location(w), "/job") || runs(ts, launch) == 0 {
 		t.Fatalf("err %q location %q calls %q", errOf(t, w), location(w), ts.fake.Calls())
 	}
-	if calledAny(ts, locked(tower.ArgvDestroyRecursive(ds)...)) {
+	if runs(ts, locked(tower.ArgvDestroyRecursive(ds)...)) > 0 {
 		t.Fatal("the plain destroy ran as well")
 	}
 	if !audited(ts, "password dataset-delete nvme/data -> started") {
