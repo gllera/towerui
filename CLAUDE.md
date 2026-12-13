@@ -1,8 +1,9 @@
 # CLAUDE.md
 
-towerui is the web UI for Tower (towerOS): one Go binary on a host of the LAN that drives Tower by running
-Tower's own commands (`virsh`, `zfs`, `zpool`, `tower-update`…) over SSH. `README.md` holds the
-safety rules, the install and the deploy; this file is what to know before changing the code.
+towerui is the web UI for Tower (towerOS): one Go binary that drives Tower by running Tower's own
+commands (`virsh`, `zfs`, `zpool`, `tower-update`…), over SSH from a host of the LAN or locally as
+a towerOS module on Tower itself. `README.md` holds the safety rules, the install and the deploy;
+this file is what to know before changing the code.
 
 ## Commands
 
@@ -18,6 +19,9 @@ Deploying changes what runs against Tower: do it only when asked.
 ## Layout
 
 - `cmd/towerui`: `serve`, `check` (the read-only smoke test), `hash-password`, `set-password`, `version`.
+- `cmd/towerui-capture`: records Tower's real output for the replay tests (`scripts/capture-real.sh`);
+  not shipped.
+- `internal/config`: `config.toml`, its defaults and the checks that refuse a bad one.
 - `internal/runner`: `Runner` runs one argv on Tower, over SSH or locally. `Quote` makes a shell word.
 - `internal/tower`: the reads (`GatherWith` → `State`), their parsers, the argv or script of every
   action, and the VM XML checks (`vmxml.go`, and `vmaccept.go`, the allowlist).
@@ -31,11 +35,12 @@ Deploying changes what runs against Tower: do it only when asked.
 
 ## What holds everywhere
 
-- **Nothing is installed on Tower.** An action is a command or a script sent over SSH.
+- **Nothing is installed on Tower for an action.** An action is a command or a script sent over
+  SSH, or run directly in local mode.
 - **An action has one frame**, `Server.mutate` (`internal/web/mutate.go`): the in-process action
   lock, a fresh read of Tower, the `policy.Can*` check, the command under Tower's lock
-  (`tower.Mutate`, `tower.Locked`, or the job), one audit line. Do not run a changing command
-  outside it.
+  (`tower.Mutate`, an action function of `internal/tower` that takes it itself, or the job), one
+  audit line. Do not run a changing command outside it.
 - **Rules fail closed.** A rule that reads a part of the state refuses when that part could not be
   read. A new rule gets a test for the unread case, as in `internal/policy/failclosed_test.go`.
 - **A rule lives in three places**: the README's safety rules (each has an ID, such as `VM-1`), the
@@ -62,14 +67,14 @@ Deploying changes what runs against Tower: do it only when asked.
 
 ## Testing against the real Tower
 
-Production takes only a Cloudflare Access login, so curl cannot sign in. For an
-end-to-end test, start a second instance on production's host from a temp directory: the same `[ssh]` block,
-`[access] enabled = false`, `[password] enabled = true` with a hash from `towerui hash-password`,
-`[zfs] auto_lock = false` and `[shares] repair = false` (production's sweeps already run), a free
-port, and its own `TOWERUI_COOKIE_SECRET`. Sign in with `POST /login` (`password=…`) and keep the
-cookie; a request from curl carries no `Origin`, so the cross-origin check lets it through.
-Tower's lock serialises the two instances. Use throwaway VMs and datasets, then stop the instance
-and delete its directory.
+Production takes only a Cloudflare Access login, so curl cannot sign in. For an end-to-end test,
+start a second instance from a temp directory on a host with SSH to Tower: an `[ssh]` block for
+Tower, `[access] enabled = false`, `[password] enabled = true` with a hash from
+`towerui hash-password`, `[zfs] auto_lock = false` and `[shares] repair = false` (production's
+sweeps already run), a free port, and its own `TOWERUI_COOKIE_SECRET`. Sign in with `POST /login`
+(`password=…`) and keep the cookie; a request from curl carries no `Origin`, so the cross-origin
+check lets it through. Tower's lock serialises the two instances. Use throwaway VMs and datasets,
+then stop the instance and delete its directory.
 
 ## Commits
 
