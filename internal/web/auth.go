@@ -21,6 +21,10 @@ import (
 const (
 	cookieName = "towerui_session"
 	sessionTTL = 30 * 24 * time.Hour
+	// passwordUser is the user of a password's session; one Access let in is their email.
+	passwordUser = "password"
+	// accessLogout is Cloudflare's sign-out, which its edge answers on every host behind Access.
+	accessLogout = "/cdn-cgi/access/logout"
 )
 
 type ctxKey struct{}
@@ -43,7 +47,7 @@ func (s *Server) identify(r *http.Request) (string, bool) {
 	}
 	if s.passwordOn() {
 		if c, err := r.Cookie(cookieName); err == nil && s.checkSession(c.Value) {
-			return "password", true
+			return passwordUser, true
 		}
 	}
 	return "", false
@@ -162,8 +166,18 @@ func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
+// logout ends the password's session, and for a user Access let in leads on to Cloudflare's own
+// sign-out: until that, their token signs them in again. It leads there from a page (a Refresh header,
+// a link under it) and not by a redirect, as Cloudflare's goes on to another site, which Chrome
+// refuses in the redirects of a form under the CSP's form-action.
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	if user, _ := userFrom(r.Context()); user != passwordUser {
+		w.Header().Set("Refresh", "0; url="+accessLogout)
+		nobody := r.WithContext(context.WithValue(r.Context(), ctxKey{}, nil)) // the page names no user and has no nav
+		s.render(w, nobody, "signout", http.StatusOK, page{Title: "Sign out", Data: accessLogout})
+		return
+	}
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 

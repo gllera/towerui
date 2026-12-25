@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/gllera/towerui/internal/towertest"
 )
 
 var b64 = base64.RawURLEncoding
@@ -162,5 +164,42 @@ func TestAccessKeysFetchAgain(t *testing.T) {
 		if _, err := v.Verify(context.Background(), c.token); (err == nil) != c.ok || hits.Load() != c.fetch || fails.Load() != c.failed {
 			t.Errorf("%s: %v, %d fetches worked and %d failed; want ok %v, %d and %d", c.what, err, hits.Load(), fails.Load(), c.ok, c.fetch, c.failed)
 		}
+	}
+}
+
+// Sign out ends the sign-in it finds. The password's session is towerui's own: its cookie goes and the
+// sign-in page is next. An Access one is Cloudflare's, and its token would sign the user in again on
+// that page, so the answer, naming no user, leads on to Cloudflare's logout: by a header, with a link
+// under it, and never by a redirect, as Chrome holds those of a form to the CSP's form-action and
+// Cloudflare's go to another site. A password's cookie the browser holds as well goes too.
+func TestSignOut(t *testing.T) {
+	v, key, _ := newTestAccess(t)
+	s, err := New(Options{Runner: towertest.NewFake(), Access: v, PasswordHash: testHash(), Secret: testSecret, StateDir: t.TempDir(), Version: "v9.9.9-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := s.Handler()
+	signOut := func(access bool) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/logout", nil)
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		r.AddCookie(&http.Cookie{Name: cookieName, Value: s.newSession(testHash())})
+		if access {
+			r.Header.Set("Cf-Access-Jwt-Assertion", sign(t, key, "k1", claims(nil)))
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if c := w.Result().Cookies(); len(c) != 1 || c[0].Name != cookieName || c[0].MaxAge >= 0 {
+			t.Errorf("access %v: the password's cookie stays: %v", access, c)
+		}
+		return w
+	}
+	if w := signOut(false); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login" {
+		t.Errorf("a password's session: %d %q, want the sign-in page", w.Code, w.Header().Get("Location"))
+	}
+	const logout = "/cdn-cgi/access/logout"
+	w := signOut(true)
+	if body := w.Body.String(); w.Code != http.StatusOK || w.Header().Get("Refresh") != "0; url="+logout ||
+		!strings.Contains(body, `<a href="`+logout+`">`) || strings.Contains(body, "me@example.com") || strings.Contains(body, `class="tabs"`) {
+		t.Errorf("an Access sign-in: %d, Location %q, Refresh %q, want the page that leads to %s:\n%s", w.Code, w.Header().Get("Location"), w.Header().Get("Refresh"), logout, body)
 	}
 }
