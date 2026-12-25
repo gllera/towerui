@@ -95,7 +95,7 @@ func TestSharesUseTheConfiguredPaths(t *testing.T) {
 	}
 	// A stale SMB file is rewritten at the configured path.
 	ts.fake.Set(runner.Result{Stdout: []byte(strings.Replace(towertest.ShareProbeOut, "\twrite list = studio\n", "", 1))}, probe...)
-	smb := locked(tower.ArgvShareFolder("smb", "", "", "", paths.SMB, "", "", tower.ModeKeep, false, "")...)
+	smb := locked(tower.ArgvShareFolder("smb", "", "", "", paths.SMB, "", "", tower.ModeKeep, false, "", "")...)
 	ts.fake.Set(runner.Result{}, smb...)
 	ts.Sweep(context.Background())
 	if runs(ts, smb) == 0 {

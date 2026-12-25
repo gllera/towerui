@@ -33,7 +33,14 @@ func folderArgv(proto, holder, key, value, folder, base, mode string, create boo
 	if proto == "nfs" {
 		file = tower.DefaultNFSFile
 	}
-	return locked(tower.ArgvShareFolder(proto, holder, key, value, file, folder, base, mode, create, owner)...)
+	return locked(tower.ArgvShareFolder(proto, holder, key, value, file, folder, base, mode, create, owner, "")...)
+}
+
+// cuttingOff is argv, a folderArgv, as a change that also cuts off the clients share has.
+func cuttingOff(argv []string, share string) []string {
+	argv = slices.Clone(argv)
+	argv[len(argv)-1] = share
+	return argv
 }
 
 // nfsFileOnly is the second run of every share change: the exports file, no record.
@@ -379,7 +386,7 @@ func TestSharesEdit(t *testing.T) {
 	}
 	// Made read-only (and hidden): the kept mode goes back.
 	value = "name=Frames path=Gallery%20Frames smb=guest-ro browseable=no"
-	smb = folderArgv("smb", "hdd/studio", "frames", value, "/mnt/hdd/studio/Gallery Frames", "/mnt/hdd/studio", tower.ModeRestore, true, "65534:100")
+	smb = cuttingOff(folderArgv("smb", "hdd/studio", "frames", value, "/mnt/hdd/studio/Gallery Frames", "/mnt/hdd/studio", tower.ModeRestore, true, "65534:100"), "Frames")
 	ts.fake.Set(runner.Result{}, smb...)
 	if w := ts.do("POST", "/shares/edit", url.Values{"name": {"Frames"}, "smb_on": {"1"}, "access": {"guest-ro"}}, true); errOf(t, w) != "" || runs(ts, smb) == 0 {
 		t.Fatalf("read-only: err %q calls %q", errOf(t, w), shareScripts(ts))
@@ -406,7 +413,7 @@ func TestSharesEdit(t *testing.T) {
 
 func TestSharesUnshare(t *testing.T) {
 	ts := newTestServer(t)
-	smb := folderArgv("smb", "hdd/tank", "tank", "", "/mnt/hdd/tank", "/mnt/hdd/tank", tower.ModeRestore, false, "")
+	smb := cuttingOff(folderArgv("smb", "hdd/tank", "tank", "", "/mnt/hdd/tank", "/mnt/hdd/tank", tower.ModeRestore, false, ""), "tank")
 	ts.fake.Set(runner.Result{}, smb...)
 	ts.fake.Set(runner.Result{}, nfsFileOnly...)
 	w := ts.do("POST", "/shares/unshare", url.Values{"name": {"tank"}}, true)
@@ -437,7 +444,7 @@ func TestSharesUnshare(t *testing.T) {
 	// An unreadable record goes too: nothing is known of its folder, so its holder's top is passed
 	// and the mode is left alone.
 	ts.fake.Set(runner.Result{Stdout: []byte(towertest.ShareRecordsOut + "hdd/tank\ttowerui:share:junk\tgarbage here\n")}, tower.ArgvShareRecords...)
-	junk := folderArgv("smb", "hdd/tank", "junk", "", "/mnt/hdd/tank", "/mnt/hdd/tank", tower.ModeKeep, false, "")
+	junk := cuttingOff(folderArgv("smb", "hdd/tank", "junk", "", "/mnt/hdd/tank", "/mnt/hdd/tank", tower.ModeKeep, false, ""), "junk")
 	ts.fake.Set(runner.Result{}, junk...)
 	if w := ts.do("POST", "/shares/unshare", url.Values{"name": {"junk"}}, true); errOf(t, w) != "" || runs(ts, junk) == 0 {
 		t.Fatalf("unreadable: %q calls %q", errOf(t, w), shareScripts(ts))
@@ -455,6 +462,54 @@ func TestSharesUnshare(t *testing.T) {
 	}
 	if !audited(ts, "password unshare junk (kept mode 755 dropped: the record is unreadable) -> ok") {
 		t.Fatalf("not audited: %q", ts.fake.Calls())
+	}
+}
+
+// A change that takes access away cuts off the clients that have the share open, since smbd goes on
+// serving them under the old rules; one that takes nothing away, and the sweep, leave them alone:
+// it would break off a copy in progress.
+func TestSharesCutOffWhoLosesAccess(t *testing.T) {
+	const value = "name=tank path=. smb=guest-ro users=studio"
+	edit := func(form url.Values) url.Values {
+		form.Set("name", "tank")
+		form.Set("smb_on", "1")
+		form.Set("browseable", "1")
+		return form
+	}
+	for name, c := range map[string]struct {
+		path   string
+		form   url.Values
+		cutOff string
+	}{
+		"unshare":            {"/shares/unshare", url.Values{"name": {"tank"}}, "tank"},
+		"a writer taken out": {"/shares/edit", edit(url.Values{"access": {"guest-ro"}}), "tank"},
+		"guests taken out":   {"/shares/edit", edit(url.Values{"access": {"users"}, "users": {"studio"}}), "tank"},
+		"SMB off":            {"/shares/edit", url.Values{"name": {"tank"}, "nfs_on": {"1"}, "clients": {"192.0.2.0/24"}}, "tank"},
+		"a comment":          {"/shares/edit", edit(url.Values{"access": {"guest-ro"}, "users": {"studio"}, "comment": {"x"}}), ""},
+		"one more user":      {"/shares/edit", edit(url.Values{"access": {"guest-ro"}, "users": {"studio anne"}}), ""},
+		"anyone writes":      {"/shares/edit", edit(url.Values{"access": {"guest-rw"}}), ""},
+		"a new share":        {"/shares/new", edit(url.Values{"path": {"/mnt/hdd/tank/New"}, "access": {"guest-ro"}}), ""},
+	} {
+		ts := newTestServer(t)
+		ts.fake.Set(runner.Result{Stdout: []byte(strings.Replace(towertest.ShareRecordsOut, "nfs=rw clients=192.0.2.0/24", "", 1))}, tower.ArgvShareRecords...)
+		if c.path == "/shares/new" {
+			c.form.Set("name", "New")
+		}
+		setProbe(ts, strings.Replace(withAna, "nfs-tools=0\nnfs=0", "nfs-tools=1\nnfs=1", 1))
+		answerScript(ts, "towerui-share", runner.Result{})
+		if w := ts.do("POST", c.path, c.form, true); errOf(t, w) != "" {
+			t.Fatalf("%s of %s: %q", name, value, errShown(t, w))
+		}
+		got := shareScripts(ts)
+		if len(got) != 2 {
+			t.Fatalf("%s: runs %q", name, got)
+		}
+		if cut := got[0][len(got[0])-1]; cut != c.cutOff {
+			t.Errorf("%s: cuts off the clients of %q, want %q", name, cut, c.cutOff)
+		}
+		if cut := got[1][len(got[1])-1]; cut != "" {
+			t.Errorf("%s: the NFS run cuts off the clients of %q", name, cut)
+		}
 	}
 }
 
@@ -557,7 +612,7 @@ func TestSharesUnshareNotMounted(t *testing.T) {
 	if !strings.Contains(body, `<span class="name">Frames <span class="tag bad">dataset not mounted</span></span><span class="folder">/mnt/hdd/studio/Gallery Frames</span>`) {
 		t.Fatal("Frames is not flagged as not mounted")
 	}
-	smb := folderArgv("smb", "hdd/studio", "frames", "", "/mnt/hdd/studio/Gallery Frames", "/mnt/hdd/studio", tower.ModeRestore, false, "")
+	smb := cuttingOff(folderArgv("smb", "hdd/studio", "frames", "", "/mnt/hdd/studio/Gallery Frames", "/mnt/hdd/studio", tower.ModeRestore, false, ""), "Frames")
 	ts.fake.Set(runner.Result{Stdout: []byte("NOTE: /mnt/hdd/studio/Gallery Frames is not there; the kept mode is dropped\nDONE: smb shares written\n")}, smb...)
 	ts.fake.Set(runner.Result{}, nfsFileOnly...)
 	w := ts.do("POST", "/shares/unshare", url.Values{"name": {"Frames"}}, true)

@@ -18,7 +18,7 @@ const (
 // property), $3 key (the share's name, the property's suffix), $4 value or "" (unshare), $5 the
 // rendered file's path, $6 the folder, $7 the holder's mount point, $8 the mode action (ModeKeep,
 // ModeWritable, ModeRestore), $9 "1" to create a missing folder, $10 the owner as uid:gid for a
-// created folder. stdin: the file's text.
+// created folder, $11 for SMB the share whose clients are cut off, or "". stdin: the file's text.
 //
 // Order, with a holder and a value: the path check (walk: the folder is the mount point or below
 // it, no existing component from / is a symlink or not a directory, and none strictly below the
@@ -46,6 +46,13 @@ const (
 // links /etc/exports.d/shares.exports to it, and exportfs -r fails on a dangling link), so the
 // file on Tower keeps differing from the properties and the sweep retries. The temporary and
 // previous copies sit beside the file, never in /etc/exports.d.
+//
+// A reload changes nothing for a client that has the share open: smbd goes on serving it under the
+// old rules, even once the share is gone. So a change that takes access away names the share in
+// $11, and close-share disconnects its clients once smbd has the new file; one that may still use
+// it connects again by itself. close-denied-share would not do: it leaves a client writing to a
+// share made read-only, and takes everyone off a share with valid users, one user more included
+// (Samba 4.23.15).
 // Exit 2 refused, 1 failed with what stands.
 const folderShareScript = `set -u
 PATH=$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -54,7 +61,7 @@ fail() { echo "FAILED: $*" >&2; exit 1; }
 # the root prefix resolved, so that pwd -P below compares like with like (empty on Tower)
 R=${TOWERUI_R:-}
 [ -z "$R" ] || R=$(cd "$R" && pwd -P) || refuse "TOWERUI_R $TOWERUI_R"
-PROTO=$1 HOLDER=$2 KEY=$3 VALUE=$4 FILE=$R$5 FOLDER=$6 BASE=$7 MODE=$8 CREATE=$9 OWNER=${10}
+PROTO=$1 HOLDER=$2 KEY=$3 VALUE=$4 FILE=$R$5 FOLDER=$6 BASE=$7 MODE=$8 CREATE=$9 OWNER=${10} CUTOFF=${11}
 oldifs=$IFS
 case "$PROTO" in smb|nfs) ;; *) refuse "protocol '$PROTO'" ;; esac
 case "$MODE" in ""|writable|restore) ;; *) refuse "mode action '$MODE'" ;; esac
@@ -201,6 +208,7 @@ mv "$tmp" "$FILE" || fail "cannot install $FILE (the property is written)"
 if [ "$PROTO" = smb ]; then
 	rm -f "$prev"
 	smbcontrol smbd reload-config >/dev/null 2>&1 || echo "WARN: smbd not reloaded (not running?); it re-reads the file on its next connection" >&2
+	[ -z "$CUTOFF" ] || smbcontrol smbd close-share "$CUTOFF" >/dev/null 2>&1 || echo "WARN: the clients of $CUTOFF are not cut off (smbd not running?)" >&2
 elif ! e=$(exportfs -ra 2>&1); then
 	# never no file: towerOS links /etc/exports.d/shares.exports here, and exportfs fails on a dangling link
 	if [ -f "$prev" ]; then mv "$prev" "$FILE"; else printf '%s' '` + fileHeader + `' > "$FILE"; fi
@@ -215,18 +223,19 @@ echo "DONE: $PROTO shares written to $FILE"
 // ArgvShareFolder runs the folder share script: proto smb|nfs; holder "" for a file-only repair;
 // key the share's name; value "" unshares; file the rendered file's path; folder the shared path
 // and base the holder's mount point; mode ModeKeep, ModeWritable or ModeRestore; create makes a
-// missing folder, owned by owner (uid:gid).
-func ArgvShareFolder(proto, holder, key, value, file, folder, base, mode string, create bool, owner string) []string {
+// missing folder, owned by owner (uid:gid); cutOff is the SMB share whose clients are disconnected,
+// "" for none.
+func ArgvShareFolder(proto, holder, key, value, file, folder, base, mode string, create bool, owner, cutOff string) []string {
 	c := ""
 	if create {
 		c = "1"
 	}
-	return []string{"sh", "-c", folderShareScript, "towerui-share", proto, holder, key, value, file, folder, base, mode, c, owner}
+	return []string{"sh", "-c", folderShareScript, "towerui-share", proto, holder, key, value, file, folder, base, mode, c, owner, cutOff}
 }
 
 // ShareFolder sets (or unsets) a share's record, creates its folder when asked, and installs the
 // rendered file, under Tower's lock.
-func ShareFolder(ctx context.Context, r runner.Runner, proto, holder, key, value, file, folder, base, mode string, create bool, owner, text string) error {
-	_, err := mutate(ctx, r, ArgvShareFolder(proto, holder, key, value, file, folder, base, mode, create, owner), []byte(text))
+func ShareFolder(ctx context.Context, r runner.Runner, proto, holder, key, value, file, folder, base, mode string, create bool, owner, cutOff, text string) error {
+	_, err := mutate(ctx, r, ArgvShareFolder(proto, holder, key, value, file, folder, base, mode, create, owner, cutOff), []byte(text))
 	return err
 }

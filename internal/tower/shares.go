@@ -54,6 +54,26 @@ type SMBShare struct {
 // guest-ro without users and smb=users with only readers are read-only.
 func (s SMBShare) Writable() bool { return s.Access == "guest-rw" || len(s.Users) > 0 }
 
+// Narrows is true when next (nil: no SMB part any more) takes something from someone who has it
+// under s (nil: there was none): writing or reading through the share. The owner, the comment and
+// the listing are not access.
+func (s *SMBShare) Narrows(next *SMBShare) bool {
+	if s == nil {
+		return false
+	}
+	if next == nil {
+		return true
+	}
+	lost := func(all, nextAll bool, who, nextWho []string) bool {
+		if nextAll {
+			return false
+		}
+		return all || slices.ContainsFunc(who, func(u string) bool { return !slices.Contains(nextWho, u) })
+	}
+	return lost(s.Access == "guest-rw", next.Access == "guest-rw", s.Users, next.Users) ||
+		lost(s.Access != "users", next.Access != "users", slices.Concat(s.Users, s.Readers), slices.Concat(next.Users, next.Readers))
+}
+
 // NFSShare is the NFS part of a folder share.
 type NFSShare struct {
 	Clients []string // IPv4 addresses, IPv4 CIDRs, hostnames (with * and ? wildcards) or *

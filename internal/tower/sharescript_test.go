@@ -13,7 +13,7 @@ import (
 
 func runShareFolder(t *testing.T, proto, holder, key, value, file, folder, base, mode string, create bool, text string) (runner.Result, error) {
 	t.Helper()
-	argv := tower.ArgvShareFolder(proto, holder, key, value, file, folder, base, mode, create, "65534:100")
+	argv := tower.ArgvShareFolder(proto, holder, key, value, file, folder, base, mode, create, "65534:100", "")
 	return runner.Local{}.Run(context.Background(), argv, []byte(text))
 }
 
@@ -226,11 +226,11 @@ func TestShareFolderNFSDown(t *testing.T) {
 func TestShareFolderRefuses(t *testing.T) {
 	_, calls := stubRoot(t)
 	for name, argv := range map[string][]string{
-		"proto":    tower.ArgvShareFolder("ftp", "", "", "", tower.DefaultSMBFile, "", "", "", false, ""),
-		"key":      tower.ArgvShareFolder("smb", "hdd/tank", "a b", "v", tower.DefaultSMBFile, "/mnt/hdd/tank", "/mnt/hdd/tank", "", false, ""),
-		"mode":     tower.ArgvShareFolder("smb", "hdd/tank", "x", "v", tower.DefaultSMBFile, "/mnt/hdd/tank", "/mnt/hdd/tank", "bogus", false, ""),
-		"modeless": tower.ArgvShareFolder("smb", "", "", "", tower.DefaultSMBFile, "", "", tower.ModeWritable, false, ""),
-		"owner":    tower.ArgvShareFolder("smb", "hdd/tank", "x", "v", tower.DefaultSMBFile, "/mnt/hdd/tank/N", "/mnt/hdd/tank", "", true, "root"),
+		"proto":    tower.ArgvShareFolder("ftp", "", "", "", tower.DefaultSMBFile, "", "", "", false, "", ""),
+		"key":      tower.ArgvShareFolder("smb", "hdd/tank", "a b", "v", tower.DefaultSMBFile, "/mnt/hdd/tank", "/mnt/hdd/tank", "", false, "", ""),
+		"mode":     tower.ArgvShareFolder("smb", "hdd/tank", "x", "v", tower.DefaultSMBFile, "/mnt/hdd/tank", "/mnt/hdd/tank", "bogus", false, "", ""),
+		"modeless": tower.ArgvShareFolder("smb", "", "", "", tower.DefaultSMBFile, "", "", tower.ModeWritable, false, "", ""),
+		"owner":    tower.ArgvShareFolder("smb", "hdd/tank", "x", "v", tower.DefaultSMBFile, "/mnt/hdd/tank/N", "/mnt/hdd/tank", "", true, "root", ""),
 	} {
 		res, err := runner.Local{}.Run(context.Background(), argv, []byte("# t\n"))
 		if err != nil || res.Exit != 2 {
@@ -499,5 +499,33 @@ func TestShareFolderUnshareKeepDropsMode(t *testing.T) {
 	res, _ = runShareFolder(t, "smb", "hdd/tank", "m", "", tower.DefaultSMBFile, "/mnt/hdd/tank", "/mnt/hdd/tank", tower.ModeWritable, false, "# t\n")
 	if res.Exit != 2 || !strings.Contains(string(res.Stderr), "REFUSED: an unshare does not make a folder writable") || permOf(t, folder) != 0o777 || !fileExists(keptFile) {
 		t.Fatalf("writable unshare: exit %d stderr %s", res.Exit, res.Stderr)
+	}
+}
+
+// smbd keeps serving a share to a client that has it open when the file no longer does, or no
+// longer to that client: a change that takes something away names the share, and its clients are
+// cut off once smbd has the new file. Any other write leaves them alone, and smbd being down is a
+// warning.
+func TestShareFolderCutsClientsOff(t *testing.T) {
+	root, calls := stubRoot(t)
+	mustWrite(t, filepath.Join(root, "mnt/hdd/tank/.keep"), "")
+	run := func(cutOff string) runner.Result {
+		t.Helper()
+		argv := tower.ArgvShareFolder("smb", "hdd/tank", "tank", "", tower.DefaultSMBFile, "/mnt/hdd/tank", "/mnt/hdd/tank", tower.ModeRestore, false, "", cutOff)
+		res, err := runner.Local{}.Run(context.Background(), argv, []byte("# t\n"))
+		if err != nil || res.Exit != 0 {
+			t.Fatalf("exit %d err %v stderr %s", res.Exit, err, res.Stderr)
+		}
+		return res
+	}
+	run("")
+	if strings.Contains(calls(), "close-share") {
+		t.Fatalf("a change that takes nothing away cut clients off: %q", calls())
+	}
+	run("Tank")
+	inOrder(t, calls(), "smbcontrol smbd reload-config\n", "smbcontrol smbd reload-config\n", "smbcontrol smbd close-share Tank\n")
+	t.Setenv("STUB_FAIL", "smbcontrol:smbd")
+	if res := run("Tank"); !strings.Contains(string(res.Stderr), "WARN: smbd not reloaded") {
+		t.Fatalf("stderr %s", res.Stderr)
 	}
 }

@@ -183,3 +183,48 @@ func TestParseShareProbe(t *testing.T) {
 		t.Fatalf("%v %+v", err, sh)
 	}
 }
+
+// Which changes of a share's SMB part take something from someone who has it now.
+func TestSMBShareNarrows(t *testing.T) {
+	smb := func(v string) *tower.SMBShare {
+		if v == "" {
+			return nil
+		}
+		s, err := tower.ParseShare("name=x " + v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.SMB
+	}
+	for _, c := range []struct {
+		from, to string
+		want     bool
+	}{
+		{"smb=guest-rw", "", true},
+		{"smb=guest-rw", "smb=guest-ro", true},
+		{"smb=guest-rw", "smb=guest-ro users=anne", true},
+		{"smb=guest-rw", "smb=users users=anne", true},
+		{"smb=guest-ro", "smb=users users=anne", true},
+		{"smb=guest-ro users=anne", "smb=guest-ro", true},
+		{"smb=guest-ro users=anne", "smb=users users=anne", true},
+		{"smb=users users=anne;bob", "smb=users users=anne", true},
+		{"smb=users users=anne;bob", "smb=users users=anne readers=bob", true},
+		{"smb=users users=anne readers=bob", "smb=users users=anne", true},
+		{"smb=users users=anne", "smb=guest-ro", true}, // anne wrote
+		{"", "smb=guest-ro", false},
+		{"", "", false},
+		{"smb=guest-rw", "smb=guest-rw comment=x browseable=no", false},
+		{"smb=guest-ro", "smb=guest-rw", false},
+		{"smb=guest-ro", "smb=guest-ro users=anne", false},
+		{"smb=guest-ro users=anne", "smb=guest-rw", false},
+		{"smb=users users=anne", "smb=users users=bob;anne readers=eve", false},
+		{"smb=users readers=bob", "smb=users users=bob", false},
+		{"smb=users readers=bob", "smb=guest-ro", false},
+		{"smb=users users=anne readers=bob", "smb=guest-ro users=anne", false},
+		{"smb=guest-rw users=anne", "smb=guest-rw", false}, // guest-rw's users say nothing more
+	} {
+		if got := smb(c.from).Narrows(smb(c.to)); got != c.want {
+			t.Errorf("%q to %q: %v, want %v", c.from, c.to, got, c.want)
+		}
+	}
+}

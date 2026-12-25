@@ -98,7 +98,7 @@ func (s *Server) repairFrom(ctx context.Context, st *tower.State) {
 	for _, proto := range s.dueRepairs(st, now) {
 		want, _ := tower.RenderFolderShares(st, proto, nil)
 		cctx, cancel := detach(ctx, 60*time.Second)
-		err := tower.ShareFolder(cctx, s.opt.Runner, proto, "", "", "", st.Shares.Paths.File(proto), "", "", tower.ModeKeep, false, "", want)
+		err := tower.ShareFolder(cctx, s.opt.Runner, proto, "", "", "", st.Shares.Paths.File(proto), "", "", tower.ModeKeep, false, "", "", want)
 		var rejected *tower.CmdError // the script's own exit; a busy lock or a lost link is none
 		switch {
 		case err == nil:

@@ -354,6 +354,20 @@ func folderMode(prev, next *tower.FolderShare) string {
 	return tower.ModeRestore
 }
 
+// losing is the share whose SMB clients a change from prev to next (nil: unshared) cuts off: prev
+// when it takes access from someone, "" when it does not, as cutting them off breaks off a copy in
+// progress.
+func losing(prev, next *tower.FolderShare) string {
+	var smb *tower.SMBShare
+	if next != nil {
+		smb = next.SMB
+	}
+	if prev.SMB.Narrows(smb) {
+		return prev.Name
+	}
+	return ""
+}
+
 // ownerID is an owner's uid:gid, what a folder the script makes is chowned to.
 func ownerID(st *tower.State, owner string) string {
 	if a := st.Shares.Account(owner); a != nil {
@@ -363,10 +377,11 @@ func ownerID(st *tower.State, owner string) string {
 }
 
 // writeShare applies ch: the share script runs for SMB with the record (ch's holder, key, value
-// and folder, the holder's base (st.MountBase), the mode action, create and the owner), then for
-// NFS with the file alone, each file rendered from st with ch applied and written where st's probe
-// read it. A failed SMB run stops there, and the NFS file is left to the sweep.
-func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChange, mode string, create bool, owner string) error {
+// and folder, the holder's base (st.MountBase), the mode action, create, the owner and the share
+// whose clients are cut off), then for NFS with the file alone, each file rendered from st with ch
+// applied and written where st's probe read it. A failed SMB run stops there, and the NFS file is
+// left to the sweep.
+func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChange, mode string, create bool, owner, cutOff string) error {
 	base := st.MountBase(ch.Holder)
 	smb, err := tower.RenderFolderShares(st, "smb", &ch)
 	if err != nil {
@@ -378,10 +393,10 @@ func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChan
 	}
 	ctx, cancel := detached(r, 120*time.Second)
 	defer cancel()
-	if err := tower.ShareFolder(ctx, s.opt.Runner, "smb", ch.Holder, ch.Key, ch.Value, st.Shares.Paths.SMB, ch.Folder, base, mode, create, owner, smb); err != nil {
+	if err := tower.ShareFolder(ctx, s.opt.Runner, "smb", ch.Holder, ch.Key, ch.Value, st.Shares.Paths.SMB, ch.Folder, base, mode, create, owner, cutOff, smb); err != nil {
 		return err
 	}
-	return tower.ShareFolder(ctx, s.opt.Runner, "nfs", "", "", "", st.Shares.Paths.NFS, "", "", tower.ModeKeep, false, "", nfs)
+	return tower.ShareFolder(ctx, s.opt.Runner, "nfs", "", "", "", st.Shares.Paths.NFS, "", "", tower.ModeKeep, false, "", "", nfs)
 }
 
 // shareNew shares a folder under a new name; the folder is made, as the owner, when it is missing.
@@ -412,7 +427,7 @@ func (s *Server) shareNew(w http.ResponseWriter, r *http.Request) {
 			return outcome{}, err
 		}
 		return outcome{Msg: name + " shared: " + folder}, s.writeShare(r, st, tower.ShareChange{Holder: h.Name, Key: tower.ShareKey(name), Value: value, Folder: folder},
-			folderMode(nil, &share), true, ownerID(st, share.Owner))
+			folderMode(nil, &share), true, ownerID(st, share.Owner), "")
 	})
 }
 
@@ -447,7 +462,7 @@ func (s *Server) shareEdit(w http.ResponseWriter, r *http.Request) {
 			return outcome{}, err
 		}
 		return outcome{Msg: cur.Name + " saved"}, s.writeShare(r, st, tower.ShareChange{Holder: rec.Holder, Key: rec.Key, Value: value, Folder: rec.Folder},
-			folderMode(&cur, &share), true, ownerID(st, share.Owner))
+			folderMode(&cur, &share), true, ownerID(st, share.Owner), losing(&cur, &share))
 	})
 }
 
@@ -466,8 +481,10 @@ func (s *Server) shareUnshare(w http.ResponseWriter, r *http.Request) {
 			return outcome{}, err
 		}
 		rec := policy.FindShare(st, name)
-		folder, mode, okMsg := rec.Folder, tower.ModeRestore, ""
+		// an unreadable share may have been served before it became so, under its key's name
+		folder, mode, okMsg, cutOff := rec.Folder, tower.ModeRestore, "", rec.Key
 		if cur, err := tower.ParseShare(rec.Value); err == nil {
+			cutOff = losing(&cur, nil)
 			okMsg = cur.Name + " unshared; " + folder + " and its files stay"
 		} else {
 			// Nothing is known of an unreadable share's folder: its holder's top stands in for the
@@ -478,7 +495,7 @@ func (s *Server) shareUnshare(w http.ResponseWriter, r *http.Request) {
 			m.Target += " (kept mode " + rec.Mode + " dropped: " + why + ")"
 			okMsg += "; its mode from before (" + rec.Mode + ") is not put back: " + why
 		}
-		return outcome{Msg: okMsg}, s.writeShare(r, st, tower.ShareChange{Holder: rec.Holder, Key: rec.Key, Folder: folder}, mode, false, "")
+		return outcome{Msg: okMsg}, s.writeShare(r, st, tower.ShareChange{Holder: rec.Holder, Key: rec.Key, Folder: folder}, mode, false, "", cutOff)
 	})
 }
 
