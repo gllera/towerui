@@ -587,6 +587,39 @@ func TestSharesUnshareNoMountPoint(t *testing.T) {
 	}
 }
 
+// While Tower serves no SMB share of towerui's (no Samba, or no include) the SMB run writes the
+// record and no file, and the NFS part goes on.
+func TestSharesNFSWithoutSamba(t *testing.T) {
+	for path, form := range map[string]url.Values{
+		"/shares/new":     {"name": {"New"}, "path": {"/mnt/hdd/tank/New"}, "nfs_on": {"1"}, "clients": {"192.0.2.4"}},
+		"/shares/edit":    {"holder": {"hdd/tank"}, "key": {"tank"}, "nfs_on": {"1"}, "clients": {"192.0.2.4"}},
+		"/shares/unshare": {"holder": {"hdd/tank"}, "key": {"tank"}},
+	} {
+		for _, rejected := range []bool{false, true} {
+			ts := newTestServer(t)
+			setProbe(ts, strings.Replace(nfsUp, "smb-include=1", "smb-include=0", 1))
+			exit, undo := 0, 0
+			if rejected {
+				exit = 1
+				if path != "/shares/unshare" {
+					undo = 1
+				}
+			}
+			answerExports(ts, runner.Result{Exit: exit})
+			ts.do("POST", path, form, true)
+			got := shareScripts(ts)
+			if len(got) != 2+undo {
+				t.Fatalf("%s: runs %q, want %d", path, shownCalls(got), 2+undo)
+			}
+			for i, argv := range got {
+				if file := argv[12]; argv[8] == "smb" && file != "" || argv[8] == "nfs" && file != tower.DefaultNFSFile {
+					t.Errorf("%s: run %d writes the %s file %q", path, i, argv[8], file)
+				}
+			}
+		}
+	}
+}
+
 // The holder and the key a form posts are checked for their shape before anything is decided on
 // them, and must name a share.
 func TestSharesHolderAndKeyAreChecked(t *testing.T) {

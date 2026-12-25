@@ -296,6 +296,37 @@ func TestShareFolderRefuses(t *testing.T) {
 	}
 }
 
+// With no SMB file to write (Tower has no Samba, or its smb.conf does not include the file) the run
+// is the record and the folder's mode alone: no testparm, which a Tower without Samba lacks, and no
+// smbd to tell. A run with neither a record nor a file is still refused.
+func TestShareFolderRecordAlone(t *testing.T) {
+	root, calls := stubRoot(t)
+	folder := filepath.Join(root, "mnt/hdd/tank/M")
+	mustMkdir(t, folder, 0o755)
+	run := func(value, mode string) string {
+		t.Helper()
+		res, err := runShareFolder(t, "smb", "hdd/tank", "m", value, "", "/mnt/hdd/tank/M", "/mnt/hdd/tank", mode, false, "# t\n")
+		if err != nil || res.Exit != 0 {
+			t.Fatalf("exit %d err %v stderr %s", res.Exit, err, res.Stderr)
+		}
+		return string(res.Stdout)
+	}
+	if out := run("name=M path=M nfs=rw clients=*", tower.ModeWritable); !strings.Contains(out, "DONE: ") || permOf(t, folder) != 0o777 {
+		t.Errorf("stdout %q mode %o", out, permOf(t, folder))
+	}
+	run("", tower.ModeRestore)
+	if m := permOf(t, folder); m != 0o755 {
+		t.Errorf("mode %o after the unshare", m)
+	}
+	inOrder(t, calls(), "zfs set towerui:share:m=name=M path=M nfs=rw clients=* hdd/tank\n", "zfs inherit towerui:share:m hdd/tank\n")
+	if c := calls(); strings.Contains(c, "testparm") || strings.Contains(c, "smbcontrol") {
+		t.Errorf("calls %q", c)
+	}
+	if res, _ := runShareFolder(t, "smb", "", "", "", "", "", "", tower.ModeKeep, false, "# t\n"); res.Exit != 2 {
+		t.Errorf("no record and no file: exit %d", res.Exit)
+	}
+}
+
 // A share whose holder has no mount point (mountpoint=none or legacy) has no folder either, and a
 // key set by hand may hold a colon: both can be unshared, the kept mode dropped. A share is still
 // not made without its folder.
