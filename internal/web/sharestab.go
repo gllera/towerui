@@ -109,7 +109,7 @@ type sharesTab struct {
 
 // shareRetry is a New share or Edit form refused or failed once Tower's state was read, as it was
 // posted: a page rendered from the POST cannot reopen the panel it came from without a script, so
-// the Shares tab shows it as a card at its top instead.
+// the Shares tab shows it as a card at its top instead (shareFailed).
 type shareRetry struct {
 	New         bool   // a New share form: its name and folder are typed; an Edit form keeps them
 	Name        string // as posted to New share; an Edit form's share, its key when it has no record
@@ -288,11 +288,22 @@ func (s *Server) sharesPage(w http.ResponseWriter, r *http.Request) {
 // Tower's state was read, it shows the Shares tab from that state with the error and rt, the form
 // as posted, at its top; its Refresh leads to the tab. Refused before the read (an input refused
 // before the lock, another action running, Tower unreachable at the read), it goes back to the tab
-// with the error, as every action does: there is no state to show the tab from.
+// with the error, as every action does: there is no state to show the tab from. A share script that
+// failed may have changed Tower first, so st is read again then, and a New share whose record is
+// there by now is shown as that share's Edit form: as a new one its name is taken.
 func (s *Server) shareFailed(w http.ResponseWriter, r *http.Request, st *tower.State, err error, rt shareRetry) {
 	if st == nil {
 		redirect(w, r, "/shares", "", err.Error())
 		return
+	}
+	var refusal *policy.Refusal
+	if !errors.As(err, &refusal) {
+		if now, err := s.state(r.Context()); err == nil {
+			st = now
+		}
+		if h := st.HolderOf(rt.Folder); rt.New && h != nil && policy.ShareRecord(st, h.Name, tower.ShareKey(rt.Name)) != nil {
+			rt.New, rt.Holder, rt.Key = false, h.Name, tower.ShareKey(rt.Name)
+		}
 	}
 	if !rt.New {
 		if rec := policy.ShareRecord(st, rt.Holder, rt.Key); rec != nil {

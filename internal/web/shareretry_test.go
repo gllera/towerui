@@ -5,10 +5,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/gllera/towerui/internal/runner"
+	"github.com/gllera/towerui/internal/tower"
+	"github.com/gllera/towerui/internal/towertest"
 )
 
 // retryCard is the Shares tab's retry card in body, "" when it has none.
@@ -104,6 +107,61 @@ func TestShareEditFailedKeepsTheForm(t *testing.T) {
 	}
 	if audits(ts, "password share-edit frames on hdd/studio [name=Frames ") == 0 {
 		t.Errorf("not audited: %q", ts.fake.Calls())
+	}
+}
+
+// A New share that fails once its record is written is a share of Tower's: sent again as a new one
+// it would be refused as taken. So Tower is read again after a failure, the tab shows what is there
+// now, and the card is that share's Edit form, with what was typed. With no record there, or no
+// answer, the card stays the New share form.
+func TestNewShareFailedAfterItsRecordIsEdited(t *testing.T) {
+	const folder = "/mnt/hdd/tank/Music"
+	form := url.Values{"name": {"Music"}, "path": {folder}, "smb_on": {"1"}, "access": {"guest-ro"}, "comment": {"Loud"}, "browseable": {"1"}}
+	for name, c := range map[string]struct {
+		recorded, down bool // what the script leaves: its record, a Tower that no longer answers
+		edit           bool
+	}{
+		"its record is written":         {true, false, true},
+		"nothing is written":            {false, false, false},
+		"Tower no longer answers after": {true, true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ts := newTestServer(t)
+			ran := false
+			ts.fake.Func = func(_ context.Context, argv []string) (runner.Result, bool, error) {
+				switch {
+				case underTowerLock(argv):
+					ran = true
+					return runner.Result{Exit: 1, Stderr: []byte("FAILED: disk on fire")}, true, nil
+				case ran && c.down:
+					return runner.Result{}, true, runner.ErrTransport
+				case ran && c.recorded && slices.Equal(argv, tower.ArgvShareRecords):
+					return runner.Result{Stdout: []byte(towertest.ShareRecordsOut + "hdd/tank\ttowerui:share:music\tname=Music path=Music smb=guest-ro comment=Loud\n")}, true, nil
+				case ran && c.recorded && len(argv) > 3 && argv[3] == "towerui-folders":
+					return runner.Result{Stdout: []byte(towertest.FoldersOut + "dir " + folder + "\n")}, true, nil
+				}
+				return runner.Result{}, false, nil
+			}
+			w := ts.do(http.MethodPost, "/shares/new", form, true)
+			body := w.Body.String()
+			if banners := strings.Join(bannerRe.FindAllString(body, -1), "\n"); w.Code != http.StatusOK || !strings.Contains(banners, "disk on fire") {
+				t.Fatalf("%d %q, want the tab with the failure", w.Code, banners)
+			}
+			want := []string{`<h3>New share</h3>`, `action="/shares/new"`, `name="name" value="Music"`, `name="path" value="` + folder + `"`, `name="comment" value="Loud"`}
+			if c.edit {
+				want = []string{`<h3>Edit Music</h3>`, `action="/shares/edit"`, `<input type="hidden" name="holder" value="hdd/tank"><input type="hidden" name="key" value="music">`,
+					`<p class="muted">` + folder + `, on hdd/tank</p>`, `name="comment" value="Loud"`}
+			}
+			card := retryCard(body)
+			for _, s := range want {
+				if !strings.Contains(card, s) {
+					t.Errorf("the retry card lacks %q:\n%s", s, card)
+				}
+			}
+			if row := strings.Contains(body, `<span class="name">Music</span>`); row != c.edit {
+				t.Errorf("the tab lists Music: %v, want %v", row, c.edit)
+			}
+		})
 	}
 }
 
