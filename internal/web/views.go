@@ -79,13 +79,18 @@ func scanView(s tower.Scan) scanBadge {
 		if s.Took > 0 {
 			add("took "+fmtDur(s.Took), false)
 		}
-		repaired := s.Repaired != "" && s.Repaired != "0B" && s.Repaired != "0"
+		wrote := s.Repaired != "" && s.Repaired != "0B" && s.Repaired != "0"
+		// A scrub writes only over damage. A resilver writes what a new or returning disk lacks,
+		// which is its work and no sign of damage.
+		repaired := wrote && s.Kind != "resilver"
 		if s.Errors >= 0 {
 			add(fmt.Sprintf("%d error%s", s.Errors, cond(s.Errors != 1, "s", "")), s.Errors > 0)
 			v.State, v.Icon = "ok", "scan-ok"
 		}
 		if repaired {
 			add("repaired "+s.Repaired, true)
+		} else if wrote {
+			add("resilvered "+s.Repaired, false)
 		}
 		if s.Errors > 0 || repaired {
 			v.State, v.Icon = "bad", "scan-bad"
