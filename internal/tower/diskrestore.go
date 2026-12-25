@@ -25,6 +25,12 @@ func NewestBackup(d Dataset) (Snapshot, bool) {
 // the copies' snapshots.
 const BackupLock = "/run/toweros/vm-backup.lock"
 
+// notDuringBackup is the part of a script (after scriptPrelude) that takes BackupLock for the rest of
+// it, or refuses while the nightly backup has it. A Tower without that backup gets the file.
+const notDuringBackup = `mkdir -p "$R/run/toweros" && exec 8> "$R` + BackupLock + `" || refuse "cannot open ` + BackupLock + `"
+flock -n 8 || refuse "the nightly VM backup (tower-vm-backup) is running; try again when it ends"
+`
+
 // diskRestoreScript: $1 the nightly copy (a zvol under hdd/backups), $2 its bk- snapshot, $3 the
 // VM's name. It runs as the job: a copy of hundreds of GB from the hdd pool takes an hour. It
 // receives the snapshot raw into nvme/vms/<name>/disk0, so an encrypted disk stays encrypted under
@@ -39,9 +45,7 @@ virsh dominfo "$VM" >/dev/null 2>&1 && refuse "a domain '$VM' exists"
 zfs list -H -o name "$ds" >/dev/null 2>&1 && refuse "$ds exists"
 zfs list -H -o name "$REP@$SNAP" >/dev/null 2>&1 || refuse "no $REP@$SNAP on Tower"
 # the nightly backup prunes the copies' snapshots and snapshots the disks it copies: not meanwhile
-mkdir -p "$R/run/toweros" && exec 8> "$R` + BackupLock + `" || refuse "cannot open ` + BackupLock + `"
-flock -n 8 || refuse "the nightly VM backup (tower-vm-backup) is running; try again when it ends"
-stage=0
+` + notDuringBackup + `stage=0
 undo() {
 	trap - EXIT HUP INT TERM PIPE
 	u="nothing created"

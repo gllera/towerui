@@ -721,11 +721,20 @@ func TestDeleteReportsPartialFailure(t *testing.T) {
 	}
 }
 
-// The tail's own refusal (the VM was started since the policy's check) touched nothing of the VM,
-// so the operator is told to shut it off and delete it again, not to remove anything by hand: with
-// no clone nothing ran before it, and a clone already promoted is not promoted again.
+// The tail's own refusal (the VM was started since the policy's check, or the nightly backup runs)
+// touched nothing of the VM, so the operator is told what to do and delete it again, not to remove
+// anything by hand: with no clone nothing ran before it, and a clone already promoted is not
+// promoted again.
 func TestDeleteRefusedOnTower(t *testing.T) {
-	for _, clone := range []bool{false, true} {
+	for _, c := range []struct {
+		refusal string
+		clone   bool
+	}{
+		{"REFUSED: Desktop 11 is not shut off (running); shut it off and delete it again", false},
+		{"REFUSED: Desktop 11 is not shut off (running); shut it off and delete it again", true},
+		{"REFUSED: the nightly VM backup (tower-vm-backup) is running; try again when it ends", false},
+	} {
+		clone := c.clone
 		ts := newTestServer(t)
 		deleteReady(ts, t)
 		done := ""
@@ -734,9 +743,9 @@ func TestDeleteRefusedOnTower(t *testing.T) {
 			ts.fake.Set(runner.Result{Stdout: []byte("nvme/vms/win-copy@ui-20261010-1200\t100\n")}, tower.ArgvListSnapTxg("nvme/vms/win-copy")...)
 			done = "; done so far: zfs promote nvme/vms/win-copy"
 		}
-		answerScript(ts, "towerui-delete", runner.Result{Exit: 2, Stderr: []byte("REFUSED: Desktop 11 is not shut off (running)\n")})
+		answerScript(ts, "towerui-delete", runner.Result{Exit: 2, Stderr: []byte(c.refusal + "\n")})
 		w := ts.do("POST", "/vm/Desktop%2011/delete", url.Values{"confirm": {"Desktop 11"}}, true)
-		if e := errShown(t, w); !strings.HasSuffix(e, "exit 2: REFUSED: Desktop 11 is not shut off (running)"+done+"; shut it off and delete it again") || strings.Contains(e, "by hand") {
+		if e := errShown(t, w); !strings.HasSuffix(e, "exit 2: "+c.refusal+done) || strings.Contains(e, "by hand") {
 			t.Fatalf("clone %v: err %q", clone, e)
 		}
 		if audits(ts, "password vm-delete Desktop 11 -> failed:") == 0 {

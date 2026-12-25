@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/gllera/towerui/internal/runner"
@@ -622,7 +623,7 @@ func TestParseSnapTxg(t *testing.T) {
 }
 
 func TestDeleteArgvs(t *testing.T) {
-	if argv := tower.ArgvPromote("nvme/vms/new/disk0"); !slices.Equal(argv, []string{"zfs", "promote", "nvme/vms/new/disk0"}) {
+	if argv := tower.ArgvPromote("nvme/vms/new/disk0"); !slices.Equal(argv[3:], []string{"towerui-promote", "nvme/vms/new/disk0"}) {
 		t.Errorf("promote %q", argv)
 	}
 	if argv := tower.ArgvDestroyRecursive("nvme/vms/old"); !slices.Equal(argv, []string{"zfs", "destroy", "-r", "nvme/vms/old"}) {
@@ -938,6 +939,54 @@ func TestDeleteTailWithoutADataset(t *testing.T) {
 	still(t, root, oldDir)
 }
 
+// holdBackupLock holds tower-vm-backup's lock on the fake Tower at root, as a nightly backup does
+// for as long as it sends a disk, until the test ends.
+func holdBackupLock(t *testing.T, root string) {
+	t.Helper()
+	lock := filepath.Join(root, tower.BackupLock)
+	mustWrite(t, lock, "")
+	f, err := os.Open(lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// zfs destroys no snapshot being sent and promotes no clone of a dataset with one, so neither the tail
+// nor a promote starts while the nightly backup runs: the VM is not undefined first, to be left
+// with a disk that cannot go.
+func TestDeleteRefusedDuringTheNightlyBackup(t *testing.T) {
+	const refusal = "REFUSED: the nightly VM backup (tower-vm-backup) is running; try again when it ends\n"
+	root, calls := deleteTailRoot(t)
+	holdBackupLock(t, root)
+	if res := runDeleteTail(t); res.Exit != 2 || string(res.Stderr) != refusal || len(res.Stdout) != 0 {
+		t.Fatalf("exit %d stderr %q stdout %q", res.Exit, res.Stderr, res.Stdout)
+	}
+	still(t, root, oldNV, oldTPM, oldDir)
+	res, err := runner.Local{}.Run(context.Background(), tower.ArgvPromote("nvme/vms/new"), nil)
+	if err != nil || res.Exit != 2 || string(res.Stderr) != refusal {
+		t.Fatalf("promote: exit %d err %v stderr %q", res.Exit, err, res.Stderr)
+	}
+	if c := calls(); c != "virsh domstate old\n" {
+		t.Fatalf("calls:\n%s", c)
+	}
+}
+
+// With no backup running the promote is zfs's, its failure too.
+func TestPromoteScript(t *testing.T) {
+	_, calls := stubRoot(t)
+	if res, err := (runner.Local{}).Run(context.Background(), tower.ArgvPromote("nvme/vms/a b"), nil); err != nil || res.Exit != 0 || calls() != "zfs promote nvme/vms/a b\n" {
+		t.Fatalf("exit %d err %v stderr %q calls %q", res.Exit, err, res.Stderr, calls())
+	}
+	t.Setenv("STUB_FAIL", "zfs:promote")
+	if res, _ := (runner.Local{}).Run(context.Background(), tower.ArgvPromote("nvme/vms/new"), nil); res.Exit != 1 || string(res.Stderr) != "stub: zfs promote failed\n" {
+		t.Fatalf("exit %d stderr %q", res.Exit, res.Stderr)
+	}
+}
+
 // A link that drops does not stop the tail half way: once its session is gone, a step it prints
 // meets a pipe nobody reads, and it carries on to the end as if it had been read.
 func TestDeleteTailOutlivesItsLink(t *testing.T) {
@@ -1051,7 +1100,7 @@ func TestDeleteVMPromotesAndPrunes(t *testing.T) {
 		t.Fatalf("%v (steps %q)", err, steps)
 	}
 	want := []string{
-		"zfs promote nvme/vms/new",
+		strings.Join(tower.ArgvPromote("nvme/vms/new"), " "),
 		"zfs destroy nvme/vms/new@p0",
 		"zfs destroy nvme/vms/new@cutover",
 		strings.Join(tower.ArgvDeleteTail("old", oldUUID, false), " "),
@@ -1074,7 +1123,7 @@ func TestDeleteVMFailsClosedWithoutTheOrigin(t *testing.T) {
 	if err == nil {
 		t.Fatalf("no error (steps %q)", steps)
 	}
-	if got := lockedCalls(f); !slices.Equal(got, []string{"zfs promote nvme/vms/new"}) {
+	if got := lockedCalls(f); !slices.Equal(got, []string{strings.Join(tower.ArgvPromote("nvme/vms/new"), " ")}) {
 		t.Fatalf("locked calls %q", got)
 	}
 }
@@ -1130,7 +1179,7 @@ func TestDeleteRefused(t *testing.T) {
 	prev := f.Func
 	f.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
 		if isTail(argv) {
-			return runner.Result{Exit: 2, Stderr: []byte("REFUSED: old is not shut off (running)\n")}, true, nil
+			return runner.Result{Exit: 2, Stderr: []byte("REFUSED: old is not shut off (running); shut it off and delete it again\n")}, true, nil
 		}
 		return prev(ctx, argv)
 	}
@@ -1140,7 +1189,7 @@ func TestDeleteRefused(t *testing.T) {
 	for _, err := range []error{
 		nil, tower.ErrBusy, errors.New("REFUSED"),
 		&tower.CmdError{Argv: tower.ArgvDeleteTail("old", "", false), Exit: 1, Stderr: "FAILED at virsh undefine old: x"},
-		&tower.CmdError{Argv: tower.ArgvPromote("nvme/vms/new"), Exit: 2, Stderr: "usage"},
+		&tower.CmdError{Argv: tower.ArgvPromote("nvme/vms/new"), Exit: 1, Stderr: "cannot promote"},
 	} {
 		if tower.DeleteRefused(err) {
 			t.Errorf("%v reads as the tail's refusal", err)
@@ -1170,7 +1219,7 @@ func TestDeleteVMStopsAtFailure(t *testing.T) {
 	f = deleteFake(t)
 	prev := f.Func
 	f.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
-		if len(argv) > 5 && argv[3] == "towerui-lock" && argv[4] == "zfs" && argv[5] == "promote" {
+		if len(argv) > 5 && argv[3] == "towerui-lock" && slices.Contains(argv, "towerui-promote") {
 			return runner.Result{Exit: 1, Stderr: []byte("cannot promote")}, true, nil
 		}
 		return prev(ctx, argv)
@@ -1178,6 +1227,22 @@ func TestDeleteVMStopsAtFailure(t *testing.T) {
 	steps, err = tower.DeleteVM(context.Background(), f, deleteScene(), "old")
 	if !errors.As(err, &ce) || !slices.Equal(steps, []string{"zfs promote nvme/vms/new"}) || slices.ContainsFunc(f.Calls(), isTail) {
 		t.Fatalf("err %v steps %q calls %q", err, steps, lockedCalls(f))
+	}
+}
+
+// A promote refused during the nightly backup did not run: nothing did, so nothing is listed as done.
+func TestDeleteVMPromoteRefused(t *testing.T) {
+	f := deleteFake(t)
+	prev := f.Func
+	f.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
+		if slices.Contains(argv, "towerui-promote") {
+			return runner.Result{Exit: 2, Stderr: []byte("REFUSED: the nightly VM backup (tower-vm-backup) is running; try again when it ends\n")}, true, nil
+		}
+		return prev(ctx, argv)
+	}
+	steps, err := tower.DeleteVM(context.Background(), f, deleteScene(), "old")
+	if !tower.DeleteRefused(err) || len(steps) != 0 || slices.ContainsFunc(f.Calls(), isTail) {
+		t.Fatalf("err %v steps %q", err, steps)
 	}
 }
 
