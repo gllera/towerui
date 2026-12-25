@@ -227,6 +227,15 @@ func (s *State) paths(vm *VM, ds string, keyed bool) []HostPath {
 	return out
 }
 
+// OpensOn reports whether vm opens a disk, a folder or a boot file on the filesystem ds itself, which
+// must then be mounted for vm to start.
+func (s *State) OpensOn(vm *VM, ds string) bool {
+	return slices.ContainsFunc(vm.HostPaths(), func(p HostPath) bool {
+		on, _ := s.Place(p)
+		return slices.Contains(on, ds)
+	})
+}
+
 // LockedDisks lists the encryption roots that must be unlocked before vm can start: one per disk
 // whose dataset is encrypted and has no key loaded (a locked zvol has no /dev/zvol node at all).
 func (s *State) LockedDisks(vm *VM) []string { return s.diskRoots(vm, (*Dataset).Locked) }

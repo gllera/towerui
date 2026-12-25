@@ -192,9 +192,27 @@ func ArgvUnmountUnload(ds string) []string {
 // would keep its key unloaded while zfs exits 0, and a dataset below with a key of its own would
 // read the spent stdin for it and fail the unlock of a root that is unlocked and mounted. The mount
 // gets no stdin: the passphrase reaches load-key alone.
+//
+// zfs mount -R goes on past a filesystem it cannot mount and fails at the end, with the key loaded
+// and the others mounted. That is reported on stderr, with exit 3: "UNMOUNTED<TAB><dataset>" for
+// each filesystem that should be mounted and is not (zfs's message names a path, not a dataset),
+// then "MOUNT<TAB><zfs's message, on one line>".
 const loadMountScript = `zfs load-key "$1" || exit
-exec zfs mount -R "$1" </dev/null
+e=$(zfs mount -R "$1" </dev/null 2>&1 >/dev/null) && exit
+tab=$(printf '\t')
+zfs list -H -r -t filesystem -o name,canmount,mountpoint,keystatus,mounted "$1" 2>/dev/null </dev/null |
+	while IFS=$tab read -r n can mp key mnt; do
+		case $can,$mnt,$key,$mp in
+		on,no,unavailable,*) ;;
+		on,no,*,/*) printf 'UNMOUNTED\t%s\n' "$n" ;;
+		esac
+	done >&2
+printf 'MOUNT\t%s\n' "$(printf '%s' "$e" | tr '\t\n' '  ')" >&2
+exit 3
 `
+
+// loadMountReport is loadMountScript's exit when the key is loaded and a filesystem did not mount.
+const loadMountReport = 3
 
 // ArgvLoadMount unlocks the filesystem ds: its key loaded from stdin, then mounted with the
 // filesystems below it (loadMountScript).
@@ -343,14 +361,56 @@ func Lock(ctx context.Context, r runner.Runner, d Dataset) error {
 // Unlock unlocks the encryption root d under Tower's lock (ArgvUnlock). The passphrase goes to zfs
 // on stdin (keylocation=prompt reads one line there when stdin is not a terminal); it is never part
 // of argv, so neither the audit line nor Tower's process list ever sees it. One that zfs refuses is a
-// *WrongPassphrase.
+// *WrongPassphrase; a key loaded for a filesystem that did not mount whole, a *NotMounted.
 func Unlock(ctx context.Context, r runner.Runner, d Dataset, passphrase string) error {
 	_, err := mutate(ctx, r, ArgvUnlock(d), []byte(passphrase+"\n"))
 	var ce *CmdError
 	if errors.As(err, &ce) && strings.Contains(ce.Stderr, "Incorrect key provided") {
 		return &WrongPassphrase{DS: d.Name, Err: err}
 	}
+	if ce != nil && ce.Exit == loadMountReport && !d.Volume { // a filesystem's unlock runs loadMountScript
+		if nm := parseNotMounted(d.Name, ce); nm != nil {
+			return nm
+		}
+	}
 	return err
+}
+
+// NotMounted is an unlock that loaded DS's key and could not mount every filesystem at or below it:
+// Datasets are the ones that did not mount, none when they could not be listed, and Why is zfs's
+// message. It unwraps to the script's *CmdError.
+type NotMounted struct {
+	DS       string
+	Datasets []string
+	Why      string
+	err      *CmdError
+}
+
+func (e *NotMounted) Error() string {
+	if len(e.Datasets) == 0 {
+		return fmt.Sprintf("%s is unlocked, but not everything on it is mounted (%s)", e.DS, e.Why)
+	}
+	return fmt.Sprintf("%s is unlocked, but %s did not mount (%s)", e.DS, strings.Join(e.Datasets, " and "), e.Why)
+}
+
+func (e *NotMounted) Unwrap() error { return e.err }
+
+// parseNotMounted reads loadMountScript's report from a run of it that exited loadMountReport; nil
+// when it printed none, so that the exit is any other failure.
+func parseNotMounted(ds string, ce *CmdError) *NotMounted {
+	e := &NotMounted{DS: ds, err: ce}
+	for l := range strings.SplitSeq(ce.Stderr, "\n") {
+		switch what, rest, _ := strings.Cut(l, "\t"); what {
+		case "UNMOUNTED":
+			e.Datasets = append(e.Datasets, rest)
+		case "MOUNT":
+			e.Why = rest
+		}
+	}
+	if e.Why == "" {
+		return nil
+	}
+	return e
 }
 
 // DatasetProps are the properties a new dataset may set rather than inherit from its parent ("" is

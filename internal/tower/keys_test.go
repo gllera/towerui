@@ -42,7 +42,9 @@ func TestLoadMountScriptLocally(t *testing.T) {
 }
 
 // A key that does not load (a wrong passphrase) stops the unlock there, with zfs's exit and
-// message; a mount that fails once the key is loaded fails the unlock too.
+// message. A mount that fails once the key is loaded is reported apart (exit 3): zfs's message on one
+// line, after the filesystems that should be mounted and are not, never one left unmounted by its own
+// properties or for a key of its own.
 func TestLoadMountScriptFailures(t *testing.T) {
 	_, calls := stubRoot(t)
 	t.Setenv("STUB_FAIL", "zfs:load-key")
@@ -51,8 +53,14 @@ func TestLoadMountScriptFailures(t *testing.T) {
 		t.Fatalf("load-key failed: exit %d stderr %s calls %s", res.Exit, res.Stderr, calls())
 	}
 	t.Setenv("STUB_FAIL", "zfs:mount")
+	t.Setenv("STUB_TREE", "nvme/vault\ton\t/mnt/nvme/vault\tavailable\tyes\n"+
+		"nvme/vault/a\ton\t/mnt/nvme/vault/a\tavailable\tyes\n"+
+		"nvme/vault/my files\ton\t/mnt/nvme/vault/my files\tavailable\tno\n"+
+		"nvme/vault/off\tnoauto\t/mnt/nvme/vault/off\tavailable\tno\n"+
+		"nvme/vault/leg\ton\tlegacy\tavailable\tno\n"+
+		"nvme/vault/own\ton\t/mnt/nvme/vault/own\tunavailable\tno\n")
 	res, loadIn, _ := runLoadMount(t, "s3cret")
-	if res.Exit != 1 || !strings.Contains(string(res.Stderr), "stub: zfs mount failed") || loadIn != "s3cret\n" {
+	if res.Exit != 3 || string(res.Stderr) != "UNMOUNTED\tnvme/vault/my files\nMOUNT\tstub: zfs mount failed\n" || loadIn != "s3cret\n" {
 		t.Fatalf("mount failed: exit %d stderr %s load-key read %q", res.Exit, res.Stderr, loadIn)
 	}
 }

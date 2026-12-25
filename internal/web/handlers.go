@@ -352,7 +352,9 @@ func (s *Server) start(r *http.Request, name string, zvols ...string) (outcome, 
 
 // vmUnlockStart unlocks a VM's one locked disk and starts it: two actions with one passphrase, each
 // with its own audit line, both decided before the first runs. When the start then fails the disk
-// stays unlocked, which the message says; the relock sweep locks it again.
+// stays unlocked, which the message says; the relock sweep locks it again. A filesystem of the disk's
+// that did not mount stops the start only when the VM has something on it, or when it is not known
+// which one it was.
 func (s *Server) vmUnlockStart(w http.ResponseWriter, r *http.Request) {
 	name, ds := r.PathValue("name"), r.PostFormValue("dataset")
 	m := mutation{Back: "/", Action: "unlock-start", Target: name}
@@ -375,15 +377,26 @@ func (s *Server) vmUnlockStart(w http.ResponseWriter, r *http.Request) {
 		m.Action, m.Target = "unlock", ds
 		ctx, cancel := detached(r, 60*time.Second)
 		defer cancel()
-		if err := tower.Unlock(ctx, s.opt.Runner, *st.Dataset(ds), passphrase); err != nil {
+		err := tower.Unlock(ctx, s.opt.Runner, *st.Dataset(ds), passphrase)
+		var part *tower.NotMounted
+		if err != nil && !errors.As(err, &part) {
 			return outcome{}, err
 		}
 		s.relock.unlocked(ds, s.opt.Now())
-		s.audit(r, m.Action, m.Target, "ok", nil)
+		vm := st.VM(name)
+		if part != nil && (len(part.Datasets) == 0 || slices.ContainsFunc(part.Datasets, func(d string) bool { return st.OpensOn(vm, d) })) {
+			return outcome{}, fmt.Errorf("%w; %s was not started", part, name)
+		}
+		s.audit(r, m.Action, m.Target, "ok", err)
 		m.Action, m.Target = "start", name
-		out, err := s.start(r, name, st.ZvolsUnder(st.VM(name), ds)...)
-		if err != nil {
+		out, err := s.start(r, name, st.ZvolsUnder(vm, ds)...)
+		switch {
+		case err != nil && part != nil:
+			return out, fmt.Errorf("%w; %w", part, err)
+		case err != nil:
 			return out, fmt.Errorf("unlocked %s, but %w", ds, err)
+		case part != nil:
+			out.Msg += "; " + part.Error()
 		}
 		return out, nil
 	})
@@ -525,7 +538,8 @@ func (s *Server) datasetUnlock(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := detached(r, 60*time.Second)
 		defer cancel()
 		err := tower.Unlock(ctx, s.opt.Runner, *st.Dataset(ds), passphrase)
-		if err == nil {
+		var part *tower.NotMounted
+		if err == nil || errors.As(err, &part) { // the key is loaded either way
 			s.relock.unlocked(ds, s.opt.Now())
 		}
 		return outcome{Msg: "unlocked " + ds}, err

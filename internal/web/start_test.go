@@ -1,6 +1,7 @@
 package web
 
 import (
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -148,6 +149,44 @@ func TestUnlockAndStart(t *testing.T) {
 		}
 		if runs(ts, unlock)+runs(ts, start) != 0 {
 			t.Errorf("something ran: %q", ts.fake.Calls())
+		}
+	})
+	// Desktop 11's disk is an image on a filesystem, here an encryption root with another below it: the
+	// VM starts without that one, but not without the one its disk is on.
+	win := func(notMounted string) (ts *testServer, w *httptest.ResponseRecorder) {
+		ts = newTestServer(t)
+		setDominfo(ts, "puck.v2", "shut off") // it holds Desktop 11's card
+		out := strings.Replace(towertest.ZfsListOut, "\t/mnt/nvme/vms/Desktop 11\t-\t-\tyes\n", "\t/mnt/nvme/vms/Desktop 11\tunavailable\t"+winDisk+"\tno\n", 1)
+		ts.fake.Set(runner.Result{Stdout: []byte(out)}, tower.ArgvZfsList...)
+		ts.fake.Set(runner.Result{Exit: 3, Stderr: []byte(notMounted + "MOUNT\tcannot mount '/x': no luck\n")}, locked(tower.ArgvLoadMount(winDisk)...)...)
+		ts.fake.Set(runner.Result{}, locked(tower.ArgvStart("Desktop 11")...)...)
+		return ts, ts.do("POST", "/vm/Desktop%2011/unlock-start", url.Values{"dataset": {winDisk}, "passphrase": {passphrase}}, true)
+	}
+	t.Run("a filesystem below does not mount", func(t *testing.T) {
+		ts, w := win("UNMOUNTED\t" + winDisk + "/media\n")
+		u, _ := url.Parse(location(w))
+		if want := "Desktop 11 started; " + winDisk + " is unlocked, but " + winDisk + "/media did not mount (cannot mount '/x': no luck)"; errOf(t, w) != "" || u.Query().Get("msg") != want {
+			t.Fatalf("got %q err %q, want %q", u.Query().Get("msg"), errOf(t, w), want)
+		}
+		if !audited(ts, "password unlock "+winDisk+" -> failed: "+winDisk+" is unlocked, but "+winDisk+"/media did not mount (cannot mount '/x': no luck)") || !audited(ts, "password start Desktop 11 -> ok") {
+			t.Errorf("audit: %q", ts.fake.Calls())
+		}
+		if _, ok := ts.relock.since[winDisk]; !ok {
+			t.Error("the relock sweep does not know of the unlock")
+		}
+	})
+	t.Run("the VM's own filesystem does not mount", func(t *testing.T) {
+		for _, notMounted := range []string{"UNMOUNTED\t" + winDisk + "\n", ""} { // named, or not known
+			ts, w := win(notMounted)
+			if got := errOf(t, w); !strings.HasPrefix(got, winDisk+" is unlocked, but ") || !strings.HasSuffix(got, "(cannot mount '/x': no luck); Desktop 11 was not started") {
+				t.Errorf("err %q", got)
+			}
+			if runs(ts, locked(tower.ArgvStart("Desktop 11")...)) != 0 {
+				t.Error("started without its disk")
+			}
+			if _, ok := ts.relock.since[winDisk]; !ok {
+				t.Error("the relock sweep does not know of the unlock")
+			}
 		}
 	})
 	t.Run("a fresh towerOS has no such VM", func(t *testing.T) {

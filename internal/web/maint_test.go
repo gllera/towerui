@@ -636,6 +636,16 @@ func TestUnlockAFilesystem(t *testing.T) {
 	if errOf(t, w) != "wrong passphrase for nvme/vault" || audits(ts, "password unlock nvme/vault -> ") != 2 {
 		t.Fatalf("wrong key: %q", errOf(t, w))
 	}
+	// A filesystem below that does not mount: the key is loaded, which the message says and the sweep knows.
+	ts.relock.forget("nvme/vault")
+	ts.fake.Set(runner.Result{Exit: 3, Stderr: []byte("UNMOUNTED\tnvme/vault/a\nMOUNT\tcannot mount '/x': no luck\n")}, argv...)
+	w = ts.do("POST", "/dataset/unlock", url.Values{"dataset": {"nvme/vault"}, "passphrase": {"s3cret"}}, true)
+	if want := "nvme/vault is unlocked, but nvme/vault/a did not mount (cannot mount '/x': no luck)"; errOf(t, w) != want || !audited(ts, "password unlock nvme/vault -> failed: "+want) {
+		t.Fatalf("not all mounted: %q", errOf(t, w))
+	}
+	if _, ok := ts.relock.since["nvme/vault"]; !ok {
+		t.Error("the relock sweep does not know of the unlock")
+	}
 	if c := argvMentions(ts, "s3cret", "s4cret"); c != nil {
 		t.Fatalf("passphrase left the stdin: %q", c)
 	}

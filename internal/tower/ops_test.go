@@ -596,6 +596,26 @@ func TestUnlockPassphraseOnStdinOnly(t *testing.T) {
 	}
 }
 
+// An unlock whose key loaded but which could not mount every filesystem says that it is unlocked and
+// what did not mount: not a failed unlock, which would be typed again.
+func TestUnlockNotAllMounted(t *testing.T) {
+	d := vaultRoot
+	d.KeyStatus, d.Mounted = "unavailable", false
+	for stderr, want := range map[string]string{
+		"UNMOUNTED\tnvme/vault/a\nUNMOUNTED\tnvme/vault/b c\nMOUNT\tcannot mount '/proc/nope': failed to create mountpoint: No such file or directory\n": "nvme/vault is unlocked, but nvme/vault/a and nvme/vault/b c did not mount (cannot mount '/proc/nope': failed to create mountpoint: No such file or directory)",
+		"MOUNT\tno luck\n": "nvme/vault is unlocked, but not everything on it is mounted (no luck)",
+		"something else\n": "towerui-unlock nvme/vault: exit 3: something else",
+	} {
+		f := &runnertest.Fake{}
+		f.Set(runner.Result{Exit: 3, Stderr: []byte(stderr)}, Locked(ArgvUnlock(d))...)
+		err := Unlock(context.Background(), f, d, "s3cret")
+		var ce *CmdError
+		if err == nil || err.Error() != want || !errors.As(err, &ce) || ce.Exit != 3 {
+			t.Errorf("%q: %v, want %q", stderr, err, want)
+		}
+	}
+}
+
 // A script run's error names the script by its $0, never by its text.
 func TestCmdErrorHidesScriptText(t *testing.T) {
 	err := &CmdError{Argv: ArgvCreateVM(CreateSpec{Name: "ui-test", Bytes: 1}), Exit: 1, Stderr: "FAILED: virsh define: bad; undone: x"}
