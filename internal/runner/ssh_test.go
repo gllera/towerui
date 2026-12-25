@@ -3,8 +3,11 @@ package runner
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -59,7 +62,9 @@ const (
 
 func startServer(t *testing.T) *testServer { return startServerLimit(t, 0) }
 
-func startServerLimit(t *testing.T, limit int32) *testServer {
+// startServerLimit's server refuses a session past limit open ones, when limit is not 0, and has the host
+// keys more besides its own Ed25519 one.
+func startServerLimit(t *testing.T, limit int32, more ...ssh.Signer) *testServer {
 	t.Helper()
 	srv := &testServer{limit: limit, held: make(chan struct{})}
 	_, hostPriv, err := ed25519.GenerateKey(rand.Reader)
@@ -86,6 +91,9 @@ func startServerLimit(t *testing.T, limit int32) *testServer {
 		return nil, errors.New("denied")
 	}}
 	conf.AddHostKey(hostSigner)
+	for _, k := range more {
+		conf.AddHostKey(k)
+	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -383,6 +391,82 @@ func TestSSHUnknownHostKeyIsTransport(t *testing.T) {
 // the next Run dials a fresh connection. A Run that comes sooner opens on the dead connection, which
 // x/crypto/ssh fails at once, even for an open sent as the transport ends, and then dials a fresh
 // one. Either way the Run takes well under the open timer and dials once.
+// Tower has a host key of each type (RSA, ECDSA and Ed25519), and known_hosts may hold one of them: a
+// single ssh connection leaves it the Ed25519 one alone. Tower is asked for a key of a type the file
+// has for its address, however the line names it, and a key it does not hold is refused all the same.
+func TestSSHAsksForAHostKeyKnownHostsHas(t *testing.T) {
+	t.Parallel()
+	signer := func(key any, err error) ssh.Signer {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := ssh.NewSignerFromKey(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	ec := signer(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
+	rs := signer(rsa.GenerateKey(rand.Reader, 2048))
+	_, caKey, err := ed25519.GenerateKey(rand.Reader)
+	ca := signer(caKey, err)
+	cert := &ssh.Certificate{Key: ec.PublicKey(), CertType: ssh.HostCert, ValidPrincipals: []string{"127.0.0.1"}, ValidBefore: ssh.CertTimeInfinity}
+	if err := cert.SignCert(rand.Reader, ca); err != nil {
+		t.Fatal(err)
+	}
+	certified, err := ssh.NewCertSigner(cert, ec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, withCert := startServerLimit(t, 0, ec, rs), startServerLimit(t, 0, ec, rs, certified)
+	line := func(k ssh.PublicKey, hosts ...string) string { return knownhosts.Line(hosts, k) + "\n" }
+	for _, tc := range []struct {
+		name  string
+		s     *testServer
+		known func(addr, port string, own ssh.PublicKey) string
+		want  string // the refusal; "" is a run that works
+	}{
+		{"Ed25519 alone", plain, func(addr, _ string, own ssh.PublicKey) string { return line(own, addr) }, ""},
+		{"RSA alone", plain, func(addr, _ string, _ ssh.PublicKey) string { return line(rs.PublicKey(), addr) }, ""},
+		{"ECDSA alone", plain, func(addr, _ string, _ ssh.PublicKey) string { return line(ec.PublicKey(), addr) }, ""},
+		{"all three", plain, func(addr, _ string, own ssh.PublicKey) string {
+			return line(rs.PublicKey(), addr) + line(ec.PublicKey(), addr) + line(own, addr)
+		}, ""},
+		{"a hashed name", plain, func(addr, _ string, own ssh.PublicKey) string {
+			return line(own, knownhosts.HashHostname(knownhosts.Normalize(addr)))
+		}, ""},
+		{"a pattern", plain, func(_, port string, own ssh.PublicKey) string { return line(own, "[127.0.0.*]:"+port) }, ""},
+		{"an ECDSA key of another port", plain, func(addr, _ string, own ssh.PublicKey) string {
+			return line(ec.PublicKey(), "[127.0.0.1]:1") + line(own, addr)
+		}, ""},
+		{"a certificate's authority", withCert, func(addr, _ string, _ ssh.PublicKey) string {
+			return "@cert-authority " + line(ca.PublicKey(), addr)
+		}, ""},
+		{"another Ed25519 key", plain, func(addr, _ string, _ ssh.PublicKey) string { return line(ca.PublicKey(), addr) }, "key mismatch"},
+		{"a revoked key", plain, func(addr, _ string, own ssh.PublicKey) string {
+			return line(own, addr) + "@revoked " + line(own, "*")
+		}, "key is revoked"},
+		{"no line of its address", plain, func(_, _ string, own ssh.PublicKey) string { return line(own, "[127.0.0.1]:1") }, "key is unknown"},
+	} {
+		_, port, err := net.SplitHostPort(tc.s.addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(tc.s.knownPath, []byte(tc.known(tc.s.addr, port, tc.s.hostKey.PublicKey())), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r := newTestSSH(t, tc.s)
+		_, err = r.Run(context.Background(), []string{"quick"}, nil)
+		switch {
+		case tc.want == "" && err != nil:
+			t.Errorf("%s: %v", tc.name, err)
+		case tc.want != "" && (!errors.Is(err, ErrTransport) || !strings.Contains(err.Error(), tc.want)):
+			t.Errorf("%s: got %v, want %q", tc.name, err, tc.want)
+		}
+	}
+}
+
 func TestSSHReconnectsAfterDrop(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

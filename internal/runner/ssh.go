@@ -3,11 +3,14 @@ package runner
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -70,10 +73,47 @@ func NewSSH(cfg SSHConfig) (*SSH, error) {
 		cfg.DialTimeout = 5 * time.Second
 	}
 	return &SSH{addr: cfg.Addr, dialTimeout: cfg.DialTimeout, openTimeout: cfg.DialTimeout, sem: make(chan struct{}, maxInFlight), conf: &ssh.ClientConfig{
-		User:            cfg.User,
-		Auth:            []ssh.AuthMethod{ssh.PublicKeys(signer)},
-		HostKeyCallback: hostKeys,
+		User:              cfg.User,
+		Auth:              []ssh.AuthMethod{ssh.PublicKeys(signer)},
+		HostKeyCallback:   hostKeys,
+		HostKeyAlgorithms: hostKeyAlgorithms(hostKeys, cfg.Addr),
 	}}, nil
+}
+
+// hostKeyAlgorithms is what Tower is asked to show its host key as: the types known_hosts holds for
+// addr first. x/crypto's own order has Ed25519 last, and a host with a key of each type, as towerOS is,
+// then shows one that a known_hosts with the Ed25519 key alone, which a single ssh connection leaves,
+// refuses as a mismatch.
+// The file's own reader says which lines are addr's (names hashed or not, patterns, ports), asked
+// about a key no host has. It does not tell an @cert-authority line, whose key is the authority's, from
+// a host's, so certificates stay first, as in x/crypto's order; an @revoked line it does not list, and
+// refuses at the handshake. Every other type stays in, last: a host whose key is now of another type is
+// refused as a mismatch still. nil, x/crypto's order, when no line is addr's.
+func hostKeyAlgorithms(hostKeys ssh.HostKeyCallback, addr string) []string {
+	nobody, err := ssh.NewPublicKey(make(ed25519.PublicKey, ed25519.PublicKeySize))
+	if err != nil {
+		return nil
+	}
+	var known *knownhosts.KeyError
+	if !errors.As(hostKeys(addr, &net.TCPAddr{}, nobody), &known) || len(known.Want) == 0 {
+		return nil
+	}
+	rank := func(algo string) int {
+		if strings.Contains(algo, "-cert-") {
+			return 0
+		}
+		if algo == ssh.KeyAlgoRSASHA256 || algo == ssh.KeyAlgoRSASHA512 { // what an ssh-rsa key signs with
+			algo = ssh.KeyAlgoRSA
+		}
+		if slices.ContainsFunc(known.Want, func(k knownhosts.KnownKey) bool { return k.Key.Type() == algo }) {
+			return 1
+		}
+		return 2
+	}
+	// together, the algorithms of x/crypto's own order
+	algos := append(ssh.SupportedAlgorithms().HostKeys, ssh.InsecureAlgorithms().HostKeys...)
+	slices.SortStableFunc(algos, func(a, b string) int { return rank(a) - rank(b) })
+	return algos
 }
 
 // dial connects and handshakes within DialTimeout (or ctx's deadline if sooner): a Tower that
