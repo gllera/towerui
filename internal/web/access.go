@@ -28,9 +28,9 @@ type AccessVerifier struct {
 	Now       func() time.Time
 
 	fetchMu sync.Mutex // one fetch of the certs at a time, outside mu
-	mu      sync.Mutex // keys and fetched
+	mu      sync.Mutex // keys and next
 	keys    map[string]*rsa.PublicKey
-	fetched time.Time
+	next    time.Time // no fetch of the certs before this
 }
 
 func NewAccessVerifier(team, aud string, emails []string) *AccessVerifier {
@@ -115,26 +115,28 @@ func (v *AccessVerifier) Verify(ctx context.Context, token string) (string, erro
 	return "", fmt.Errorf("access: %s is not allowed", c.Email)
 }
 
-// key returns the signing key for kid, refetching the team's certs at most once a minute. The
-// fetch runs outside mu, so a request whose key is known never waits on it.
+// key returns the signing key for kid, refetching the team's certs for one it does not know: a
+// minute after a fetch that worked at the soonest, and refetchFailed after one that did not, which
+// says nothing of kid. The fetch runs outside mu, so a request whose key is known never waits on
+// it, and outlives the request that began it, as the next one needs the keys too.
 func (v *AccessVerifier) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 	if k, _ := v.cached(kid); k != nil {
 		return k, nil
 	}
 	v.fetchMu.Lock()
 	defer v.fetchMu.Unlock()
-	k, recent := v.cached(kid) // a fetch that ran meanwhile may have brought it
+	k, soon := v.cached(kid) // a fetch that ran meanwhile may have brought it
 	switch {
 	case k != nil:
 		return k, nil
-	case recent:
+	case soon:
 		return nil, fmt.Errorf("access: unknown key %q", kid)
 	}
-	keys, err := v.fetch(ctx)
+	keys, err := v.fetch(context.WithoutCancel(ctx)) // the client's timeout bounds it
 	v.mu.Lock()
-	v.fetched = v.Now()
+	v.next = v.Now().Add(refetchFailed)
 	if err == nil {
-		v.keys = keys
+		v.keys, v.next = keys, v.Now().Add(time.Minute)
 	}
 	v.mu.Unlock()
 	if err != nil {
@@ -146,12 +148,15 @@ func (v *AccessVerifier) key(ctx context.Context, kid string) (*rsa.PublicKey, e
 	return nil, fmt.Errorf("access: unknown key %q", kid)
 }
 
-// cached is the known key for kid, or nil, and whether the certs were fetched less than a minute
-// ago.
+// refetchFailed is the wait after a fetch that failed: short, as until one works nobody signs in,
+// but enough that tokens with made-up keys do not have towerui hammer Cloudflare.
+const refetchFailed = 5 * time.Second
+
+// cached is the known key for kid, or nil, and whether it is too soon for another fetch.
 func (v *AccessVerifier) cached(kid string) (*rsa.PublicKey, bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.keys[kid], !v.fetched.IsZero() && v.Now().Sub(v.fetched) < time.Minute
+	return v.keys[kid], v.Now().Before(v.next)
 }
 
 func (v *AccessVerifier) fetch(ctx context.Context) (map[string]*rsa.PublicKey, error) {

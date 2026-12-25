@@ -105,3 +105,62 @@ func TestAccessVerifyRejects(t *testing.T) {
 		t.Error("default certs URL")
 	}
 }
+
+// The fetch of the certs outlives the request that began it: a phone that goes away while the first
+// token after a start waits for the keys must not leave the next request without them.
+func TestAccessKeysFetchOutlivesItsRequest(t *testing.T) {
+	v, key, hits := newTestAccess(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	tok := sign(t, key, "k1", claims(nil))
+	for _, ctx := range []context.Context{ctx, context.Background()} {
+		if _, err := v.Verify(ctx, tok); err != nil {
+			t.Errorf("a valid token: %v", err)
+		}
+	}
+	if hits.Load() != 1 {
+		t.Errorf("certs fetched %d times, want 1", hits.Load())
+	}
+}
+
+// How often the certs are fetched, with a key they lack or that no fetch has brought yet: a minute
+// after a fetch that worked, 5 seconds after one that failed, so a valid token is not refused for a
+// minute over one lost answer, and a flood of tokens with made-up keys stays a trickle at Cloudflare.
+func TestAccessKeysFetchAgain(t *testing.T) {
+	v, key, hits := newTestAccess(t)
+	up := v.CertsURL
+	now := v.Now()
+	v.Now = func() time.Time { return now }
+	good, unknown := sign(t, key, "k1", claims(nil)), sign(t, key, "k2", claims(nil))
+	var fails atomic.Int32
+	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fails.Add(1)
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(broken.Close)
+	for _, c := range []struct {
+		what   string
+		url    string
+		after  time.Duration
+		token  string
+		ok     bool
+		fetch  int32 // fetches that worked, in all
+		failed int32 // fetches that failed, in all
+	}{
+		{"the first fetch fails", broken.URL, 0, good, false, 0, 1},
+		{"again at once", up, 0, good, false, 0, 1},
+		{"4 s after the failure", up, 4 * time.Second, good, false, 0, 1},
+		{"5 s after the failure", up, time.Second, good, true, 1, 1},
+		{"a key the certs lack, 59 s after a fetch", up, 59 * time.Second, unknown, false, 1, 1},
+		{"the known key meanwhile", up, 0, good, true, 1, 1},
+		{"a minute after the fetch", up, time.Second, unknown, false, 2, 1},
+		{"and again at once", up, 0, unknown, false, 2, 1},
+		{"a later fetch fails", broken.URL, time.Minute, unknown, false, 2, 2},
+		{"which loses no known key", up, 0, good, true, 2, 2},
+	} {
+		v.CertsURL, now = c.url, now.Add(c.after)
+		if _, err := v.Verify(context.Background(), c.token); (err == nil) != c.ok || hits.Load() != c.fetch || fails.Load() != c.failed {
+			t.Errorf("%s: %v, %d fetches worked and %d failed; want ok %v, %d and %d", c.what, err, hits.Load(), fails.Load(), c.ok, c.fetch, c.failed)
+		}
+	}
+}
