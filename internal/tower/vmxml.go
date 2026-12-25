@@ -799,21 +799,25 @@ func CopyXML(s CopySpec) (xml string, diskSource string, err error) {
 	}
 	// pass 2: the rewrite
 	var out []string
-	inDisk, inCDROM, inMeta := false, false, false
-	nth := 0 // the CD-ROM the line is in: the first takes the ISO and boots before the disk, no other boots
+	inDisk, inCDROM := false, false
+	until := "" // the end tag of an element that goes, on however many lines
+	nth := 0    // the CD-ROM the line is in: the first takes the ISO and boots before the disk, no other boots
 	for _, l := range src {
 		t := strings.TrimSpace(l)
 		ind := indentOf(l)
 		switch {
-		case inMeta:
-			if t == "</metadata>" {
-				inMeta = false
+		case until != "":
+			if strings.HasSuffix(t, until) {
+				until = ""
 			}
 			continue
-		case strings.HasPrefix(t, "<metadata>"):
-			inMeta = !strings.HasSuffix(t, "</metadata>")
+		case strings.HasPrefix(t, "<metadata>"), strings.HasPrefix(t, "<description>"):
+			tag, _, _ := strings.Cut(t[1:], ">")
+			if end := "</" + tag + ">"; !strings.HasSuffix(t, end) {
+				until = end
+			}
 			continue
-		case strings.HasPrefix(t, "<uuid>"), strings.HasPrefix(t, "<description>"), strings.HasPrefix(t, "<mac address="):
+		case strings.HasPrefix(t, "<uuid>"), strings.HasPrefix(t, "<mac address="):
 			continue
 		case strings.HasPrefix(t, "<name>"):
 			out = append(out, ind+"<name>"+name+"</name>", ind+"<uuid>"+html.EscapeString(s.UUID)+"</uuid>")

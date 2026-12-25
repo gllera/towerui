@@ -257,6 +257,21 @@ func TestCopyXMLAppendsCDROM(t *testing.T) {
 	}
 }
 
+// A <description> goes whole, on however many lines libvirt prints it.
+func TestCopyXMLDropsADescriptionOfSeveralLines(t *testing.T) {
+	const uuid = "11111111-2222-4333-8444-555555555555"
+	full := puckFull(t)
+	for _, desc := range []string{"  <description>Remark\n  &lt;name&gt;two\nlast line</description>\n", "  <description>Remark\n</description>\n", "  <description>Remark</description>\n"} {
+		x, _, err := tower.CopyXML(tower.CopySpec{Name: "n", UUID: uuid, SourceXML: strings.Replace(full, "  <memory ", desc+"  <memory ", 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if vm, err := tower.CheckDomainXML(x); err != nil || vm.Name != "n" || vm.UUID != uuid || strings.Contains(x, "Remark") || strings.Contains(x, "last line") {
+			t.Errorf("%q: %v %+v\n%.300s", desc, err, vm, x)
+		}
+	}
+}
+
 func TestCopyXMLRefusals(t *testing.T) {
 	full := puckFull(t)
 	diskBlock := full[strings.Index(full, "    <disk type='block'") : strings.Index(full, "    </disk>\n")+len("    </disk>\n")]
