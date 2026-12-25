@@ -2,11 +2,15 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"html"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/gllera/towerui/internal/runner"
 	"github.com/gllera/towerui/internal/tower"
@@ -32,6 +36,19 @@ func runTrial(ts *testServer, seconds string) {
 	setStick(ts, towertest.StickTrialOut)
 	out := strings.ReplaceAll(towertest.HostOut, provenID, trialID)
 	ts.fake.Set(runner.Result{Stdout: []byte(strings.Replace(out, "173865.41 ", seconds+" ", 1))}, tower.ArgvHost...)
+}
+
+// slowly has each read take as long as wait says, none for zero, or run into its own deadline; a read
+// that takes longer than that ends there, as on a real link.
+func slowly(ts *testServer, wait func(argv []string) time.Duration) {
+	ts.fake.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
+		select {
+		case <-ctx.Done():
+			return runner.Result{}, true, fmt.Errorf("%w: %v", runner.ErrTransport, ctx.Err())
+		case <-time.After(wait(argv)):
+			return runner.Result{}, false, nil
+		}
+	}
 }
 
 func pageOf(t *testing.T, ts *testServer, path string) string {
@@ -275,5 +292,44 @@ func TestUpdatesKeepsAskingThroughATrial(t *testing.T) {
 	ts.fake.Set(runner.Result{Exit: 2, Stderr: []byte("the boot stick is not mounted")}, tower.ArgvStick...)
 	if s := every(); s != "" {
 		t.Errorf("no trial was seen: every %q s", s)
+	}
+}
+
+// refresh.js gives a page 10 s, then says that Tower does not answer. Updates, which refreshes itself
+// while a version is on trial, answers before that when a read hangs (the staged versions are on hdd,
+// the pool whose disks sleep or die) and the others are slow.
+func TestUpdatesAnswersBeforeTheRefreshGivesUp(t *testing.T) {
+	const hangs = time.Hour
+	for name, c := range map[string]struct {
+		staged, stick, state time.Duration
+		says                 string
+	}{
+		"the staged versions hang":                    {staged: hangs, state: 2 * time.Second, says: "Go back now"},
+		"the stick is slow, then Tower's state hangs": {stick: 5 * time.Second, state: hangs, says: "Restart into toweros-20261007.2: "},
+		"all of it hangs":                             {staged: hangs, stick: hangs, state: hangs, says: "On the boot stick"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ts := newTestServer(t)
+			runTrial(ts, "240.50")
+			slowly(ts, func(argv []string) time.Duration {
+				switch {
+				case slices.Equal(argv, tower.ArgvUpdates):
+					return c.staged
+				case slices.Equal(argv, tower.ArgvStick):
+					return c.stick
+				}
+				return c.state
+			})
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				body := pageOf(t, ts, "/updates")
+				if took := time.Since(start); took > 9500*time.Millisecond {
+					t.Errorf("the page took %s", took)
+				}
+				if !strings.Contains(body, c.says) {
+					t.Errorf("the page lacks %q: %s", c.says, body)
+				}
+			})
+		})
 	}
 }

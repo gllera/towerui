@@ -160,26 +160,31 @@ func installable(stick tower.Stick, id string) bool {
 // updatesPage lists the boot stick's versions and the staged ones. A stick that cannot be read (a
 // towerOS without tower-config, say) leaves the staged list, with a line that says so.
 func (s *Server) updatesPage(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), updatesBudget)
 	defer cancel()
 	stick := s.readStick(ctx)
-	ups, err := tower.ReadUpdates(ctx, s.opt.Runner)
+	staged := make(chan stagedRead, 1)
+	go func() {
+		ups, err := tower.ReadUpdates(ctx, s.opt.Runner)
+		staged <- stagedRead{ups, err}
+	}()
 	read := <-stick
-	down := errors.Is(err, runner.ErrTransport)
+	d := updatesData{Stick: buildStick(read.Stick), Switch: read.Switch != ""}
+	if read.Trial() != nil { // beside the listing, which can hang on hdd
+		st, _ := s.stateFor(ctx, tower.SecHost|tower.SecDatasets|tower.SecVMs)
+		d.Trial = buildTrial(read.Stick, st)
+	}
+	list := <-staged
+	down := errors.Is(list.err, runner.ErrTransport)
 	s.reached(!down)
 	p := page{Title: "Updates"}
-	d := updatesData{Stick: buildStick(read.Stick), Switch: read.Switch != ""}
-	if err != nil && !down {
-		p.Err = err.Error()
+	if list.err != nil && !down {
+		p.Err = list.err.Error()
 	}
 	if read.err != nil && !down {
 		d.StickErr = read.err.Error()
 	}
-	d.Staged, d.Older = buildStaged(ups, read.Stick)
-	if read.Trial() != nil {
-		st, _ := s.stateFor(r.Context(), tower.SecHost|tower.SecDatasets|tower.SecVMs)
-		d.Trial = buildTrial(read.Stick, st)
-	}
+	d.Staged, d.Older = buildStaged(list.ups, read.Stick)
 	now := s.opt.Now()
 	if read.err == nil {
 		s.progress.sawTrial(d.Trial != nil && d.Trial.Running && !d.Trial.Late, now)
@@ -190,6 +195,16 @@ func (s *Server) updatesPage(w http.ResponseWriter, r *http.Request) {
 	}
 	p.Data = d
 	s.render(w, r, "updates", http.StatusOK, p)
+}
+
+// updatesBudget is what Updates may take for all it reads: refresh.js gives a page 10 s, then says
+// that Tower does not answer.
+const updatesBudget = 9 * time.Second
+
+// stagedRead is the staged versions, or why they could not be listed.
+type stagedRead struct {
+	ups []tower.UpdateEntry
+	err error
 }
 
 // stickRead is the boot stick, or why it could not be read.
