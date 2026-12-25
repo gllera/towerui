@@ -207,6 +207,41 @@ func TestCopyXMLFillsEmptyCDROM(t *testing.T) {
 	}
 }
 
+// With two CD-ROMs (a Windows VM keeps its drivers' ISO in the second) only the first takes the
+// ISO and boots first; the second keeps its own and boots no more, since libvirt refuses a boot order
+// used twice.
+func TestCopyXMLFillsOnlyTheFirstCDROM(t *testing.T) {
+	const ctl = "    <controller type='pci' index='0' model='pci-root'/>\n"
+	first := strings.Replace(emptyCDROM, "<readonly/>", "<readonly/>\n      <boot order='2'/>", 1)
+	second := strings.Replace(emptyCDROM, "      <target dev='hda' bus='ide'/>", "      <source file='/mnt/hdd/isos/virtio.iso'/>\n      <target dev='hdb' bus='ide'/>", 1)
+	second = strings.Replace(second, "<readonly/>", "<readonly/>\n      <boot order='3'/>", 1)
+	src := strings.Replace(puckFull(t), ctl, first+second+ctl, 1)
+	x, _, err := tower.CopyXML(tower.CopySpec{Name: "n", UUID: "11111111-2222-4333-8444-555555555555", ISO: "/mnt/hdd/isos/u.iso", SourceXML: src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vm, err := tower.CheckDomainXML(x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cds []string
+	for _, d := range vm.Disks {
+		if d.Device == "cdrom" {
+			cds = append(cds, d.Target+" "+d.Source)
+		}
+	}
+	if !slices.Equal(cds, []string{"hda /mnt/hdd/isos/u.iso", "hdb /mnt/hdd/isos/virtio.iso"}) {
+		t.Errorf("the CD-ROMs are %q", cds)
+	}
+	if strings.Count(x, "<boot order='1'/>") != 1 || strings.Count(x, "<boot order=") != 2 {
+		t.Errorf("the boot orders:\n%s", x)
+	}
+	// no ISO: both are left as they are
+	if x, _, err = tower.CopyXML(tower.CopySpec{Name: "n", UUID: "u", SourceXML: src}); err != nil || strings.Count(x, "<boot order=") != 3 || !strings.Contains(x, "virtio.iso") {
+		t.Errorf("without an ISO: %v\n%s", err, x)
+	}
+}
+
 func TestCopyXMLAppendsCDROM(t *testing.T) {
 	x, _, err := tower.CopyXML(tower.CopySpec{Name: "n", UUID: "u", ISO: "/mnt/hdd/isos/u.iso", SourceXML: puckFull(t)})
 	if err != nil {

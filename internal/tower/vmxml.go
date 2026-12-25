@@ -710,7 +710,7 @@ func BlankXML(s BlankSpec) string {
 }
 
 // CopySpec is a copy of an existing VM: its inactive definition (with --security-info) rewritten
-// for a new name, UUID and disk, with an optional ISO in its CD-ROM.
+// for a new name, UUID and disk, with an optional ISO in its CD-ROM, the first when it has several.
 type CopySpec struct {
 	Name, UUID, ISO string
 	SourceXML       string
@@ -800,6 +800,7 @@ func CopyXML(s CopySpec) (xml string, diskSource string, err error) {
 	// pass 2: the rewrite
 	var out []string
 	inDisk, inCDROM, inMeta := false, false, false
+	nth := 0 // the CD-ROM the line is in: the first takes the ISO and boots before the disk, no other boots
 	for _, l := range src {
 		t := strings.TrimSpace(l)
 		ind := indentOf(l)
@@ -847,13 +848,14 @@ func CopyXML(s CopySpec) (xml string, diskSource string, err error) {
 			continue
 		case strings.HasPrefix(t, "<disk ") && strings.Contains(t, "device='cdrom'"):
 			inCDROM = true
-		case inCDROM && iso != "" && (strings.HasPrefix(t, "<source ") || strings.HasPrefix(t, "<boot ")):
+			nth++
+		case inCDROM && iso != "" && (nth == 1 && strings.HasPrefix(t, "<source ") || strings.HasPrefix(t, "<boot ")):
 			continue
-		case inCDROM && iso != "" && strings.HasPrefix(t, "<target "):
+		case inCDROM && iso != "" && nth == 1 && strings.HasPrefix(t, "<target "):
 			out = append(out, ind+"<source file='"+iso+"'/>")
 		case inCDROM && t == "</disk>":
 			inCDROM = false
-			if iso != "" {
+			if iso != "" && nth == 1 {
 				out = append(out, ind+"  <boot order='1'/>")
 			}
 		}
