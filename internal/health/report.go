@@ -84,9 +84,24 @@ func (r *Report) Verdict(now time.Time) (bool, []string) {
 	}
 	// "standby" is a sleeping disk that smartctl -n standby left asleep (the hdd disks spin down,
 	// 2026-10-19): not a fault, as srv-watchdog judges it, which keeps the values it last read awake.
+	// "ok" says only that smartctl answered: the disk's own verdict is the health value after it.
 	for _, s := range r.Lines["smart"] {
-		if f := strings.Fields(s); len(f) >= 4 && f[3] != "ok" && f[3] != "standby" {
+		f := strings.Fields(s)
+		if len(f) < 4 || f[3] == "standby" {
+			continue
+		}
+		if f[3] != "ok" {
 			reasons = append(reasons, "smart "+f[0]+" "+f[3])
+			continue
+		}
+		verdict := "missing"
+		for _, kv := range f[4:] {
+			if v, ok := strings.CutPrefix(kv, "health="); ok {
+				verdict = v
+			}
+		}
+		if verdict != "PASSED" {
+			reasons = append(reasons, "smart "+f[0]+" health "+verdict)
 		}
 	}
 	return len(reasons) == 0, reasons

@@ -56,6 +56,41 @@ func TestVerdictSmartStandby(t *testing.T) {
 	}
 }
 
+// "ok" says that smartctl answered; the disk's own verdict is the health value after it. The failing
+// lines are the ones towerOS's test of tower-health expects of a failing disk of each class.
+func TestVerdictDiskHealth(t *testing.T) {
+	const ata, nvme = "ata-ST24000NM002H-3KS133_ZZZ00000", "nvme-Corsair_MP600_PRO_XT_00000000000000000000"
+	for _, tc := range []struct{ name, old, new, want string }{
+		{"ata", ata + " ata 1791585927 ok health=PASSED temp=34",
+			ata + " ata 1791585927 ok health=FAILED! temp=47 realloc=8 pending=? offline_unc=0 selftest=fail", "smart " + ata + " health FAILED!"},
+		{"nvme", nvme + " nvme 1791585927 ok health=PASSED temp=34",
+			nvme + " nvme 1791585927 ok health=FAILED! temp=71 media_err=1234 crit_warn=0x04 spare=3 spare_thresh=10 used_pct=101 selftest=none", "smart " + nvme + " health FAILED!"},
+		{"no health value", ata + " ata 1791585927 ok health=PASSED temp=34", ata + " ata 1791585927 ok temp=34", "smart " + ata + " health missing"},
+	} {
+		r, err := Parse([]byte(strings.Replace(good, tc.old, tc.new, 1)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ok, reasons := r.Verdict(time.Unix(1791586947+30, 0)); ok || !slices.Equal(reasons, []string{tc.want}) {
+			t.Errorf("%s: got %v %q, want %q", tc.name, ok, reasons, tc.want)
+		}
+	}
+	// a host whose SMART another monitor reads (the module's smart = off) has no smart line at all
+	var none strings.Builder
+	for l := range strings.Lines(good) {
+		if !strings.HasPrefix(l, "smart ") {
+			none.WriteString(l)
+		}
+	}
+	r, err := Parse([]byte(none.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, reasons := r.Verdict(time.Unix(1791586947+30, 0)); !ok || len(reasons) != 0 {
+		t.Errorf("no smart line: got %v %q, want healthy", ok, reasons)
+	}
+}
+
 func TestVerdictProblems(t *testing.T) {
 	bad := strings.NewReplacer(
 		"zpool_x healthy", "zpool_x degraded",
@@ -65,7 +100,7 @@ func TestVerdictProblems(t *testing.T) {
 		"pstore_records 0", "pstore_records 2",
 		"oom_kill 0", "oom_kill 1",
 		"watchdog0 active", "watchdog0 inactive",
-		"1791585927 ok health=PASSED temp=34\nsmart nvme", "1791585927 fail health=FAILED temp=34\nsmart nvme",
+		"1791585927 ok health=PASSED temp=34\nsmart nvme", "1791585927 error rc=2\nsmart nvme",
 	).Replace(good)
 	r, err := Parse([]byte(bad))
 	if err != nil {
@@ -76,7 +111,7 @@ func TestVerdictProblems(t *testing.T) {
 		t.Fatal("want not ok")
 	}
 	for _, want := range []string{"report is 10m0s old", "zpool_x degraded", "pool hdd DEGRADED", "early fail", "last_shutdown unclean",
-		"pstore_records 2", "oom_kill 1", "watchdog not active", "smart ata-ST24000NM002H-3KS133_ZZZ00000 fail"} {
+		"pstore_records 2", "oom_kill 1", "watchdog not active", "smart ata-ST24000NM002H-3KS133_ZZZ00000 error"} {
 		if !slices.Contains(reasons, want) {
 			t.Errorf("missing reason %q in %q", want, reasons)
 		}
