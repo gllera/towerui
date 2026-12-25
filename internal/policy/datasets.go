@@ -51,7 +51,9 @@ func DatasetParents(st *tower.State) []string {
 // SAFETY: [DS-3] A new dataset is a filesystem under a parent that is itself a filesystem
 // with its key loaded, outside nvme/vms, hdd/backups and nvme/sys, never a zvol; it is refused while
 // the datasets, the mounts or the shares (the records, the probe, the folders round) could not be
-// read completely. (The passphrase, typed twice and 8 characters at least, is the handler's.)
+// read completely. (The passphrase, typed twice and 8 characters at least, is the handler's; that
+// the path it would mount at is free or an empty folder is the check of tower.ArgvCreateDataset's
+// script.)
 // SAFETY: [SH-6] a new dataset is refused where a share's folder would serve it (ShareOver), or
 // where it would mount over the path to a share's folder (ShareAbove).
 func CanDatasetCreate(st *tower.State, parent, name string) (string, error) {

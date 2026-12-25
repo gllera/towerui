@@ -5,14 +5,15 @@
 # argument is last (zfs:destroy:nvme/data, not nvme/data@%). STUB_DOMAINS and STUB_DATASETS are
 # "|"-separated existing names; STUB_XML is what dumpxml prints, STUB_DOMSTATE what domstate prints (shut off
 # unless set), STUB_TYPE what zfs get type prints (volume unless set), STUB_READONLY what zfs get readonly
-# prints (off unless set). zfs keeps towerui:sharemode:<key> per
+# prints (off unless set), STUB_MOUNTPOINT what zfs get mountpoint prints (/mnt/<dataset> unless set). zfs keeps towerui:sharemode:<key> per
 # dataset in $STUB_LOG.sharemode.<key>.<dataset with / as _>: set records it, get -s local prints it, inherit drops it.
 # STUB_MOUNTPOINTS, when set, is the "|"-separated paths (below $TOWERUI_R) that mountpoint -q calls mount points; unset,
 # every path is one. STUB_HOOK="tool:sub" runs STUB_HOOK_CMD with sh -c the first time that call is made, before it
 # answers (a path swapped while a script runs). rm is linked to it only by a test that makes an rm fail (stubRm):
 # once the failures are checked it runs the real rm, found on PATH past the link's own directory.
 # STUB_STDIN, when set, is where zfs load-key leaves the one line it reads from stdin ($STUB_STDIN.load-key), as zfs
-# does, and zfs mount all it was given there ($STUB_STDIN.mount). STUB_TREE, when set, is what zfs list -r prints
+# does, and zfs create and zfs mount all they were given there ($STUB_STDIN.create, $STUB_STDIN.mount);
+# zfs create leaves its umask too ($STUB_STDIN.umask). STUB_TREE, when set, is what zfs list -r prints
 # (name, encryptionroot, keystatus, mounted, tab-separated): zfs get keystatus answers from it, unavailable once
 # zfs unload-key unloaded the dataset or zfs unmount -u unmounted it, an encryption root mounted at or below its
 # argument (recorded in $STUB_LOG.unloaded). A dataset zfs create or zfs clone made exists for zfs list ($STUB_LOG.made).
@@ -36,8 +37,11 @@ if [ "$tool" = rm ]; then
 	exec rm "$@"
 fi
 case "$tool $sub" in
+"zfs create") [ -z "${STUB_STDIN:-}" ] || { cat > "$STUB_STDIN.create"; umask > "$STUB_STDIN.umask"; } ;;
 "zfs load-key") [ -z "${STUB_STDIN:-}" ] || { IFS= read -r l; printf '%s\n' "$l" > "$STUB_STDIN.load-key"; } ;;
 "zfs mount") [ -z "${STUB_STDIN:-}" ] || cat > "$STUB_STDIN.mount" ;;
+esac
+case "$tool $sub" in
 "zfs create" | "zfs clone") [ -z "${STUB_LOG:-}" ] || printf '%s\n' "$last" >> "$STUB_LOG.made" ;;
 esac
 # a define records the domain, so that later dominfo/undefine behave as libvirt does
@@ -62,7 +66,7 @@ case "$tool $sub" in
 "virsh undefine") defined "$last" && exit 0; case "|${STUB_DOMAINS:-}|" in *"|$last|"*) exit 0 ;; *) echo "error: failed to get domain '$last'" >&2; exit 1 ;; esac ;;
 "virsh dumpxml") printf '%s\n' "${STUB_XML:-}" ;;
 "virsh domstate") printf '%s\n\n' "${STUB_DOMSTATE:-shut off}" ;; # virsh ends its output with a blank line
-"zfs get") case " $* " in *" mounted "*) echo "${STUB_MOUNTED:-yes}" ;; *" snapdir "*) echo "${STUB_SNAPDIR:-hidden}" ;; *" readonly "*) echo "${STUB_READONLY-off}" ;; *" type "*) echo "${STUB_TYPE:-volume}" ;;
+"zfs get") case " $* " in *" mounted "*) echo "${STUB_MOUNTED:-yes}" ;; *" snapdir "*) echo "${STUB_SNAPDIR:-hidden}" ;; *" mountpoint "*) echo "${STUB_MOUNTPOINT:-/mnt/$last}" ;; *" readonly "*) echo "${STUB_READONLY-off}" ;; *" type "*) echo "${STUB_TYPE:-volume}" ;;
 	*" keystatus "*) if [ -n "${STUB_LOG:-}" ] && grep -qxF "$last" "$STUB_LOG.unloaded" 2>/dev/null; then echo unavailable
 		else printf '%s' "${STUB_TREE:-}" | awk -F "$(printf '\t')" -v d="$last" '$1 == d { print $3; f = 1 } END { if (!f) print "available" }'; fi ;;
 	*" origin "*) echo "${STUB_ORIGIN:--}" ;;

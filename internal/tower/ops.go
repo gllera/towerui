@@ -357,11 +357,35 @@ func (p DatasetProps) Valid() error {
 	return nil
 }
 
+// newDatasetScript is zfs create for the dataset its last parameter names, with the options before
+// it. zfs mounts a new dataset over whatever its path holds, and says nothing: the files of a plain
+// folder of the parent would be there no more until it is unmounted. So a path that is anything but
+// free or an empty folder is refused first, here, where nothing of towerui's comes between the check
+// and the create. The path is the parent's mountpoint, as zfs passes it on ("legacy" and "none"
+// mount nothing). Only the create reads stdin, which has the passphrase. Exit 2 = refused.
+const newDatasetScript = scriptPrelude + `for DS; do :; done
+PDS=${DS%/*}
+mp=$(zfs get -H -o value mountpoint "$PDS" </dev/null) || refuse "could not read where $PDS mounts"
+case $mp in
+/*)
+	at=${mp%/}/${DS##*/}
+	in=
+	if [ -L "$R$at" ] || { [ -e "$R$at" ] && [ ! -d "$R$at" ]; }; then
+		in=1
+	elif [ -d "$R$at" ]; then
+		in=$(ls -A "$R$at") || refuse "could not list $at"
+	fi
+	[ -z "$in" ] || refuse "$at exists and is not an empty folder: the new dataset would mount over it and hide what it holds; move that away or choose another name" ;;
+esac
+umask 022 # zfs makes the folder it mounts on
+exec zfs create "$@"
+`
+
 // ArgvCreateDataset makes a filesystem with the properties p sets; encrypted, it is its own
 // encryption root with a passphrase read from stdin (keylocation=prompt), exactly as load-key
 // takes it.
 func ArgvCreateDataset(ds string, encrypted bool, p DatasetProps) []string {
-	argv := []string{"zfs", "create"}
+	argv := []string{"sh", "-c", newDatasetScript, "towerui-dataset"}
 	if p.Compression != "" {
 		argv = append(argv, "-o", "compression="+p.Compression)
 	}

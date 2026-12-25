@@ -616,11 +616,12 @@ func TestCreateDatasetProps(t *testing.T) {
 	if err := p.Valid(); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"zfs", "create", "-o", "compression=lz4", "-o", "recordsize=1M", "nvme/photos"}
+	// the script's options and dataset, which it hands to zfs create as they are
+	want := []string{"sh", "-c", newDatasetScript, "towerui-dataset", "-o", "compression=lz4", "-o", "recordsize=1M", "nvme/photos"}
 	if got := ArgvCreateDataset("nvme/photos", false, p); !slices.Equal(got, want) {
 		t.Fatalf("plain argv %q", got)
 	}
-	want = []string{"zfs", "create", "-o", "compression=zstd", "-o", "encryption=on", "-o", "keyformat=passphrase", "-o", "keylocation=prompt", "nvme/vault"}
+	want = []string{"sh", "-c", newDatasetScript, "towerui-dataset", "-o", "compression=zstd", "-o", "encryption=on", "-o", "keyformat=passphrase", "-o", "keylocation=prompt", "nvme/vault"}
 	if got := ArgvCreateDataset("nvme/vault", true, DatasetProps{Compression: "zstd"}); !slices.Equal(got, want) {
 		t.Fatalf("encrypted argv %q", got)
 	}
@@ -648,7 +649,7 @@ func TestCreateDatasetPassphraseOnStdinOnly(t *testing.T) {
 	if err := CreateDataset(context.Background(), f, "nvme/data", "", DatasetProps{}); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(ArgvCreateDataset("nvme/data", false, DatasetProps{}), []string{"zfs", "create", "nvme/data"}) {
+	if !slices.Equal(ArgvCreateDataset("nvme/data", false, DatasetProps{}), []string{"sh", "-c", newDatasetScript, "towerui-dataset", "nvme/data"}) {
 		t.Fatalf("plain argv %q", ArgvCreateDataset("nvme/data", false, DatasetProps{}))
 	}
 	if got := f.Stdin(plain...); len(got) != 0 {
@@ -659,7 +660,7 @@ func TestCreateDatasetPassphraseOnStdinOnly(t *testing.T) {
 	if err := CreateDataset(context.Background(), f, "nvme/vault", "s3cret", DatasetProps{}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"zfs", "create", "-o", "encryption=on", "-o", "keyformat=passphrase", "-o", "keylocation=prompt", "nvme/vault"}
+	want := []string{"sh", "-c", newDatasetScript, "towerui-dataset", "-o", "encryption=on", "-o", "keyformat=passphrase", "-o", "keylocation=prompt", "nvme/vault"}
 	if !slices.Equal(ArgvCreateDataset("nvme/vault", true, DatasetProps{}), want) {
 		t.Fatalf("encrypted argv %q", ArgvCreateDataset("nvme/vault", true, DatasetProps{}))
 	}
