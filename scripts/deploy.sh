@@ -89,12 +89,20 @@ serving() {
   '
 }
 # rollback puts back, with towerui-update --rollback, the build and unit this install replaced,
-# says which build serves now, and exits 1.
+# says which build serves now, and exits 1. As for the install, the updater's own line decides whether
+# the build is back: its restart, after that line, may fail too.
 rollback() {
-  local prev
-  prev=$(ssh -o BatchMode=yes "$host" '"$HOME/.local/bin/towerui-update" --rollback >&2 && "$HOME/.local/bin/towerui" version') ||
-    { echo "deploy: the rollback failed; $version stays installed" >&2; exit 1; }
-  if serving "$prev"; then
+  local out prev rc=0
+  out=$(ssh -o BatchMode=yes "$host" '"$HOME/.local/bin/towerui-update" --rollback') || rc=$?
+  [ -z "$out" ] || printf '%s\n' "$out" >&2
+  prev=$(sed -n 's/^towerui-update: rolled back to //p' <<<"$out")
+  if [ -z "$prev" ] && [ "$rc" = 255 ]; then
+    echo "deploy: the rollback failed (exit 255, ssh's), and which build is in place could not be told: ssh $host .local/bin/towerui version says" >&2
+  elif [ -z "$prev" ]; then
+    echo "deploy: the rollback failed; $version stays installed" >&2
+  elif [ "$rc" != 0 ]; then
+    echo "deploy: rolled back to $prev, but towerui-update failed after that (exit $rc): see to the service on $host" >&2
+  elif serving "$prev"; then
     echo "deploy: rolled back to $prev" >&2
   else
     echo "deploy: rolled back to $prev, which does not serve either" >&2

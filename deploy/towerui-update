@@ -15,7 +15,8 @@ unit=$HOME/.config/systemd/user/towerui.service
 # --rollback makes it (0700, as towerui does) before the unit is installed or restarted
 state=$HOME/.local/state/towerui
 restart() {
-  if systemctl --user is-enabled --quiet towerui 2>/dev/null; then
+  # one started by hand but not enabled too: it would go on serving the build that was replaced
+  if systemctl --user is-enabled --quiet towerui 2>/dev/null || systemctl --user is-active --quiet towerui; then
     systemctl --user restart towerui
     # the status is shown, not judged: a service that is not up is deploy.sh's to find and undo
     systemctl --user --no-pager status towerui | head -5 || true
