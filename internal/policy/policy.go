@@ -105,16 +105,22 @@ func refuseSys(st *tower.State, ds string) error {
 	return refuse("%s is towerOS's own state", ds)
 }
 
-// vmOrRefuse is the VM name. A virsh list that failed leaves no VMs, which says nothing about name:
-// the refusal is then the list's.
+// vmOrRefuse is the VM an action is for. Every rule on one VM's action starts here. A virsh list
+// that failed leaves no VMs, which says nothing about name: the refusal is then the list's.
+//
+// SAFETY: [VM-11] No action on a VM whose name virsh would take for the ID or the UUID of another.
 func vmOrRefuse(st *tower.State, name string) (*tower.VM, error) {
-	if vm := st.VM(name); vm != nil {
-		return vm, nil
+	vm := st.VM(name)
+	if vm == nil {
+		if err := partial(st, false, "vms"); err != nil {
+			return nil, err
+		}
+		return nil, refuse("no VM named %q", name)
 	}
-	if err := partial(st, false, "vms"); err != nil {
-		return nil, err
+	if err := tower.VirshName(name); err != nil {
+		return nil, refuse("%v", err)
 	}
-	return nil, refuse("no VM named %q", name)
+	return vm, nil
 }
 
 // SAFETY: [VM-1] A PCI device passed through (a hostdev) runs in one VM at a time: a VM is not
@@ -446,7 +452,8 @@ func CanShutdown(st *tower.State, name string) error {
 
 // CanForceOff: anything but shut off can be forced off (virsh destroy ends any active domain), an
 // unread VM included, so a paused, pmsuspended or crashed VM, which blocks Restart and Power off
-// and which Shut down does not take, always has a way out.
+// and which Shut down does not take, always has a way out (but for one virsh cannot be given the name
+// of, VM-11: it could force another off).
 //
 // SAFETY: [VM-3] Force off (virsh destroy) takes a VM in any state but shut off. (The VM's name
 // typed back is the handler's.)
@@ -731,7 +738,11 @@ func CanRollback(st *tower.State, ds, snap string) (string, error) {
 	if owner == "" {
 		return "", refuse("%s is not the dataset of exactly one VM (owners: %s)", ds, strings.Join(st.DatasetOwners(ds), ", "))
 	}
-	if vm := st.VM(owner); vm.Active() {
+	vm, err := vmOrRefuse(st, owner)
+	if err != nil {
+		return "", err
+	}
+	if vm.Active() {
 		return "", refuse("%s is %s; shut it off before rolling back", owner, vm.State)
 	}
 	// a rollback changes ds itself, not a clone that only takes its key from it

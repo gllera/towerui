@@ -510,11 +510,13 @@ func (s *Server) vmXMLPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d := vmXMLData{Name: name}
-		xml, err := s.sourceXML(r.Context(), name)
+		err := tower.VirshName(name) // or the text could be another VM's
+		if err == nil {
+			d.XML, err = s.sourceXML(r.Context(), name)
+		}
 		if err != nil {
 			d.Error = err.Error()
 		}
-		d.XML = xml
 		if err := policy.CanEdit(st, name, s.opt.Protected); err != nil {
 			d.ReadOnly, d.Error = true, err.Error()
 		}

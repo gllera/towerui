@@ -116,7 +116,7 @@ type vmRow struct {
 	Startable  bool     // policy.CanStart: Start on its row and in its panel
 	NoStart    string   // shut off, and why it cannot start now (its lock apart, which Locked says)
 	UnlockTo   bool     // policy.CanUnlockStart: its one locked disk is unlocked and it starts in one go
-	Frozen     bool     // Tower is on its way down: the panel offers no action
+	Frozen     string   // why the panel offers no action: Tower is on its way down, or virsh cannot be given the VM's name
 	Asked      string   // how long ago it was asked to shut down from here, "" when it was not
 	Stopping   bool     // asked less than stopPatience ago: on its way down, whatever libvirt says
 }
@@ -160,6 +160,9 @@ func buildVMRows(st *tower.State, protected []string, autoLock bool, stops map[s
 		default:
 			rows[i].Asked, rows[i].Stopping = fmtAgo(ago), ago < stopPatience
 		}
+		if err := tower.VirshName(n); err != nil {
+			rows[i].freeze(err.Error())
+		}
 	}
 	return rows
 }
@@ -184,9 +187,9 @@ func (v *vmRow) setStart(st *tower.State) {
 	}
 }
 
-// freeze takes back what the row and its panel offer.
-func (v *vmRow) freeze() {
-	v.Frozen, v.Startable, v.UnlockTo, v.Stoppable, v.Switchable, v.Editable, v.Deletable = true, false, false, false, false, false, false
+// freeze takes back what the row and its panel offer, which then says why.
+func (v *vmRow) freeze(why string) {
+	v.Frozen, v.Startable, v.UnlockTo, v.Stoppable, v.Switchable, v.Editable, v.Deletable = why, false, false, false, false, false, false
 	v.NoStart = ""
 }
 

@@ -24,6 +24,27 @@ func ValidVM(s string) error {
 	return nil
 }
 
+// virshTakes is true for a name virsh does not look up as one. It finds a domain by ID, any number
+// (that of a running VM), then by UUID, 32 hex digits spaced to 36 characters with dashes or spaces
+// (libvirt's parser takes either), and only then by name.
+func virshTakes(name string) bool {
+	if strings.Trim(name, "0123456789") == "" {
+		return true
+	}
+	return len(name) == 36 && hex32Re.MatchString(strings.NewReplacer("-", "", " ", "").Replace(name))
+}
+
+var hex32Re = regexp.MustCompile(`^[0-9A-Fa-f]{32}$`)
+
+// VirshName refuses the name of a VM no command can be trusted to reach: virsh would act on the VM
+// that has that ID or UUID, when there is one.
+func VirshName(name string) error {
+	if virshTakes(name) {
+		return fmt.Errorf("virsh takes the name %q for the ID or the UUID of a VM, so a command could act on another VM; rename this one on Tower (virsh domrename, given its UUID)", name)
+	}
+	return nil
+}
+
 func ValidDataset(s string) error {
 	parts := strings.Split(s, "/")
 	if parts[0] != "nvme" && parts[0] != "hdd" {
@@ -68,6 +89,9 @@ func ValidNewVM(s string) error {
 	}
 	if s == "new" {
 		return fmt.Errorf("invalid VM name %q: it is the New VM page's path", s)
+	}
+	if virshTakes(s) {
+		return fmt.Errorf("invalid VM name %q: virsh would take it for the ID or the UUID of a VM", s)
 	}
 	return nil
 }

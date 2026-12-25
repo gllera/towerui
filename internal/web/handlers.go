@@ -75,7 +75,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		}
 		if down { // every action is refused until Tower is back (PWR-5)
 			for i := range d.VMs {
-				d.VMs[i].freeze()
+				d.VMs[i].freeze("Tower is on its way down: nothing can be done here until it is back.")
 			}
 			d.Power = powerView{Restart: "Tower is on its way down", PowerOff: "Tower is on its way down"}
 		} else {
@@ -171,7 +171,7 @@ func bootStarts(st *tower.State, start []string) (mark, unmark, all []string) {
 		switch {
 		case ticked && !vm.Once:
 			mark = append(mark, vm.Name)
-		case !ticked && vm.Once && !vm.Autostart && tower.ValidVM(vm.Name) == nil:
+		case !ticked && vm.Once && !vm.Autostart && tower.ValidVM(vm.Name) == nil && tower.VirshName(vm.Name) == nil:
 			unmark = append(unmark, vm.Name)
 		}
 		if ticked || vm.Autostart {

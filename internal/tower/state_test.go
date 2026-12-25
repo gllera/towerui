@@ -57,6 +57,25 @@ func TestGather(t *testing.T) {
 	}
 }
 
+// virsh takes a VM named 3 for the VM with ID 3 while one runs: what it then prints is another VM's,
+// so the VM named 3 is one that could not be read, not a VM with the other's state and UUID.
+func TestGatherRefusesAnotherVMsDefinition(t *testing.T) {
+	f := towertest.NewFake()
+	f.Set(runner.Result{Stdout: []byte(towertest.VirshListOut + "3\n")}, tower.ArgvVirshList...)
+	f.Set(runner.Result{Stdout: []byte(towertest.Dominfo["gateway"])}, tower.ArgvDominfo("3")...)
+	f.Set(runner.Result{Stdout: []byte(towertest.DumpXML["gateway"])}, tower.ArgvDumpXML("3")...)
+	st := gather(t, f)
+	if got := st.Errors[tower.VMKey("3")]; !strings.Contains(got, `virsh answered with the VM "gateway"`) {
+		t.Errorf("the error is %q", got)
+	}
+	if vm := st.VM("3"); vm == nil || vm.State != "unknown" || vm.UUID != "" || vm.Autostart {
+		t.Errorf("read as %+v", vm)
+	}
+	if len(st.Errors) != 1 {
+		t.Errorf("errors: %v", st.Errors)
+	}
+}
+
 // shortCalls is f's calls as a failure shows them: a script by its $0 and parameters.
 func shortCalls(f *runnertest.Fake) [][]string {
 	var out [][]string

@@ -86,7 +86,7 @@
   <p class="readout"><span><b>{{$v.Status}}</b></span><span>{{kib $v.MemoryKiB}}</span><span>{{$v.VCPUs}} vCPU</span></p>
   {{with $v.Asked}}<p class="muted">{{if $v.Stopping}}Asked to shut down {{.}} ago; it runs until its guest has gone off.
   {{- else}}Asked to shut down {{.}} ago and still running: its guest may not act on the request. Ask again, or force it off.{{end}}</p>
-  {{end}}{{if $v.Frozen}}<p class="lockline">{{icon "warn"}}<span>Tower is on its way down: nothing can be done here until it is back.</span></p>
+  {{end}}{{if $v.Frozen}}<p class="lockline">{{icon "warn"}}<span>{{$v.Frozen}}</span></p>
   {{- else}}{{if $v.Active}}<div class="power">
     {{- if and $v.Stoppable (not $v.Stopping)}}
     <form method="post" action="/vm/{{pathEsc $n}}/shutdown"><button>Shut down</button></form>{{end}}

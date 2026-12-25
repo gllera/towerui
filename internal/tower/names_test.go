@@ -49,6 +49,29 @@ func TestValidNames(t *testing.T) {
 	}
 }
 
+// virsh takes a name for the ID of a running VM, then for a UUID, and only then for a name: libvirt
+// 12.3 finds the VM with ID 1 under "1" and "01", and one by its UUID in either case, or with spaces
+// for the dashes. A VM so named is one no command can be trusted to reach.
+func TestVirshNameIsNoIDOrUUID(t *testing.T) {
+	const uuid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	for _, bad := range []string{"1", "007", "4294967297", uuid, strings.ToUpper(uuid), strings.ReplaceAll(uuid, "-", " ")} {
+		if err := VirshName(bad); err == nil {
+			t.Errorf("%q is taken for a name", bad)
+		}
+		if err := ValidVM(bad); err != nil {
+			t.Errorf("a VM made elsewhere may be named %q: %v", bad, err)
+		}
+		if err := ValidNewVM(bad); err == nil {
+			t.Errorf("a new VM may be named %q", bad)
+		}
+	}
+	for _, ok := range []string{"gateway", "Desktop 11", "1a", "7.2", "0x1", strings.ReplaceAll(uuid, "-", ""), uuid + "0", "g" + uuid[1:]} {
+		if err := VirshName(ok); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+}
+
 func TestHumanBytes(t *testing.T) {
 	for in, want := range map[uint64]string{0: "0 B", 1023: "1023 B", 1536: "1.5 KiB", 31457280 * 1024: "30.0 GiB", 23983097380864: "21.8 TiB"} {
 		if got := HumanBytes(in); got != want {

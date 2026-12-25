@@ -293,6 +293,34 @@ func TestCanStartOnceNeedsANameItCanSend(t *testing.T) {
 	refused(t, CanStartOnce(st, "sm*ll"), "invalid VM name")
 }
 
+// virsh would take the name for an ID or a UUID, and act on the VM that has it: a VM so named gets no
+// action at all, Force off included, whatever its state.
+func TestNoActionOnAVMVirshTakesForAnother(t *testing.T) {
+	const uuid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	for _, name := range []string{"3", uuid} {
+		for _, state := range []string{"shut off", "running"} {
+			st := bootScene()
+			st.VM("puck.v2").State = "shut off" // or it stops the restart first
+			vm := st.VM("small")
+			vm.Name, vm.State = name, state
+			vm.Disks = []tower.Disk{{Device: "disk", Source: tower.VMZvolDev(name), Target: "vda"}}
+			st.Datasets = append(st.Datasets, tower.Dataset{Name: tower.VMDataset(name)},
+				tower.Dataset{Name: tower.VMZvol(name), Volume: true, Snapshots: []tower.Snapshot{{Dataset: tower.VMZvol(name), Name: "ui-1"}}})
+			_, rollback := CanRollback(st, tower.VMZvol(name), "ui-1")
+			for action, err := range map[string]error{
+				"start": CanStart(st, name), "start once": CanStartOnce(st, name), "shutdown": CanShutdown(st, name), "force off": CanForceOff(st, name),
+				"autostart on": CanAutostart(st, name, true), "autostart off": CanAutostart(st, name, false),
+				"unlock and start": CanUnlockStart(st, tower.VMZvol(name), name), "restart": CanRestart(st, []string{name}),
+				"copy": CanCopy(st, name, "cp"), "edit": CanEdit(st, name, nil), "delete": CanDelete(st, name, nil), "rollback": rollback,
+			} {
+				if err == nil || !strings.Contains(err.Error(), "takes the name") {
+					t.Errorf("%s of %q, %s: %v", action, name, state, err)
+				}
+			}
+		}
+	}
+}
+
 func TestCanRestart(t *testing.T) {
 	off := func(st *tower.State) { st.VM("puck.v2").State = "shut off" }
 	for name, c := range map[string]struct {

@@ -10,6 +10,7 @@ import (
 	"github.com/gllera/towerui/internal/policy"
 	"github.com/gllera/towerui/internal/runner"
 	"github.com/gllera/towerui/internal/tower"
+	"github.com/gllera/towerui/internal/towertest"
 )
 
 // vmPanel is a VM's panel on the overview, from its popover to the end of its row.
@@ -152,5 +153,56 @@ func TestVMPanelUnreadWithALockedDisk(t *testing.T) {
 	}
 	if !strings.Contains(panel, `name="dataset" value="nvme/vms/puck/disk0"`) {
 		t.Errorf("the unlock is not for puck's disk:\n%s", panel)
+	}
+}
+
+// addVM3 adds a shut-off VM named 3, a name virsh takes for the ID of a running VM, with the mark to
+// start once set by hand.
+func addVM3(ts *testServer) {
+	ts.fake.Set(runner.Result{Stdout: []byte(towertest.VirshListOut + "3\n")}, tower.ArgvVirshList...)
+	defined(ts, "3", tower.BlankXML(tower.BlankSpec{Name: "3", MemoryGiB: 1, VCPUs: 1}))
+	ts.fake.Set(runner.Result{Stdout: []byte("Name:           3\nState:          shut off\nAutostart:      disable\nAutostart Once: enable\n")}, tower.ArgvDominfo("3")...)
+}
+
+// A VM whose name virsh takes for another VM's ID gets no action, and its panel says why: here virsh
+// still answers with the VM itself, since no VM runs with that ID now.
+func TestVMPanelOfANameVirshTakesForAnID(t *testing.T) {
+	ts := newTestServer(t)
+	addVM3(ts)
+	panel, offers := offersMatchPolicy(t, ts, "3")
+	if offers != "" {
+		t.Errorf("offers %q", offers)
+	}
+	if !strings.Contains(panel, `virsh takes the name &#34;3&#34; for the ID or the UUID of a VM`) || strings.Contains(panel, "Tower is on its way down") {
+		t.Errorf("the panel does not say why:\n%s", panel)
+	}
+	if strings.Contains(panel, "try again") || strings.Contains(panel, "shut it off first") {
+		t.Errorf("the panel gives a reason that is not so:\n%s", panel)
+	}
+}
+
+// Nothing is sent to Tower for a VM so named: not the action, not the restart's mark, and not the
+// read of its definition with its secrets, which would be another VM's.
+func TestNoCommandForANameVirshTakesForAnID(t *testing.T) {
+	ts := newTestServer(t)
+	addVM3(ts)
+	for _, action := range []string{"start", "shutdown", "forceoff", "autostart", "delete", "copy/preview", "copy", "xml"} {
+		w := ts.do("POST", "/vm/3/"+action, url.Values{"confirm": {"3"}, "name": {"cp"}, "xml": {"<domain/>"}, "on": {"1"}}, true)
+		if ranUnderLock(ts) {
+			t.Fatalf("%s: ran on Tower", action)
+		}
+		if w.Code == 404 {
+			t.Errorf("%s: no such route", action)
+		}
+	}
+	if w := ts.do("GET", "/vm/3/xml", nil, true); !strings.Contains(w.Body.String(), "virsh takes the name") {
+		t.Errorf("the XML page does not say why: %s", w.Body)
+	}
+	if runs(ts, tower.ArgvDumpXMLSecure("3")) != 0 {
+		t.Error("read a definition with its secrets")
+	}
+	setDominfo(ts, "puck.v2", "shut off")
+	if w := restart(t, ts, tower.PowerPlan{}); w.Code != 200 {
+		t.Errorf("restart: %q", errOf(t, w))
 	}
 }
