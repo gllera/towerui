@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"syscall"
 	"time"
 )
 
@@ -30,6 +31,10 @@ func (l Local) Run(ctx context.Context, argv []string, stdin []byte) (Result, er
 		life = context.WithoutCancel(ctx)
 	}
 	cmd := exec.CommandContext(life, argv[0], argv[1:]...)
+	if IsRead(ctx) { // killed as a group: a child of a script left behind would hold the pipes, and run on
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	}
 	cmd.WaitDelay = 2 * time.Second // grandchildren holding the pipes must not block Wait forever
 	if l.WaitDelay > 0 {
 		cmd.WaitDelay = l.WaitDelay

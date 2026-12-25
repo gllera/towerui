@@ -146,3 +146,25 @@ head -c 200000 /dev/zero && head -c 200000 /dev/zero >&2 && : >"$1/ended"`
 	}
 	within(t, 10*time.Second, "its process to be reaped", func() bool { return !exists(filepath.Join("/proc", strings.TrimSpace(string(pid)))) })
 }
+
+// A read given up on is killed with every process it started, as sshd's signal kills a session's: a
+// child left behind would run on for each read of a page that refreshes itself.
+func TestLocalKillsAReadWithItsChildren(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	const script = `sleep 20 & echo $! >"$1/child"; : >"$1/begun"; wait`
+	if _, err := localGivenUp(t, WithRead(context.Background()), dir, script); !errors.Is(err, ErrTransport) {
+		t.Fatalf("got %v, want ErrTransport", err)
+	}
+	child, err := os.ReadFile(filepath.Join(dir, "child"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	within(t, 10*time.Second, "the read's child to end", func() bool { return !running(strings.TrimSpace(string(child))) })
+}
+
+// running reports whether the process pid runs: one that has ended and is not reaped yet does not.
+func running(pid string) bool {
+	stat, err := os.ReadFile(filepath.Join("/proc", pid, "stat"))
+	return err == nil && !strings.Contains(string(stat), ") Z ")
+}

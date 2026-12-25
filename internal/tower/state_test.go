@@ -273,6 +273,32 @@ func TestGatherHungCommandFailsOnlyItsSection(t *testing.T) {
 	}
 }
 
+// In local mode a hung child of a script read (pdbedit, in the shares probe) is one hung command too: it
+// is killed with the script, at the script's own deadline, and fails the shares alone.
+func TestGatherHungChildOfALocalReadFailsOnlyItsSection(t *testing.T) {
+	stubRoot(t)
+	t.Setenv("STUB_HOOK", "pdbedit:-L")
+	t.Setenv("STUB_HOOK_CMD", "sleep 20")
+	probe := tower.ArgvShareProbe(tower.DefaultSMBFile, tower.DefaultNFSFile)
+	f := towertest.NewFake()
+	f.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
+		if !slices.Equal(argv, probe) {
+			return runner.Result{}, false, nil
+		}
+		res, err := runner.Local{}.Run(ctx, argv, nil)
+		return res, true, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	st, err := tower.Gather(ctx, f)
+	if err != nil {
+		t.Fatalf("a hung command must not fail Gather: %v", err)
+	}
+	if got := st.Errors["shares"]; !strings.HasPrefix(got, "towerui-probe ") || !strings.Contains(got, " timed out after ") || len(st.Errors) != 1 {
+		t.Fatalf("errors %v, want only the shares' timeout", st.Errors)
+	}
+}
+
 // isVMCommand is a VM round's command: a VM's dominfo or dumpxml.
 func isVMCommand(argv []string) bool {
 	return len(argv) > 1 && argv[0] == "virsh" && (argv[1] == "dominfo" || argv[1] == "dumpxml")
