@@ -186,6 +186,29 @@ func TestUpdatesWithoutTheStick(t *testing.T) {
 	}
 }
 
+// A listing that failed, or a Tower that is down, is no word on what is staged: the page says that it
+// could not be read, and not that there is nothing.
+func TestUpdatesWithoutTheStagedList(t *testing.T) {
+	const unread, none = `<p class="muted">Could not be read</p>`, "Nothing staged in " + tower.UpdatesDir
+	ts := newTestServer(t)
+	ts.fake.Set(runner.Result{Exit: 2, Stderr: []byte("Input/output error")}, tower.ArgvUpdates...)
+	if body := pageOf(t, ts, "/updates"); !strings.Contains(body, "Input/output error") || !strings.Contains(body, unread) || strings.Contains(body, none) {
+		t.Errorf("the listing failed: %s", body)
+	}
+	ts.fake.Func = func(context.Context, []string) (runner.Result, bool, error) {
+		return runner.Result{}, true, runner.ErrTransport
+	}
+	_, staged, _ := strings.Cut(pageOf(t, ts, "/updates"), "<h2>Staged towerOS versions</h2>")
+	if !strings.Contains(staged, unread) || strings.Contains(staged, none) {
+		t.Errorf("Tower is down: %s", staged)
+	}
+	ts.fake.Func = nil
+	ts.fake.Set(runner.Result{}, tower.ArgvUpdates...)
+	if body := pageOf(t, ts, "/updates"); strings.Contains(body, unread) || !strings.Contains(body, none) {
+		t.Errorf("nothing is staged: %s", body)
+	}
+}
+
 // The staged versions older than the running one fold away, by date and number.
 func TestUpdatesFoldsOlderVersions(t *testing.T) {
 	ts := newTestServer(t)

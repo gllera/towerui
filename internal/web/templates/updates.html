@@ -53,7 +53,7 @@
 {{- range .Data.Staged}}
 {{template "staged" .}}
 {{- else}}
-<p class="muted">{{if .Data.Older}}Nothing newer than what runs{{else}}Nothing staged in /mnt/hdd/backups/toweros.{{end}}</p>
+<p class="muted">{{if .Data.Unlisted}}Could not be read{{else if .Data.Older}}Nothing newer than what runs{{else}}Nothing staged in /mnt/hdd/backups/toweros.{{end}}</p>
 {{- end}}
 {{- with .Data.Older}}
 <details class="card"><summary>Older versions ({{len .}})</summary>

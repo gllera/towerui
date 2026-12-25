@@ -27,6 +27,7 @@ type updatesData struct {
 	StickErr      string
 	Switch        bool // a settings switch is not kept yet: tower-update and tower-config refuse until it is
 	Trial         *trialView
+	Unlisted      bool        // the staged versions could not be read
 	Staged, Older []stagedRow // Older: older than the version that runs
 }
 
@@ -184,6 +185,7 @@ func (s *Server) updatesPage(w http.ResponseWriter, r *http.Request) {
 	if read.err != nil && !down {
 		d.StickErr = read.err.Error()
 	}
+	d.Unlisted = list.err != nil
 	d.Staged, d.Older = buildStaged(list.ups, read.Stick)
 	now := s.opt.Now()
 	if read.err == nil {
