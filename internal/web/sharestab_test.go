@@ -310,6 +310,20 @@ func TestSharesNew(t *testing.T) {
 	}
 }
 
+// A client typed twice is recorded once.
+func TestSharesNewClientTwice(t *testing.T) {
+	ts := newTestServer(t)
+	setProbe(ts, strings.Replace(towertest.ShareProbeOut, "nfs-tools=0\nnfs=0", "nfs-tools=1\nnfs=1", 1))
+	answerScript(ts, "towerui-share", runner.Result{})
+	w := ts.do("POST", "/shares/new", url.Values{"name": {"New"}, "path": {"/mnt/hdd/tank/New"}, "nfs_on": {"1"}, "clients": {"192.0.2.4, nas.lan 192.0.2.4 NAS.LAN"}}, true)
+	if errOf(t, w) != "" {
+		t.Fatal(errShown(t, w))
+	}
+	if got := shareScripts(ts)[0]; !slices.Contains(got, "name=New path=New nfs=ro clients=192.0.2.4;nas.lan") {
+		t.Fatalf("recorded %q", got[8:])
+	}
+}
+
 // A refused share runs nothing and says why; a malformed name or folder is answered before
 // anything is audited (the line would carry whatever was typed).
 func TestSharesNewRefused(t *testing.T) {

@@ -141,6 +141,21 @@ func TestRenderFolderSharesNFS(t *testing.T) {
 	}
 }
 
+// exportfs -ra fails on a client given twice for one folder, and names are the same whatever their
+// case: a record that repeats one is exported to it once.
+func TestRenderFolderSharesNFSClientTwice(t *testing.T) {
+	st := gather(t, towertest.NewFake())
+	st.Shares.Records = []tower.ShareRecord{{Holder: "hdd/tank", Key: "t", Value: "name=t path=. nfs=ro clients=nas.lan;192.0.2.4;NAS.lan;192.0.2.4", Folder: "/mnt/hdd/tank"}}
+	got, err := tower.RenderFolderShares(st, "nfs", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const opts = "(ro,sync,no_subtree_check,all_squash,anonuid=65534,anongid=100)"
+	if want := "\"/mnt/hdd/tank\" nas.lan" + opts + " 192.0.2.4" + opts + "\n"; !strings.HasSuffix(got, want) {
+		t.Errorf("got\n%s\nwant the line\n%s", got, want)
+	}
+}
+
 func TestRenderFolderSharesLeavesOut(t *testing.T) {
 	st := gather(t, towertest.NewFake())
 	add := func(holder, key, value, folder string, missing bool) {

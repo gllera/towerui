@@ -332,7 +332,7 @@ func folderForm(r *http.Request, name string) (tower.FolderShare, error) {
 			Comment: strings.TrimSpace(r.PostFormValue("comment")), Hidden: r.PostFormValue("browseable") == ""}
 	}
 	if r.PostFormValue("nfs_on") == "1" {
-		s.NFS = &tower.NFSShare{Clients: listItems(r.PostFormValue("clients")), RW: r.PostFormValue("nfs_access") == "rw"}
+		s.NFS = &tower.NFSShare{Clients: tower.UniqueClients(listItems(r.PostFormValue("clients"))), RW: r.PostFormValue("nfs_access") == "rw"}
 	}
 	if s.SMB == nil && s.NFS == nil {
 		return s, &policy.Refusal{Msg: "turn on SMB, NFS or both"}

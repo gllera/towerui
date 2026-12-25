@@ -80,6 +80,18 @@ type NFSShare struct {
 	RW      bool
 }
 
+// UniqueClients is l with each client once, the first time it is named: exportfs -ra fails on one
+// given twice for a folder, a name in another case included.
+func UniqueClients(l []string) []string {
+	var out []string
+	for _, c := range l {
+		if !slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, c) }) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // tokens splits a property value into its key=value pairs, each key once.
 func tokens(v string) (map[string]string, error) {
 	m := map[string]string{}
@@ -355,7 +367,7 @@ func renderNFS(b *strings.Builder, mp string, s NFSShare, acct *Account) {
 		access = "rw"
 	}
 	b.WriteString(mp)
-	for _, c := range s.Clients {
+	for _, c := range UniqueClients(s.Clients) {
 		fmt.Fprintf(b, " %s(%s,sync,no_subtree_check,all_squash,anonuid=%d,anongid=%d)", c, access, acct.UID, acct.GID)
 	}
 	b.WriteString("\n")
