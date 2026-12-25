@@ -179,6 +179,20 @@ func TestSnapshotCreate(t *testing.T) {
 	if errOf(t, w) != "" || !slices.ContainsFunc(ts.fake.Calls(), func(c []string) bool { return slices.Equal(c, argv) }) {
 		t.Fatalf("err %q calls %q", errOf(t, w), ts.fake.Calls())
 	}
+	// Desktop 11 below nvme/vms has this minute's name: zfs takes a recursive snapshot everywhere or
+	// nowhere, so the name must be free on every dataset below.
+	argv = locked("zfs", "snapshot", "-r", "nvme/vms@ui-20261010-1200-2")
+	ts.fake.Set(runner.Result{}, argv...)
+	w = ts.do("POST", "/snapshot/create", url.Values{"dataset": {"nvme/vms"}, "recursive": {"on"}}, true)
+	if errOf(t, w) != "" || runs(ts, argv) == 0 {
+		t.Fatalf("a name taken below: err %q", errOf(t, w))
+	}
+	argv = locked("zfs", "snapshot", "nvme/vms@ui-20261010-1200")
+	ts.fake.Set(runner.Result{}, argv...)
+	w = ts.do("POST", "/snapshot/create", url.Values{"dataset": {"nvme/vms"}}, true)
+	if errOf(t, w) != "" || runs(ts, argv) == 0 {
+		t.Fatalf("not recursive, the name below is no matter: err %q", errOf(t, w))
+	}
 	before := len(ts.fake.Calls())
 	w = ts.do("POST", "/snapshot/create", url.Values{"dataset": {"hdd"}, "recursive": {"on"}}, true)
 	if errOf(t, w) == "" {

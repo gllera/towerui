@@ -447,7 +447,15 @@ func (s *Server) snapshotCreate(w http.ResponseWriter, r *http.Request) {
 		if err := policy.CanSnapshotCreate(st, ds, recursive); err != nil {
 			return outcome{}, err
 		}
-		snap := tower.UISnapshotName(s.opt.Now(), st.SnapshotsBeside(ds))
+		taken := st.SnapshotsBeside(ds)
+		if recursive { // the name must be free on every dataset below too, or zfs makes none
+			for _, d := range st.Datasets {
+				if tower.Within(d.Name, ds) {
+					taken = append(taken, d.Snapshots...)
+				}
+			}
+		}
+		snap := tower.UISnapshotName(s.opt.Now(), taken)
 		m.Target = ds + "@" + snap
 		return outcome{Msg: "created " + m.Target}, s.run(r, 60*time.Second, tower.ArgvSnapshot(ds, snap, recursive))
 	})
