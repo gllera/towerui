@@ -1244,6 +1244,31 @@ func TestSweepRetriesARepairTheLinkLostNextMinute(t *testing.T) {
 
 // A share whose folder went missing is left out of the files: the sweep writes them once without
 // it and then finds nothing to do (no repair loop).
+// At a boot towerui may read Tower before hdd is imported: the sweep leaves the files, which hold
+// hdd's shares, as they are.
+func TestSweepWaitsForThePoolAtBoot(t *testing.T) {
+	without := func(out string) string {
+		var b strings.Builder
+		for line := range strings.Lines(out) {
+			if !strings.HasPrefix(line, "hdd") {
+				b.WriteString(line)
+			}
+		}
+		return b.String()
+	}
+	ts := newTestServer(t)
+	ts.opt.ShareRepair = true
+	setProbe(ts, nfsUp)
+	answerScript(ts, "towerui-share", runner.Result{})
+	ts.fake.Set(runner.Result{Stdout: []byte(without(towertest.ZfsListOut))}, tower.ArgvZfsList...)
+	ts.fake.Set(runner.Result{Stdout: []byte(without(towertest.MountsOut))}, tower.ArgvMounts...)
+	ts.fake.Set(runner.Result{}, tower.ArgvShareRecords...)
+	ts.Sweep(context.Background())
+	if got := shareScripts(ts); len(got) != 0 {
+		t.Fatalf("hdd is not imported, and the sweep ran %q", shownCalls(got))
+	}
+}
+
 func TestSweepNoLoopOnMissingFolder(t *testing.T) {
 	ts := newTestServer(t)
 	setFolders(ts, "missing /mnt/hdd/studio/Gallery Frames\ndir /mnt/hdd/tank\n")
