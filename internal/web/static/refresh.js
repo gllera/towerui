@@ -37,12 +37,24 @@
 
   const style = (doc) => doc.querySelector('link[rel=stylesheet]')?.getAttribute('href');
 
-  // swap puts the new main in the old one's place, the keyboard's focus on the button it was on.
+  // tips are the tips (.info) on the row e is in, in m: a VM's or a pool's by its name, the host's own.
+  // A tip's words change from one refresh to the next, so its place on its row is what finds it again.
+  const row = (e) => {
+    const r = e.closest('li,section');
+    return r?.querySelector('.name')?.firstChild.textContent ?? r?.className;
+  };
+  const tips = (m, e) => [...m.querySelectorAll('.info')].filter((t) => row(t) === row(e));
+
+  // swap puts the new main in the old one's place, the keyboard's focus on the button it was on. A
+  // tip shows while it has the focus, and keeps it too: it stays open for who reads it, and a tip
+  // left open does not stop the page from refreshing.
   const swap = (doc, page) => {
-    const at = document.activeElement?.closest('main') && document.activeElement.outerHTML;
+    const at = document.activeElement?.closest('main *');
+    const same = at && ([...page.querySelectorAll('a,button,summary')].find((e) => e.outerHTML === at.outerHTML) ??
+      tips(page, at)[tips(main(), at).indexOf(at)]);
     document.title = doc.title;
     main().replaceWith(page);
-    if (at) [...page.querySelectorAll('a,button,summary')].find((e) => e.outerHTML === at)?.focus({preventScroll: true});
+    same?.focus({preventScroll: true});
     if (page.dataset.refresh) again(page.dataset.refresh * 1000);
   };
 
