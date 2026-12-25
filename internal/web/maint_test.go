@@ -90,9 +90,10 @@ func TestLastScanBesideScrubButton(t *testing.T) {
 	// Errors or repairs turn the icon red and are marked in the tip; a canceled scrub and a
 	// never-scrubbed pool get the dim icon and say so.
 	for line, wants := range map[string][]string{
-		"scrub repaired 1.5M in 00:00:12 with 2 errors on Sat Oct 10 10:00:00 2026": {`<button class="scan bad" popovertarget="scrub-hdd" title="Scrub hdd" aria-label="Scrub hdd: Last scrub 2026-10-10 10:00, took 12s, 2 errors, repaired 1.5M">` + scanBadSVG, "<span>took 12s</span>", `<span class="bad">2 errors</span>`, `<span class="bad">repaired 1.5M</span>`},
-		"scrub repaired 64K in 00:00:12 with 0 errors on Sat Oct 10 10:00:00 2026":  {`<button class="scan bad" `, `<span>0 errors</span><span class="bad">repaired 64K</span>`},
-		"scrub canceled on Sat Oct 10 10:00:00 2026":                                {`<button class="scan idle" popovertarget="scrub-hdd" title="Scrub hdd" aria-label="Scrub hdd: Last scrub canceled 2026-10-10 10:00">` + scanIdleSVG + `</button>`, `<p class="scanlines"><span>Last scrub canceled 2026-10-10 10:00</span></p>`},
+		"scrub repaired 1.5M in 00:00:12 with 2 errors on Sat Oct 10 10:00:00 2026":        {`<button class="scan bad" popovertarget="scrub-hdd" title="Scrub hdd" aria-label="Scrub hdd: Last scrub 2026-10-10 10:00, took 12s, 2 errors, repaired 1.5M">` + scanBadSVG, "<span>took 12s</span>", `<span class="bad">2 errors</span>`, `<span class="bad">repaired 1.5M</span>`},
+		"scrub repaired 64K in 00:00:12 with 0 errors on Sat Oct 10 10:00:00 2026":         {`<button class="scan bad" `, `<span>0 errors</span><span class="bad">repaired 64K</span>`},
+		"scrub repaired 0B in 1 days 02:56:42 with 799 errors on Sat Oct 10 10:00:00 2026": {`<button class="scan bad" `, "<span>took 1d 2h</span>", `<span class="bad">799 errors</span>`},
+		"scrub canceled on Sat Oct 10 10:00:00 2026":                                       {`<button class="scan idle" popovertarget="scrub-hdd" title="Scrub hdd" aria-label="Scrub hdd: Last scrub canceled 2026-10-10 10:00">` + scanIdleSVG + `</button>`, `<p class="scanlines"><span>Last scrub canceled 2026-10-10 10:00</span></p>`},
 		"none requested": {`<button class="scan idle" popovertarget="scrub-hdd" title="Scrub hdd" aria-label="Scrub hdd: Never scrubbed">` + scanIdleSVG + `</button>`, `<p class="scanlines"><span>Never scrubbed</span></p>`},
 	} {
 		old := "  scan: scrub repaired 0B in 07:32:17 with 0 errors on Tue Oct  6 09:36:01 2026\n"

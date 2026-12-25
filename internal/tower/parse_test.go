@@ -59,12 +59,16 @@ func TestParseZpoolStatusLastScanShapes(t *testing.T) {
 		line string
 		want tower.Scan
 	}{
-		{"scrub repaired 1.5M in 31:02:10 with 2 errors on Sat Oct 10 10:00:00 2026",
+		{"scrub repaired 1.5M in 1 days 07:02:10 with 2 errors on Sat Oct 10 10:00:00 2026", // as zpool prints a day or more
 			tower.Scan{Kind: "scrub", At: time.Date(2026, 10, 10, 10, 0, 0, 0, time.Local), Took: 31*time.Hour + 2*time.Minute + 10*time.Second, Repaired: "1.5M", Errors: 2}},
 		{"scrub repaired 0 in 7h32m with 0 errors on Tue Oct  6 09:36:01 2026",
 			tower.Scan{Kind: "scrub", At: time.Date(2026, 10, 6, 9, 36, 1, 0, time.Local), Took: 7*time.Hour + 32*time.Minute, Repaired: "0", Errors: 0}},
 		{"resilvered 12.5G in 00:00:12 with 0 errors on Tue Oct  6 09:36:01 2026",
 			tower.Scan{Kind: "resilver", At: time.Date(2026, 10, 6, 9, 36, 1, 0, time.Local), Took: 12 * time.Second, Repaired: "12.5G", Errors: 0}},
+		{"resilvered 6.1T in 2 days 00:00:12 with 0 errors on Tue Oct  6 09:36:01 2026",
+			tower.Scan{Kind: "resilver", At: time.Date(2026, 10, 6, 9, 36, 1, 0, time.Local), Took: 48*time.Hour + 12*time.Second, Repaired: "6.1T", Errors: 0}},
+		{"scrub in progress since Sat Oct 10 10:00:00 2026\n\t1.5T / 5.2T scanned, 1.2T / 5.2T issued at 11M/s\n\t0B repaired, 23.10% done, 4 days 08:12:33 to go",
+			tower.Scan{Kind: "scrub", Active: true, Percent: 23.10, ToGo: "4d 8h", At: time.Date(2026, 10, 10, 10, 0, 0, 0, time.Local), Errors: -1}},
 		{"scrub canceled on Sat Oct 10 10:00:00 2026",
 			tower.Scan{Kind: "scrub", At: time.Date(2026, 10, 10, 10, 0, 0, 0, time.Local), Errors: -1, Canceled: true}},
 		{"scrub paused since Sat Oct 10 10:20:00 2026\n\tscrub started on Sat Oct 10 10:00:00 2026\n\t0 / 1 scanned, 0 / 1 issued, 0 repaired, 33.30% done",

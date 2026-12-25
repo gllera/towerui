@@ -14,7 +14,7 @@ type Scan struct {
 	Active  bool    // in progress (not paused)
 	Paused  bool    // a paused scrub
 	Percent float64 // -1 when unknown
-	ToGo    string  // "00:40:46", "" when unknown
+	ToGo    string  // "00:40:46", "4d 8h" for a day or more, "" when unknown
 
 	// The last scan, from a finished, canceled or paused line, and a running scan's start; zero
 	// values when the line says nothing ("none requested", a shape we do not know).
@@ -84,9 +84,10 @@ var (
 	hdrRe  = regexp.MustCompile(`^ *([a-z]+): ?(.*)$`)
 	pctRe  = regexp.MustCompile(`([0-9]+(?:\.[0-9]+)?)% done`)
 	togoRe = regexp.MustCompile(`([0-9][^,]*) to go`)
-	// "scrub repaired 0B in 07:32:17 with 0 errors on Tue Oct  6 09:36:01 2026"
+	// "scrub repaired 0B in 07:32:17 with 0 errors on Tue Oct  6 09:36:01 2026", and for a day or
+	// more "… in 1 days 02:56:42 with …"
 	// (older zfs: "scrub repaired 0 in 7h32m with 0 errors on …"); resilvers say "resilvered 1.5G in …".
-	doneRe = regexp.MustCompile(`^(?:scrub repaired|resilvered) (\S+) in (\S+) with ([0-9]+) errors on (.+)$`)
+	doneRe = regexp.MustCompile(`^(?:scrub repaired|resilvered) (\S+) in ((?:[0-9]+ days )?\S+) with ([0-9]+) errors on (.+)$`)
 	// "scrub canceled on Sat Oct 10 10:00:00 2026", "scrub paused since Sat Oct 10 10:20:00 2026",
 	// "scrub in progress since Sat Oct 10 10:00:00 2026"
 	whenRe = regexp.MustCompile(`^(?:scrub|resilver) (canceled on|paused since|in progress since) ([^;]+)`)
@@ -151,6 +152,9 @@ func finishScan(s Scan) Scan {
 	}
 	if m := togoRe.FindStringSubmatch(s.Text); m != nil {
 		s.ToGo = m[1]
+		if d := parseScanDuration(m[1]); d >= 24*time.Hour { // zpool's "4 days 08:12:33"
+			s.ToGo = fmt.Sprintf("%dd %dh", int(d.Hours())/24, int(d.Hours())%24)
+		}
 	}
 	if m := doneRe.FindStringSubmatch(s.Text); m != nil {
 		s.Repaired, s.Took, s.At = m[1], parseScanDuration(m[2]), parseScanTime(m[4])
@@ -171,8 +175,16 @@ func parseScanTime(s string) time.Time {
 	return t
 }
 
-// parseScanDuration reads "07:32:17" (hours may pass 24) or the older "7h32m"; 0 when neither.
+// parseScanDuration reads "07:32:17", "1 days 02:56:42" (zpool's words from a day on) or the older
+// "7h32m"; 0 when none.
 func parseScanDuration(s string) time.Duration {
+	if days, rest, ok := strings.Cut(s, " days "); ok {
+		n, err := strconv.Atoi(days)
+		if err != nil {
+			return 0
+		}
+		return time.Duration(n)*24*time.Hour + parseScanDuration(rest)
+	}
 	if f := strings.Split(s, ":"); len(f) == 3 {
 		h, e1 := strconv.Atoi(f[0])
 		m, e2 := strconv.Atoi(f[1])
