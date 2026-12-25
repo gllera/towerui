@@ -7,8 +7,8 @@ package tower
 // unmounted and destroyed, its snapshots first, and the copy renamed to the dataset's old path,
 // which is a plain directory of the parent from then on. Any failure before the snapshots' destroy
 // removes the copy again, mounts the dataset back and leaves it as it was; one between that and
-// the dataset's destroy says the snapshots are gone and the dataset and its files stay; a failure
-// after it says where the files are. Exit 2 = refused, 1 = failed.
+// the dataset's destroy says which snapshots are gone (some or all) and that the dataset and its
+// files stay; a failure after it says where the files are. Exit 2 = refused, 1 = failed.
 const mergeScript = scriptPrelude + `DS=$1 SRC=$R$2 DST=$R$3
 NAME=${DS##*/} PDS=${DS%/*}
 final=$DST/$NAME
@@ -44,8 +44,14 @@ echo "verified: ${before% *} entries, ${before#* } bytes"
 zfs unmount "$DS" || undo_copy "zfs unmount $DS; the copy was removed again"
 unmounted=1
 # Snapshots first, then the dataset alone: never -r, so a child made meanwhile stops the destroy.
-if [ -n "$(zfs list -H -o name -t snapshot -d 1 "$DS")" ]; then
-	zfs destroy "$DS@%" || undo_copy "zfs destroy $DS@% (its snapshots); the copy was removed again"
+snaps() { zfs list -H -o name -t snapshot -d 1 "$DS"; }
+had=$(snaps)
+if [ -n "$had" ]; then
+	zfs destroy "$DS@%" || {
+		# zfs destroys them one by one and stops at one that is held or cloned: some may be gone
+		[ "$(snaps)" = "$had" ] || kept="some of its snapshots are destroyed; the dataset and its files stay"
+		undo_copy "zfs destroy $DS@% (its snapshots); the copy was removed again"
+	}
 	kept="its snapshots are destroyed; the dataset and its files stay"
 fi
 _i=0

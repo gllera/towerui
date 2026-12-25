@@ -113,6 +113,37 @@ func TestMergeScriptBusyUnmountDeletesNothing(t *testing.T) {
 	}
 }
 
+// zfs destroys a dataset's snapshots one by one and stops at one it cannot destroy (held or cloned
+// since the check): the message must not say that nothing was deleted when some are gone.
+func TestMergeScriptSaysWhenSomeSnapshotsAreGone(t *testing.T) {
+	root, calls := mergeRoot(t)
+	// zfs in front of the stub: s1 goes with the destroy of the snapshots, which s2 then stops
+	bin, list := filepath.Join(root, "bin"), filepath.Join(root, "snapshots")
+	stub, err := filepath.Abs("testdata/stubs/zfs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, list, "nvme/data@s1\nnvme/data@s2\n")
+	mustWrite(t, filepath.Join(bin, "zfs"), `#!/bin/sh
+case "$*" in
+"list "*" snapshot "*) cat "`+list+`"; exit ;;
+"destroy nvme/data@%") echo nvme/data@s2 > "`+list+`" ;;
+esac
+exec "`+stub+`" "$@"
+`)
+	if err := os.Chmod(filepath.Join(bin, "zfs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("STUB_FAIL", "zfs:destroy")
+	t.Setenv("STUB_DESTROY_RM", "")
+	res, _ := runMerge(t)
+	if want := "the copy was removed again; some of its snapshots are destroyed; the dataset and its files stay"; res.Exit != 1 || !strings.Contains(string(res.Stderr), want) {
+		t.Fatalf("exit %d stderr %s", res.Exit, res.Stderr)
+	}
+	inOrder(t, calls(), "zfs unmount nvme/data\n", "zfs destroy nvme/data@%\n", "zfs mount nvme/data\n")
+}
+
 // Once the snapshots are destroyed, a dataset that will not go says so: its snapshots are gone,
 // it and its files stay (mounted back), and never "nothing deleted".
 func TestMergeScriptSaysSnapshotsAreGoneWhenTheDatasetStays(t *testing.T) {

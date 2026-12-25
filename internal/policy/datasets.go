@@ -100,13 +100,13 @@ func newMountpoint(st *tower.State, parent, name string) string {
 // keying it, is the VM lifecycle's to remove; a folder a VM shares from it (or one holding where
 // it mounts) or a file a VM boots from it is the VM's definition's to drop first. While any VM has
 // a path towerui cannot place (tower.State.Unplaced), no VM can be ruled out, so nothing goes.
-// Clones are checked against zfs by the caller.
+// Clones and holds are checked against zfs by the caller.
 //
 // SAFETY: [DS-4] A dataset is deleted only when it is not a pool, not under
 // hdd/backups, nvme/vms or nvme/sys, no VM boots from it or uses it through a lun or floppy, shares
 // a folder from it or boots a file from it, or keys one of those on it, no VM has a disk or path
 // towerui cannot place, it has no child datasets and none of its snapshots is protected. (None has
-// a clone, and the full name typed back: the handler's.)
+// a clone or a hold, and the full name typed back: the handler's.)
 // SAFETY: [SH-6] a dataset holding a share is not deleted until it is unshared.
 func CanDatasetDelete(st *tower.State, ds string) error {
 	if err := tower.ValidDataset(ds); err != nil {

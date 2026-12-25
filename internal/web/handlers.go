@@ -636,7 +636,7 @@ func (s *Server) backupRestore(w http.ResponseWriter, r *http.Request) {
 
 // datasetDelete destroys a dataset and its own snapshots once its full name is typed back. The
 // policy rule keeps pools, the replica, the VMs' datasets and parents out; zfs is asked about
-// clones, which the state does not carry.
+// clones and holds, which the state does not carry.
 func (s *Server) datasetDelete(w http.ResponseWriter, r *http.Request) {
 	const back = "/storage"
 	ds := r.PostFormValue("dataset")
@@ -658,13 +658,16 @@ func (s *Server) datasetDelete(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, snap := range st.Dataset(ds).Snapshots {
 			ctx, cancel := detached(r, 10*time.Second)
-			clones, _, err := tower.SnapInfo(ctx, s.opt.Runner, ds, snap.Name)
+			clones, holds, err := tower.SnapInfo(ctx, s.opt.Runner, ds, snap.Name)
 			cancel()
 			if err != nil {
 				return outcome{}, err
 			}
 			if clones != "" {
 				return outcome{}, &policy.Refusal{Msg: fmt.Sprintf("%s has a clone (%s); delete that first", snap.Full(), clones)}
+			}
+			if holds != 0 { // zfs would destroy the snapshots before it, and then fail
+				return outcome{}, &policy.Refusal{Msg: fmt.Sprintf("%s has %d hold(s); release them first", snap.Full(), holds)}
 			}
 		}
 		if keep { // the copy of a big tree outlives a request: it runs as the job, like a rollback

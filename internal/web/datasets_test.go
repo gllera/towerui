@@ -239,6 +239,25 @@ func TestDatasetDelete(t *testing.T) {
 	}
 }
 
+// zfs destroys the snapshots before the held one and then fails: a hold is refused before anything
+// goes, whether the files are kept or not.
+func TestDatasetDeleteRefusesAHeldSnapshot(t *testing.T) {
+	ds := "nvme/data"
+	for keep, argv := range map[string][]string{
+		"":   locked(tower.ArgvDestroyRecursive(ds)...),
+		"on": tower.ArgvStartJob(tower.ArgvDatasetMerge(ds, "/mnt/nvme/data", "/mnt/nvme")),
+	} {
+		ts := newTestServer(t)
+		addDataset(ts)
+		ts.fake.Set(runner.Result{Stdout: []byte("-\n1\n")}, tower.ArgvSnapInfo(ds, "ui-20261010-1100")...)
+		ts.fake.Set(runner.Result{}, argv...)
+		w := ts.do("POST", "/dataset/delete", url.Values{"dataset": {ds}, "confirm": {ds}, "keep": {keep}}, true)
+		if got, want := errOf(t, w), "nvme/data@ui-20261010-1100 has 1 hold(s); release them first"; got != want || runs(ts, argv) > 0 {
+			t.Errorf("keep %q: err %q, want %q; the delete ran %d times", keep, got, want, runs(ts, argv))
+		}
+	}
+}
+
 func TestDeletePanelOffersKeepingFiles(t *testing.T) {
 	ts := newTestServer(t)
 	addDataset(ts)
