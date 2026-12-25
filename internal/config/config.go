@@ -228,16 +228,24 @@ func ReadOrMakeSecret(dir string) ([]byte, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
-	// O_EXCL: two starts racing keep the first one's secret.
-	w, err := os.OpenFile(f, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	// Written whole beside it first: a file cut short by a full pool or a crash would be refused by
+	// every later start.
+	w, err := os.CreateTemp(dir, ".cookie-secret.*") // 0600
 	if err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
-	if _, err := fmt.Fprintln(w, hex.EncodeToString(sec)); err != nil {
-		_ = w.Close()
-		return nil, fmt.Errorf("config: %w", err)
+	defer func() { _ = os.Remove(w.Name()) }()
+	_, err = fmt.Fprintln(w, hex.EncodeToString(sec))
+	if err == nil {
+		err = w.Sync()
 	}
-	if err := w.Close(); err != nil {
+	if cerr := w.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Link(w.Name(), f) // refuses a file that is there: two starts racing keep the first one's secret
+	}
+	if err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
 	return sec, nil

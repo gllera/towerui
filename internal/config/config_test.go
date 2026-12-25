@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -142,6 +143,32 @@ func TestReadOrMakeSecret(t *testing.T) {
 	}
 	if _, err := ReadOrMakeSecret(dir); err == nil {
 		t.Fatal("a short secret must be refused")
+	}
+}
+
+// A start whose write of the secret fails half way, on a full pool say, leaves no file: a cut one
+// would be refused by every start after it, with room again.
+func TestSecretCutShortIsMadeAgain(t *testing.T) {
+	dir := t.TempDir()
+	var was syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &was); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: 10, Max: was.Max}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := ReadOrMakeSecret(dir)
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &was); err != nil {
+		t.Fatal(err)
+	}
+	if err == nil {
+		t.Fatal("a secret cut at 10 bytes was taken")
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Errorf("the failed write left %v", left)
+	}
+	if sec, err := ReadOrMakeSecret(dir); err != nil || len(sec) != 32 {
+		t.Fatalf("with room again: %v", err)
 	}
 }
 

@@ -94,7 +94,9 @@ func namesAll(c *x509.Certificate, hosts []string) bool {
 	return !slices.ContainsFunc(hosts, func(h string) bool { return c.VerifyHostname(h) != nil })
 }
 
-// makePair writes a new key, then its certificate, each by rename, and returns them.
+// makePair writes a new key and its certificate and returns them. Both are written whole beside
+// their names before either is renamed: a write cut short by a full pool leaves the pair as it was,
+// none or the old one, where a new key without its certificate would be refused by every later start.
 func makePair(certFile, keyFile string, hosts []string, now time.Time) (tls.Certificate, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -132,40 +134,48 @@ func makePair(certFile, keyFile string, hosts []string, now time.Time) (tls.Cert
 	if err != nil {
 		return tls.Certificate{}, err
 	}
-	if err := writeFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kder}), 0o600); err != nil {
+	ktmp, err := writeBeside(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kder}), 0o600)
+	if err != nil {
 		return tls.Certificate{}, err
 	}
-	if err := writeFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil {
+	defer func() { _ = os.Remove(ktmp) }() // a no-op once renamed
+	ctmp, err := writeBeside(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644)
+	if err != nil {
 		return tls.Certificate{}, err
+	}
+	defer func() { _ = os.Remove(ctmp) }()
+	if err := os.Rename(ktmp, keyFile); err != nil {
+		return tls.Certificate{}, fmt.Errorf("tls: %w", err)
+	}
+	if err := os.Rename(ctmp, certFile); err != nil {
+		return tls.Certificate{}, fmt.Errorf("tls: %w", err)
 	}
 	return Load(certFile, keyFile)
 }
 
-// writeFile writes b to a temporary file beside name, with mode, and renames it over name.
-func writeFile(name string, b []byte, mode os.FileMode) error {
+// writeBeside writes b, with mode, to a temporary file in name's directory, for a rename over name.
+func writeBeside(name string, b []byte, mode os.FileMode) (string, error) {
 	dir := filepath.Dir(name)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("tls: %w", err)
+		return "", fmt.Errorf("tls: %w", err)
 	}
 	f, err := os.CreateTemp(dir, "."+filepath.Base(name)+".*")
 	if err != nil {
-		return fmt.Errorf("tls: %w", err)
+		return "", fmt.Errorf("tls: %w", err)
 	}
-	tmp := f.Name()
-	defer func() { _ = os.Remove(tmp) }() // a no-op once renamed
-	if err := f.Chmod(mode); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("tls: %w", err)
+	err = f.Chmod(mode)
+	if err == nil {
+		_, err = f.Write(b)
 	}
-	if _, err := f.Write(b); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("tls: %w", err)
+	if err == nil {
+		err = f.Sync()
 	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("tls: %w", err)
+	if cerr := f.Close(); err == nil {
+		err = cerr
 	}
-	if err := os.Rename(tmp, name); err != nil {
-		return fmt.Errorf("tls: %w", err)
+	if err != nil {
+		_ = os.Remove(f.Name())
+		return "", fmt.Errorf("tls: %w", err)
 	}
-	return nil
+	return f.Name(), nil
 }

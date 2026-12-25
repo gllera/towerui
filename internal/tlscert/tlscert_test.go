@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -91,6 +92,50 @@ func TestEnsureKeepsAndRenewsItsOwn(t *testing.T) {
 	moved, made, err := Ensure(cf, kf, []string{"192.0.2.20", "toweros"}, now.Add(800*24*time.Hour))
 	if err != nil || !made || Fingerprint(moved) == Fingerprint(late) {
 		t.Fatalf("made again for a new address: %v made %v", err, made)
+	}
+}
+
+// A start that has room for the new key but not for its certificate leaves the pair as it was, none
+// or the old one: a new key alone, or beside the old certificate, would be refused by every start
+// after it, with room again.
+func TestEnsureCutShortIsMadeAgain(t *testing.T) {
+	hosts := []string{"192.0.2.10", "toweros"}
+	for _, renew := range []bool{false, true} {
+		cf, kf := paths(t)
+		at, before := now, ""
+		if renew {
+			c, _, err := Ensure(cf, kf, hosts, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			at, before = now.Add(800*24*time.Hour), Fingerprint(c)
+		}
+		var was syscall.Rlimit
+		if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &was); err != nil {
+			t.Fatal(err)
+		}
+		// a P-256 key is 241 bytes in PEM, its certificate over 500
+		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: 300, Max: was.Max}); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := Ensure(cf, kf, hosts, at)
+		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &was); err != nil {
+			t.Fatal(err)
+		}
+		if err == nil {
+			t.Fatalf("renew %v: a certificate cut at 300 bytes was taken", renew)
+		}
+		left, _ := os.ReadDir(filepath.Dir(kf))
+		if renew {
+			if c, err := Load(cf, kf); err != nil || Fingerprint(c) != before || len(left) != 2 {
+				t.Errorf("a renewal cut short: %v, files %v, want the old pair alone", err, left)
+			}
+		} else if len(left) != 0 {
+			t.Errorf("the failed write left %v", left)
+		}
+		if _, made, err := Ensure(cf, kf, hosts, at); err != nil || !made {
+			t.Errorf("renew %v, with room again: %v, made %v", renew, err, made)
+		}
 	}
 }
 
