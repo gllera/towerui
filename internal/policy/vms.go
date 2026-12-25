@@ -108,7 +108,7 @@ func CanCreateOnDisk(st *tower.State, name string) error {
 // CanRestoreDisk: the nightly copy replica (a zvol under hdd/backups, written by towerOS's
 // tower-vm-backup) is restored as nvme/vms/<name>/disk0, the disk of a new VM. The name must be
 // free as for New VM (CanCreate); the copy must have a bk- snapshot, the newest of which is the one
-// received and is returned; nvme must have room for what that snapshot refers to.
+// received and is returned; nvme must have room for what that snapshot takes there.
 //
 // SAFETY: [VM-9] Restore a disk from its nightly copy, under a free name, with room on nvme.
 func CanRestoreDisk(st *tower.State, replica, name string) (tower.Snapshot, error) {
@@ -128,12 +128,17 @@ func CanRestoreDisk(st *tower.State, replica, name string) (tower.Snapshot, erro
 	if !ok {
 		return tower.Snapshot{}, refuse("%s has no nightly copy (a bk- snapshot)", replica)
 	}
+	// The snapshot's size is what its blocks take on hdd. On a raidz of three disks a 16K block that
+	// compressed to 4, 8 or 12K takes a third more, parity and padding counted as zfs counts them (a
+	// real copy measured 1.33 times its size), so a copy that seems to fit could fill the pool the
+	// running VMs write to. On a mirror this asks for up to a third too much.
+	need := snap.Refer + snap.Refer/3
 	nv := st.Dataset("nvme")
 	switch {
 	case nv == nil:
 		return tower.Snapshot{}, refuse("the pool nvme is not imported")
-	case nv.Avail < snap.Refer:
-		return tower.Snapshot{}, refuse("nvme has %s free; %s needs %s", tower.HumanBytes(nv.Avail), snap.Full(), tower.HumanBytes(snap.Refer))
+	case nv.Avail < need:
+		return tower.Snapshot{}, refuse("nvme has %s free; %s is %s and may take %s there", tower.HumanBytes(nv.Avail), snap.Full(), tower.HumanBytes(snap.Refer), tower.HumanBytes(need))
 	}
 	return snap, nil
 }

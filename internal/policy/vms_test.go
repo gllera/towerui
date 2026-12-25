@@ -93,7 +93,15 @@ func TestCanRestoreDisk(t *testing.T) {
 	}
 	st.Dataset("nvme").Avail = 40 << 30
 	_, err = CanRestoreDisk(st, "hdd/backups/vms/gw/disk0", "gw")
-	refused(t, err, "nvme has 40.0 GiB free; hdd/backups/vms/gw/disk0@bk-20261204-013000 needs 41.0 GiB")
+	refused(t, err, "nvme has 40.0 GiB free; hdd/backups/vms/gw/disk0@bk-20261204-013000 is 41.0 GiB and may take 54.7 GiB there")
+	// The copy's size is what it takes on hdd, a mirror: on nvme's raidz the same blocks take up to a third more.
+	st.Dataset("nvme").Avail = 54 << 30
+	_, err = CanRestoreDisk(st, "hdd/backups/vms/gw/disk0", "gw")
+	refused(t, err, "nvme has 54.0 GiB free; hdd/backups/vms/gw/disk0@bk-20261204-013000 is 41.0 GiB and may take 54.7 GiB there")
+	st.Dataset("nvme").Avail = 55 << 30
+	if _, err := CanRestoreDisk(st, "hdd/backups/vms/gw/disk0", "gw"); err != nil {
+		t.Errorf("room for the copy and the third more: %v", err)
+	}
 }
 
 // sceneWithRestored is the scene with a disk Restore made: nvme/vms/gw holding only its zvol
