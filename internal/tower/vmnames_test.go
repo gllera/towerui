@@ -41,10 +41,16 @@ func TestVMPaths(t *testing.T) {
 }
 
 func TestParseISOs(t *testing.T) {
-	got := tower.ParseISOs([]byte("virtio-win-0.1.266-1.iso\nnotes.txt\nubuntu-26.04.1-desktop-amd64.iso\n../x.iso\n.hidden.iso\n\n"))
+	got, skipped := tower.ParseISOs([]byte("virtio-win-0.1.266-1.iso\nnotes.txt\nubuntu-26.04.1-desktop-amd64.iso\nWin11 (1).iso\nBOOT.ISO\n\n"))
 	want := []string{"ubuntu-26.04.1-desktop-amd64.iso", "virtio-win-0.1.266-1.iso"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %q want %q", got, want)
+	}
+	if want := []string{"BOOT.ISO", "Win11 (1).iso"}; !slices.Equal(skipped, want) {
+		t.Fatalf("skipped %q want %q", skipped, want)
+	}
+	if got, _ := tower.ParseISOs([]byte("../x.iso\n.hidden.iso\n-x.iso\n")); len(got) != 0 {
+		t.Fatalf("offered %q", got)
 	}
 	if argv := tower.ArgvListISOs("/mnt/hdd/isos"); !slices.Equal(argv, []string{"ls", "-1", "/mnt/hdd/isos"}) {
 		t.Fatalf("argv %q", argv)

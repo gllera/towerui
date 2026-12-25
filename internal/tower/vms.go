@@ -491,12 +491,14 @@ func DomainXML(ctx context.Context, r runner.Runner, vm string, secure bool) (st
 	return string(out), err
 }
 
-// ListISOs lists the ISO files in dir, for the New VM and Copy forms. A failure (no directory,
-// Tower down) is an empty list, and the error says why.
-func ListISOs(ctx context.Context, r runner.Runner, dir string) ([]string, error) {
+// ListISOs lists the ISO files in dir, for the New VM and Copy forms, and those it leaves out for
+// their names (ParseISOs). A failure (no directory, Tower down) is an empty list, and the error
+// says why.
+func ListISOs(ctx context.Context, r runner.Runner, dir string) (isos, skipped []string, err error) {
 	out, err := read(ctx, r, ArgvListISOs(dir)...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return ParseISOs(out), nil
+	isos, skipped = ParseISOs(out)
+	return isos, skipped, nil
 }

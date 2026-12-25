@@ -33,7 +33,7 @@
     <label class="check"><input type="checkbox" name="existing"{{if .Form.Existing}} checked{{end}}> Use the disk already at nvme/vms/&lt;name&gt;/disk0, which Restore made: it keeps its own size and encryption</label>
     <div class="actions"><button class="primary">Preview definition</button></div>
   </form>
-  <p class="muted">A plain UEFI machine on the LAN bridge with a VGA console: no passthrough hardware, no CPU pinning. Attach a passthrough device (a GPU, a USB controller) afterwards in the XML editor if the VM needs one.{{if not .ISOs}} There is no ISO in {{.ISODir}} on Tower to boot from: copy one there and it is offered here.{{end}}</p>
+  <p class="muted">A plain UEFI machine on the LAN bridge with a VGA console: no passthrough hardware, no CPU pinning. Attach a passthrough device (a GPU, a USB controller) afterwards in the XML editor if the VM needs one.{{with .Skipped}} {{names .}} in {{$.Data.ISODir}} {{if eq (len .) 1}}is not offered because of its name{{else}}are not offered because of their names{{end}}: an ISO's name starts with a letter or a digit, holds only letters, digits, . _ + and -, and ends in .iso. Once renamed on Tower, it is offered here.{{else}}{{if not .ISOs}} There is no ISO in {{.ISODir}} on Tower to boot from: copy one there and it is offered here.{{end}}{{end}}</p>
   {{end}}
 </section>
 {{end}}{{end}}

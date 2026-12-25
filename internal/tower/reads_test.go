@@ -60,7 +60,7 @@ func TestReadsOutsideGatherAreMarked(t *testing.T) {
 	}
 	_, _ = tower.DomainXML(ctx, f, "puck", false)
 	_, _ = tower.DomainXML(ctx, f, "puck", true)
-	_, _ = tower.ListISOs(ctx, f, "/mnt/hdd/isos")
+	_, _, _ = tower.ListISOs(ctx, f, "/mnt/hdd/isos")
 	_, _ = tower.ListUpdates(ctx, f, "")
 	for _, src := range []tower.LogSource{tower.LogBoots, tower.LogZpoolEvents} {
 		_, _ = tower.ReadLog(ctx, f, src, "", 50)
@@ -138,11 +138,11 @@ func TestUpdatesListingWithoutTheDirectory(t *testing.T) {
 func TestListISOs(t *testing.T) {
 	f := &runnertest.Fake{}
 	f.Set(runner.Result{Stdout: []byte("b.iso\na.iso\nnotes.txt\n")}, tower.ArgvListISOs("/mnt/hdd/isos")...)
-	if isos, err := tower.ListISOs(context.Background(), f, "/mnt/hdd/isos"); err != nil || !slices.Equal(isos, []string{"a.iso", "b.iso"}) {
+	if isos, _, err := tower.ListISOs(context.Background(), f, "/mnt/hdd/isos"); err != nil || !slices.Equal(isos, []string{"a.iso", "b.iso"}) {
 		t.Fatalf("%v %q", err, isos)
 	}
 	var ce *tower.CmdError
-	if isos, err := tower.ListISOs(context.Background(), f, "/nope"); isos != nil || !errors.As(err, &ce) {
+	if isos, _, err := tower.ListISOs(context.Background(), f, "/nope"); isos != nil || !errors.As(err, &ce) {
 		t.Fatalf("no directory: %v %q", err, isos)
 	}
 }

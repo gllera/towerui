@@ -34,12 +34,12 @@ const vmRead = tower.SecVMs | tower.SecDatasets
 
 // isos lists the ISO directory; a failure (no directory, Tower down) is an empty list.
 func (s *Server) isos(ctx context.Context) []string {
-	isos, _ := s.listISOs(ctx)
+	isos, _, _ := s.listISOs(ctx)
 	return isos
 }
 
-// listISOs is isos with what made it empty, if anything.
-func (s *Server) listISOs(ctx context.Context) ([]string, error) {
+// listISOs is isos with the ISOs it leaves out for their names, and what made it empty, if anything.
+func (s *Server) listISOs(ctx context.Context) (isos, skipped []string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	return tower.ListISOs(ctx, s.opt.Runner, s.opt.ISODir)
@@ -136,7 +136,8 @@ func parseNewVMForm(r *http.Request, st *tower.State, isos []string) (newVMForm,
 type vmNewData struct {
 	Form    newVMForm
 	ISOs    []string
-	ISODir  string // where the ISOs are listed from, named when there is none
+	Skipped []string // the ISOs not offered because of their names
+	ISODir  string   // where the ISOs are listed from, named when there is none or one is skipped
 	XML     string
 	Preview bool
 	Error   string
@@ -145,9 +146,9 @@ type vmNewData struct {
 // vmNewPage is the New VM form, which shows nothing of the state but the ISO directory: that is
 // all it reads, and the down banner follows that read.
 func (s *Server) vmNewPage(w http.ResponseWriter, r *http.Request) {
-	isos, err := s.listISOs(r.Context())
+	isos, skipped, err := s.listISOs(r.Context())
 	s.reached(!errors.Is(err, runner.ErrTransport))
-	s.render(w, r, "vmnew", http.StatusOK, page{Title: "New VM", Data: vmNewData{ISOs: isos, ISODir: s.opt.ISODir, Form: newVMForm{MemoryGiB: 4, VCPUs: 2, DiskGiB: 40}}})
+	s.render(w, r, "vmnew", http.StatusOK, page{Title: "New VM", Data: vmNewData{ISOs: isos, Skipped: skipped, ISODir: s.opt.ISODir, Form: newVMForm{MemoryGiB: 4, VCPUs: 2, DiskGiB: 40}}})
 }
 
 func (s *Server) vmNewPreview(w http.ResponseWriter, r *http.Request) {
@@ -155,8 +156,8 @@ func (s *Server) vmNewPreview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	isos := s.isos(r.Context())
-	d := vmNewData{ISOs: isos, ISODir: s.opt.ISODir}
+	isos, skipped, _ := s.listISOs(r.Context())
+	d := vmNewData{ISOs: isos, Skipped: skipped, ISODir: s.opt.ISODir}
 	f, err := parseNewVMForm(r, st, isos)
 	d.Form = f
 	if err == nil {

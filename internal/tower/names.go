@@ -131,16 +131,20 @@ var isoRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*\.iso$`)
 
 func ArgvListISOs(dir string) []string { return []string{"ls", "-1", dir} }
 
-// ParseISOs keeps the plain .iso file names of an `ls -1` listing, sorted.
-func ParseISOs(b []byte) []string {
-	var out []string
+// ParseISOs keeps the plain .iso file names of an `ls -1` listing, sorted; skipped is the ISOs it
+// leaves out for another character in their name (a space, a parenthesis) or an ending in capitals.
+func ParseISOs(b []byte) (isos, skipped []string) {
 	for _, l := range lines(b) {
-		if l = strings.TrimSpace(l); isoRe.MatchString(l) {
-			out = append(out, l)
+		switch l = strings.TrimSpace(l); {
+		case isoRe.MatchString(l):
+			isos = append(isos, l)
+		case strings.HasSuffix(strings.ToLower(l), ".iso"):
+			skipped = append(skipped, l)
 		}
 	}
-	slices.Sort(out)
-	return out
+	slices.Sort(isos)
+	slices.Sort(skipped)
+	return isos, skipped
 }
 
 // NewUUID is a random (version 4) UUID for a new domain.

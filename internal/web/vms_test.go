@@ -81,6 +81,27 @@ func TestNewVMPageListsISOs(t *testing.T) {
 	}
 }
 
+// An ISO whose name New VM does not take is named, with what is wrong with it: the page does not say
+// that there is none.
+func TestNewVMPageNamesTheISOsItSkips(t *testing.T) {
+	ts := newTestServer(t)
+	for _, c := range []struct{ list, want, not string }{
+		{"Win11 (1).iso\nBOOT.ISO\n", "BOOT.ISO and Win11 (1).iso in /mnt/hdd/isos are not offered because of their names", "There is no ISO"},
+		{"a.iso\nWin11 (1).iso\n", "Win11 (1).iso in /mnt/hdd/isos is not offered because of its name", "There is no ISO"},
+		{"a.iso\n", `<option value="a.iso">`, "not offered"},
+		{"notes.txt\n", "There is no ISO in /mnt/hdd/isos on Tower to boot from", "not offered"},
+	} {
+		ts.fake.Set(runner.Result{Stdout: []byte(c.list)}, "ls", "-1", "/mnt/hdd/isos")
+		page := ts.do("GET", "/vm/new", nil, true).Body.String()
+		preview := ts.do("POST", "/vm/new/preview", url.Values{"name": {"no good"}}, true).Body.String() // the form again
+		for where, body := range map[string]string{"page": page, "refused preview": preview} {
+			if !strings.Contains(body, c.want) || strings.Contains(body, c.not) {
+				t.Errorf("%q, %s: want %q and not %q in\n%s", c.list, where, c.want, c.not, body)
+			}
+		}
+	}
+}
+
 func TestNewVMPreviewShowsXML(t *testing.T) {
 	ts := newTestServer(t)
 	setISOs(ts)
