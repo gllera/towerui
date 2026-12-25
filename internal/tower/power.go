@@ -39,6 +39,13 @@ type PowerPlan struct {
 // (/run is a tmpfs). Everything arrives as parameters, never spliced into the script text: $1 the
 // command, $2 the version to boot once or "-", then each mark, "+VM" to make and "-VM" to clear.
 //
+// The command gets -n, as in towerOS's tower-reboot: without it busybox syncs before it signals init,
+// and a sync never ends on a pool whose disk is gone, which is when a restart is wanted: the script
+// would hang, with Tower's lock held and nothing undone. Nothing is lost by it. The shutdown is the
+// same for both commands and syncs on its own, inside the watchdog's bound: OpenRC unmounts the
+// pools and the stick (towerOS never exports a pool) and its mount-ro syncs, then init does, twice.
+// Nothing else here waits on a pool but libvirtd, for the marks, and virsh has its @WAIT@ s.
+//
 // The version is sd-boot's one-shot entry (the EFI variable LoaderEntryOneShot, which it deletes as
 // it takes it), written by towerOS's own functions as its bless writes it, and read back.
 //
@@ -108,7 +115,7 @@ if [ "$boot" != - ]; then
 	out=$(oneshot set "$boot.conf" 2>&1)
 	[ "$(oneshot get 2>/dev/null)" = "$boot.conf" ] || fail @STEP@ "the next boot could not be set to $boot: $out" "$@"
 fi
-"$cmd" || fail $? '' "$@"
+"$cmd" -n || fail $? '' "$@"
 mkdir -p @DIR@ && echo "$cmd" >@DIR@/going-down
 setsid sh -c 'trap "kill \$! 2>/dev/null; rm -f \"\$1\"; exit 1" HUP INT TERM; sleep 900 9>&- & wait $!; rm -f "$1"' ` +
 	`towerui-down @DIR@/going-down 8<&- </dev/null >/dev/null 2>&1 &

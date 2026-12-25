@@ -337,6 +337,32 @@ func TestPowerFailureLeavesNoHolder(t *testing.T) {
 	}
 }
 
+// A pool whose disk is gone blocks a sync for good, and that is when a restart is wanted: busybox's
+// reboot and poweroff sync before they signal init unless told not to, and the script would hang
+// there with Tower's lock held and the marks made.
+func TestPowerDoesNotSyncFirst(t *testing.T) {
+	if _, err := exec.LookPath("flock"); err != nil {
+		t.Skip("no flock")
+	}
+	for _, action := range []string{"restart", "poweroff"} {
+		dir, bin := t.TempDir(), t.TempDir()
+		lock := filepath.Join(dir, "lock")
+		powerStubs(t, lock)
+		for _, name := range []string{"reboot", "poweroff"} {
+			if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n[ \"$*\" = -n ] || exec sleep 5\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		err := powerAt(ctx, runner.Local{}, lockScriptFor(lock, dir), powerScriptFor(filepath.Join(dir, "stick.lock"), dir, noLib), action)
+		cancel()
+		if err != nil {
+			t.Errorf("%s on a pool that blocks a sync: %v", action, err)
+		}
+	}
+}
+
 // powerLog puts a virsh and a reboot on PATH before powerStubs' own, which write each call to a
 // log; the ones that fail names (a VM for virsh, "reboot") exit 1 with a message. It returns the
 // calls so far.
@@ -378,7 +404,7 @@ func TestPowerMarksBeforeItRestarts(t *testing.T) {
 	if err := powerPlanAt(context.Background(), runner.Local{}, lockScriptFor(lock, dir), powerScriptFor(filepath.Join(dir, "stick.lock"), dir, noLib), plan); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"virsh autostart --once --disable small", "virsh autostart --once puck.v2", "virsh autostart --once Desktop 11", "reboot"}
+	want := []string{"virsh autostart --once --disable small", "virsh autostart --once puck.v2", "virsh autostart --once Desktop 11", "reboot -n"}
 	if got := calls(); !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
@@ -402,7 +428,7 @@ func TestPowerUndoesItsMarks(t *testing.T) {
 		"a mark fails": {"Desktop 11", []string{clear + "small", marked + "puck.v2", marked + "Desktop 11", marked + "small", clear + "puck.v2"},
 			[]string{"not restarted, and nothing is changed", "Failed to mark domain 'Desktop 11'"}},
 		"the first step fails": {"small", []string{clear + "small"}, []string{"not restarted, and nothing is changed", "Failed to mark domain 'small'"}},
-		"reboot fails": {"reboot", []string{clear + "small", marked + "puck.v2", marked + "Desktop 11", "reboot", marked + "small", clear + "puck.v2", clear + "Desktop 11"},
+		"reboot fails": {"reboot", []string{clear + "small", marked + "puck.v2", marked + "Desktop 11", "reboot -n", marked + "small", clear + "puck.v2", clear + "Desktop 11"},
 			[]string{"no init", "exit 3"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -465,12 +491,12 @@ func TestPowerBootsAVersionOnce(t *testing.T) {
 		entry        string // what is left in the variable
 		says         string // "" when it restarts
 	}{
-		"it restarts":             {calls: []string{marked, "reboot"}, entry: "toweros-20261007.2.conf"},
+		"it restarts":             {calls: []string{marked, "reboot -n"}, entry: "toweros-20261007.2.conf"},
 		"the write fails":         {broken: "echo 'read-only file system' >&2; return 1", calls: []string{marked, clear}, says: "could not be set to toweros-20261007.2: read-only file system"},
 		"the write does not hold": {broken: `printf other >"$V/$1"`, calls: []string{marked, clear}, says: "could not be set to toweros-20261007.2"},
 		"no lib.sh":               {noLib: true, calls: []string{marked, clear}, says: "could not be set to toweros-20261007.2"},
 		"a mark fails":            {fail: "puck.v2", calls: []string{marked}, says: "Failed to mark domain 'puck.v2'"},
-		"reboot fails":            {fail: "reboot", calls: []string{marked, "reboot", clear}, says: "no init"},
+		"reboot fails":            {fail: "reboot", calls: []string{marked, "reboot -n", clear}, says: "no init"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
