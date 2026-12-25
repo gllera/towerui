@@ -92,3 +92,47 @@ func TestPasswordHashFile(t *testing.T) {
 		t.Fatalf("the new password: %d", r.StatusCode)
 	}
 }
+
+// A session holds for the password it was signed in with: once the password changes, in the config
+// (hash, read at the start) or in the file (hash_file, read at each request), a cookie from before is
+// signed out, as is every session while the file holds no hash.
+func TestSessionEndsWithItsPassword(t *testing.T) {
+	signedIn := func(ts *testServer) bool { return ts.do("GET", "/logs", nil, true).Code == http.StatusOK }
+	signIn := func(ts *testServer, pw string) {
+		t.Helper()
+		r := ts.do("POST", "/login", url.Values{"password": {pw}}, false).Result()
+		if len(r.Cookies()) != 1 {
+			t.Fatalf("sign in: %d", r.StatusCode)
+		}
+		if ts.cookie = r.Cookies()[0]; !signedIn(ts) {
+			t.Fatal("not signed in")
+		}
+	}
+
+	file := filepath.Join(t.TempDir(), "password.hash")
+	ts := newHashFileServer(t, file)
+	writeHash(t, file, "first")
+	signIn(ts, "first")
+	writeHash(t, file, "second")
+	if signedIn(ts) {
+		t.Error("hash_file: a session outlives its password")
+	}
+	signIn(ts, "second")
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if signedIn(ts) {
+		t.Error("hash_file: a session holds with no password set")
+	}
+
+	ts = newTestServer(t)
+	signIn(ts, "hunter2")
+	h, err := bcrypt.GenerateFromPassword([]byte("second"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.opt.PasswordHash = h // as a restart with the new hash in the config, the cookie secret the same
+	if signedIn(ts) {
+		t.Error("hash: a session outlives its password")
+	}
+}

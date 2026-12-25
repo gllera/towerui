@@ -64,27 +64,35 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 	})
 }
 
-func (s *Server) mac(msg string) []byte {
+// sessionMAC signs a session's payload for the password of hash, so that a session ends when the
+// password changes.
+func (s *Server) sessionMAC(payload string, hash []byte) []byte {
 	m := hmac.New(sha256.New, s.opt.Secret)
-	m.Write([]byte(msg))
+	m.Write([]byte("session|" + payload + "|"))
+	m.Write(hash)
 	return m.Sum(nil)
 }
 
 var enc = base64.RawURLEncoding
 
-func (s *Server) newSession() string {
+// newSession is a session signed in with the password of hash.
+func (s *Server) newSession(hash []byte) string {
 	payload := "password|" + strconv.FormatInt(s.opt.Now().Add(sessionTTL).Unix(), 10)
-	return enc.EncodeToString([]byte(payload)) + "." + enc.EncodeToString(s.mac("session|"+payload))
+	return enc.EncodeToString([]byte(payload)) + "." + enc.EncodeToString(s.sessionMAC(payload, hash))
 }
 
 func (s *Server) checkSession(v string) bool {
+	hash := s.passwordHash()
+	if hash == nil {
+		return false
+	}
 	p64, sig64, ok := strings.Cut(v, ".")
 	if !ok {
 		return false
 	}
 	payload, err1 := enc.DecodeString(p64)
 	sig, err2 := enc.DecodeString(sig64)
-	if err1 != nil || err2 != nil || !hmac.Equal(sig, s.mac("session|"+string(payload))) {
+	if err1 != nil || err2 != nil || !hmac.Equal(sig, s.sessionMAC(string(payload), hash)) {
 		return false
 	}
 	kind, exp, ok := strings.Cut(string(payload), "|")
@@ -99,7 +107,7 @@ type loginData struct{ Password, Unset bool }
 // passwordOn reports whether password login is configured: a hash, or the file that holds one.
 func (s *Server) passwordOn() bool { return s.opt.PasswordHash != nil || s.opt.PasswordHashFile != "" }
 
-// passwordHash is the hash a sign-in is checked against: the configured one, or the file's
+// passwordHash is the hash a sign-in and a session are checked against: the configured one, or the file's
 // contents now; nil while the file is missing or holds no bcrypt hash.
 func (s *Server) passwordHash() []byte {
 	if s.opt.PasswordHashFile == "" {
@@ -148,7 +156,7 @@ func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.limiter.release(ip)
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: s.newSession(), Path: "/", HttpOnly: true,
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: s.newSession(hash), Path: "/", HttpOnly: true,
 		SameSite: http.SameSiteStrictMode, Secure: isHTTPS(r), MaxAge: int(sessionTTL.Seconds())})
 	log.Printf("login from %s", ip)
 	http.Redirect(w, r, "/", http.StatusSeeOther)

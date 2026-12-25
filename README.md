@@ -105,8 +105,9 @@ After the reboot, run `towerui set-password` on the host, then sign in at
   only a loopback `listen` takes (behind a tunnel, below).
 - **Sign-in:** a password (unless `password = off`, below), its bcrypt hash in
   `/var/lib/towerui/password.hash`, read at each sign-in. Until `towerui set-password` has written
-  it the sign-in page says to run it; run it again to change the password, with no restart. The
-  cookie secret is made on the dataset at the first start.
+  it the sign-in page says to run it; run it again to change the password, with no restart, which
+  signs out every session of the old one. (The first towerui that does so signs out, once, every
+  session made before it.) The cookie secret is made on the dataset at the first start.
 - **State:** `nvme/sys/towerui`, which towerui's service mounts at `/var/lib/towerui` itself (as a
   `[dataset]`, a missing one would make towerOS roll back the host's other state mounts); without
   it the service refuses to start rather than keep the password and the key on the RAM root.

@@ -95,7 +95,7 @@ func newTestServer(t *testing.T) *testServer {
 	g.actMu = &s.actMu
 	t.Cleanup(func() { g.report(t) })
 	ts := &testServer{Server: s, fake: f, guard: g, h: s.Handler()}
-	ts.cookie = &http.Cookie{Name: cookieName, Value: s.newSession()}
+	ts.cookie = &http.Cookie{Name: cookieName, Value: s.newSession(testHash())}
 	return ts
 }
 
@@ -157,7 +157,7 @@ func TestLoginFlowAndRateLimit(t *testing.T) {
 
 func TestSessionTamperingAndExpiry(t *testing.T) {
 	ts := newTestServer(t)
-	v := ts.newSession()
+	v := ts.newSession(testHash())
 	if ts.checkSession(v+"x") || ts.checkSession("cGFzc3dvcmR8OTk5OTk5OTk5OQ."+strings.Split(v, ".")[1]) {
 		t.Fatal("tampered session accepted")
 	}

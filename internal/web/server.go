@@ -85,7 +85,8 @@ type Options struct {
 	Now          func() time.Time
 
 	// PasswordHashFile, when set, holds the password's bcrypt hash (towerui set-password writes
-	// it), read at each sign-in so a new password needs no restart; PasswordHash is then unused.
+	// it), read at each sign-in and for each session, so a new password needs no restart and ends
+	// the old one's sessions; PasswordHash is then unused.
 	PasswordHashFile string
 }
 

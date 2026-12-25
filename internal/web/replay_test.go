@@ -38,7 +38,7 @@ func pagesRender(t *testing.T, f *runnertest.Fake) {
 		t.Fatal(err)
 	}
 	ts := &testServer{Server: s, fake: f, h: s.Handler()}
-	ts.cookie = &http.Cookie{Name: cookieName, Value: s.newSession()}
+	ts.cookie = &http.Cookie{Name: cookieName, Value: s.newSession(testHash())}
 	for _, path := range []string{"/", "/storage", "/shares", "/updates", "/logs"} {
 		w := ts.do("GET", path, nil, true)
 		if w.Code != http.StatusOK {
