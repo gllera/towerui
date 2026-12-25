@@ -272,6 +272,18 @@ func TestCopyXMLDropsADescriptionOfSeveralLines(t *testing.T) {
 	}
 }
 
+// A file disk's name is read as XML has it and written back the same: an & in it is one &.
+func TestCopyXMLFileDiskWithAnEntityInItsName(t *testing.T) {
+	src := strings.ReplaceAll(puckV2(t), "vdisk1.img", "R&amp;D&apos;s.img")
+	x, disk, err := tower.CopyXML(tower.CopySpec{Name: "n", UUID: "11111111-2222-4333-8444-555555555555", SourceXML: src})
+	if err != nil || disk != "/mnt/nvme/vms/n/R&D's.img" {
+		t.Fatalf("%v: the disk is %q", err, disk)
+	}
+	if vm, err := tower.CheckDomainXML(x); err != nil || vm.DiskSources()[0] != disk {
+		t.Fatalf("%v: the definition has %q, want %q", err, vm.DiskSources(), disk)
+	}
+}
+
 func TestCopyXMLRefusals(t *testing.T) {
 	full := puckFull(t)
 	diskBlock := full[strings.Index(full, "    <disk type='block'") : strings.Index(full, "    </disk>\n")+len("    </disk>\n")]

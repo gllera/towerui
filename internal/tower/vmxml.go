@@ -776,7 +776,7 @@ func CopyXML(s CopySpec) (xml string, diskSource string, err error) {
 		newType, newDriver = "block", zvolDriver
 		newSourceLine = "<source dev='" + html.EscapeString(diskSource) + "'/>"
 	case strings.HasPrefix(oldSource, "<source file='/mnt/nvme/vms/"):
-		path := strings.TrimSuffix(strings.TrimPrefix(oldSource, "<source file='"), "'/>")
+		path := html.UnescapeString(strings.TrimSuffix(strings.TrimPrefix(oldSource, "<source file='"), "'/>")) // the name itself, not as XML has it
 		rest := strings.TrimPrefix(path, "/mnt/nvme/vms/")
 		_, base, ok := strings.Cut(rest, "/")
 		if !ok || strings.Contains(base, "/") {
