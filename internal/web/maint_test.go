@@ -167,7 +167,9 @@ func TestPausedScrubCanBeCancelled(t *testing.T) {
 
 func TestSnapshotCreate(t *testing.T) {
 	ts := newTestServer(t)
-	argv := locked("zfs", "snapshot", "-r", "nvme/vms/puck.v2@ui-20261010-1200")
+	// Desktop 11 has this minute's name. Were puck.v2 a copy of it, deleting Desktop 11 would promote
+	// puck.v2, and zfs refuses that when the two have a snapshot of one name.
+	argv := locked("zfs", "snapshot", "-r", "nvme/vms/puck.v2@ui-20261010-1200-2")
 	ts.fake.Set(runner.Result{}, argv...)
 	w := ts.do("POST", "/snapshot/create", url.Values{"dataset": {"nvme/vms/puck.v2"}, "recursive": {"on"}}, true)
 	if errOf(t, w) != "" || !slices.ContainsFunc(ts.fake.Calls(), func(c []string) bool { return slices.Equal(c, argv) }) {

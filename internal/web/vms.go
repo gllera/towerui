@@ -478,7 +478,7 @@ func (s *Server) vmCopyCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		_, ds, file, _ := policy.SourceDisk(st, src)
 		a := tower.CopyArgs{Src: src, Name: name, SrcDataset: ds, FileDisk: file, SrcUUID: tower.DomainUUID(srcXML), UUID: uuid, XML: xml,
-			Snap: tower.UISnapshotName(s.opt.Now(), st.Dataset(ds).Snapshots)}
+			Snap: tower.UISnapshotName(s.opt.Now(), st.SnapshotsBeside(ds))}
 		ctx, cancel := detached(r, lifecycleTimeout)
 		defer cancel()
 		err = tower.CopyVM(ctx, s.opt.Runner, a)

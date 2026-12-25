@@ -447,7 +447,7 @@ func (s *Server) snapshotCreate(w http.ResponseWriter, r *http.Request) {
 		if err := policy.CanSnapshotCreate(st, ds, recursive); err != nil {
 			return outcome{}, err
 		}
-		snap := tower.UISnapshotName(s.opt.Now(), st.Dataset(ds).Snapshots)
+		snap := tower.UISnapshotName(s.opt.Now(), st.SnapshotsBeside(ds))
 		m.Target = ds + "@" + snap
 		return outcome{Msg: "created " + m.Target}, s.run(r, 60*time.Second, tower.ArgvSnapshot(ds, snap, recursive))
 	})

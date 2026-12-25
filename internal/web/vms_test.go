@@ -456,6 +456,23 @@ func TestCopyCreate(t *testing.T) {
 	}
 }
 
+// The snapshot a copy is made from takes a name that no other VM's dataset has either: the source may
+// be a copy itself, to be promoted when the VM it came from is deleted.
+func TestCopySnapshotNameIsFreeOnEveryVM(t *testing.T) {
+	ts := newTestServer(t)
+	setWinXML(ts, t)
+	ts.fake.Set(runner.Result{Stdout: []byte(towertest.ZfsListOut + "nvme/vms/puck.v2@ui-20261010-1200-2\t0\t-\t0\t1791633600\t-\t-\t-\t-\n")}, tower.ArgvZfsList...)
+	answerScript(ts, "towerui-copy", runner.Result{})
+	f, x := copyForm(t, ts, "win-next", testUUID, "")
+	defined(ts, "win-next", x)
+	if w := ts.do("POST", "/vm/Desktop%2011/copy", f, true); errOf(t, w) != "" {
+		t.Fatal(errShown(t, w))
+	}
+	if calls := scriptCalls(ts, "towerui-copy"); len(calls) != 1 || calls[0][12] != "ui-20261010-1200-3" {
+		t.Fatalf("copy calls %q", calls)
+	}
+}
+
 func TestCopyCreateRefusals(t *testing.T) {
 	ts := newTestServer(t)
 	setISOs(ts)

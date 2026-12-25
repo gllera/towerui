@@ -108,6 +108,20 @@ func (s *State) Dataset(name string) *Dataset {
 	return find(s.Datasets, func(d *Dataset) bool { return d.Name == name })
 }
 
+// SnapshotsBeside are the snapshots whose names a new one of ds keeps clear of: ds's own and, for a
+// dataset in the VMs' tree, every other VM's. A copy's disk is a clone, and deleting the VM it was
+// made from promotes it, which moves that VM's snapshots onto it: zfs refuses when one of the clone's
+// has the name of one of those, as two taken in the same minute would.
+func (s *State) SnapshotsBeside(ds string) []Snapshot {
+	var out []Snapshot
+	for _, d := range s.Datasets {
+		if d.Name == ds || strings.HasPrefix(ds, VMDataset("")) && strings.HasPrefix(d.Name, VMDataset("")) {
+			out = append(out, d.Snapshots...)
+		}
+	}
+	return out
+}
+
 // DiskDataset is the dataset holding a disk source (a clean path, as ParseDomainXML leaves every
 // disk's): the zvol itself for /dev/zvol/… (udev's zvol_id writes each space as "+", which no ZFS
 // name can contain), else the dataset with the longest mountpoint containing the file. "" when
