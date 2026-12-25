@@ -105,9 +105,14 @@ func refuseSys(st *tower.State, ds string) error {
 	return refuse("%s is towerOS's own state", ds)
 }
 
+// vmOrRefuse is the VM name. A virsh list that failed leaves no VMs, which says nothing about name:
+// the refusal is then the list's.
 func vmOrRefuse(st *tower.State, name string) (*tower.VM, error) {
 	if vm := st.VM(name); vm != nil {
 		return vm, nil
+	}
+	if err := partial(st, false, "vms"); err != nil {
+		return nil, err
 	}
 	return nil, refuse("no VM named %q", name)
 }
@@ -612,9 +617,13 @@ func IsProtected(ds, snap string) bool {
 	return UnderBackups(ds) || slices.Contains(protectedSnaps, snap)
 }
 
+// datasetOrRefuse is the dataset ds. As in vmOrRefuse, a zfs list that failed is the refusal.
 func datasetOrRefuse(st *tower.State, ds string) (*tower.Dataset, error) {
 	if d := st.Dataset(ds); d != nil {
 		return d, nil
+	}
+	if err := partial(st, false, "datasets"); err != nil {
+		return nil, err
 	}
 	return nil, refuse("no dataset %q", ds)
 }

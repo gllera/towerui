@@ -76,7 +76,7 @@ var (
 )
 
 // stopOnly is why the two stops may pass with any section unread.
-const stopOnly = "only the VM's own state counts: a failed virsh list keeps no VMs (no VM named), and a failed dominfo leaves it " +
+const stopOnly = "only the VM's own state counts: a failed virsh list keeps no VMs (vmOrRefuse), and a failed dominfo leaves it " +
 	"unknown, which Shut down refuses and Force off may stop as it may anything but shut off; its XML plays no part"
 
 // stickOnly is why the ways back may pass with any section unread.
@@ -152,14 +152,14 @@ var failClosedRows = []failClosed{
 		why:   "a scrub reads only the pool"},
 	{name: "CanSnapshotCreate one", scene: scene,
 		call: func(st *tower.State) error { return CanSnapshotCreate(st, "nvme/vms/puck.v2", false) },
-		why:  "only ds's name counts, and a failed zfs list keeps no datasets (no dataset)"},
+		why:  "only ds's name counts, and a failed zfs list keeps no datasets (datasetOrRefuse)"},
 	{name: "CanSnapshotCreate recursive", scene: scene,
 		call:  func(st *tower.State) error { return CanSnapshotCreate(st, "nvme", true) },
 		reads: "datasets",
 		why:   "only the datasets below ds count (the replica)"},
 	{name: "CanSnapshotDestroy", scene: scene,
 		call: func(st *tower.State) error { return CanSnapshotDestroy(st, "nvme/vms/puck.v2", "ui-1", "", 0) },
-		why:  "the snapshot comes from zfs list, which keeps no datasets when it fails (no dataset); clones and holds are the caller's zfs get"},
+		why:  "the snapshot comes from zfs list, which keeps no datasets when it fails (datasetOrRefuse); clones and holds are the caller's zfs get"},
 	{name: "CanRollback", vm: "Desktop 11", scene: scene,
 		call:  func(st *tower.State) error { _, err := CanRollback(st, "nvme/vms/Desktop 11", "cutover"); return err },
 		reads: "datasets vms self other",
@@ -200,7 +200,7 @@ var failClosedRows = []failClosed{
 	{name: "CanEdit", vm: "Desktop 11", scene: scene,
 		call:  func(st *tower.State) error { return CanEdit(st, "Desktop 11", protectedVMs) },
 		reads: "datasets self",
-		why:   "a failed virsh list keeps no VMs (no VM named); the definition is the VM's own, so no other VM, memory, mount, share or pool counts"},
+		why:   "a failed virsh list keeps no VMs (vmOrRefuse); the definition is the VM's own, so no other VM, memory, mount, share or pool counts"},
 	{name: "CanDefine", vm: "Desktop 11", scene: uuidPinned,
 		call: func(st *tower.State) error {
 			return CanDefine(st, "Desktop 11", protectedVMs, tower.VM{Name: "Desktop 11", UUID: winUUID, NVRAM: tower.NVRAMPath("Desktop 11"),
@@ -313,6 +313,59 @@ func TestRulesFailClosed(t *testing.T) {
 					}
 				} else if err != nil {
 					t.Fatalf("refused with %q unread, but the row says it may pass (%s): %v", c.key(s), c.why, err)
+				}
+			})
+		}
+	}
+}
+
+// lose leaves st as GatherWith does when the read behind key failed: the error, and none of the data.
+// A VM keeps its name, which virsh list printed.
+func lose(st *tower.State, key string) {
+	st.Errors = map[string]string{key: "boom"}
+	switch key {
+	case "host":
+		st.Host = tower.Host{}
+	case "pools":
+		st.Pools = nil
+	case "datasets":
+		st.Datasets = nil
+	case "mounts":
+		for i := range st.Datasets {
+			st.Datasets[i].MountedOn = ""
+		}
+	case "shares":
+		st.Shares = tower.Shares{Paths: st.Shares.Paths}
+	case "vms":
+		st.VMs = nil
+	default:
+		vm := st.VM(strings.TrimPrefix(key, "vm "))
+		*vm = tower.VM{Name: vm.Name, State: "unknown"}
+	}
+}
+
+// TestRulesFailClosedWithoutTheData is TestRulesFailClosed with the data gone too, as a failed read
+// leaves it. A rule that reads the section refuses, and none says that a VM or a dataset does not
+// exist when nobody could list them.
+func TestRulesFailClosedWithoutTheData(t *testing.T) {
+	for _, c := range failClosedRows {
+		for _, s := range readSections {
+			if s == "self" && c.vm == "" {
+				continue
+			}
+			t.Run(c.name+"/"+s, func(t *testing.T) {
+				st := c.scene()
+				lose(st, c.key(s))
+				err := c.call(st)
+				if err == nil {
+					if slices.Contains(strings.Fields(c.reads), s) {
+						t.Fatalf("passed without the data of %q", c.key(s))
+					}
+					return
+				}
+				var r *Refusal
+				if !errors.As(err, &r) || strings.Contains(err.Error(), "no VM named") || strings.Contains(err.Error(), "no dataset") {
+					t.Fatalf("without the data of %q: %v", c.key(s), err)
 				}
 			})
 		}

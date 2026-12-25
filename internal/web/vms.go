@@ -374,6 +374,13 @@ func hostdevs(st *tower.State, src string) []string {
 	return nil
 }
 
+// noSuchVM is true when name is no VM of Tower's. When the list could not be read nobody knows: the
+// page then opens and says that (policy.CanCopy, policy.CanEdit).
+func noSuchVM(st *tower.State, name string) bool {
+	_, failed := st.Errors["vms"]
+	return st.VM(name) == nil && !failed
+}
+
 func (s *Server) vmCopyPage(w http.ResponseWriter, r *http.Request) {
 	src, ok := pathVM(w, r)
 	if !ok {
@@ -382,12 +389,11 @@ func (s *Server) vmCopyPage(w http.ResponseWriter, r *http.Request) {
 	st, _ := s.stateFor(r.Context(), vmRead)
 	p := page{Title: "Copy " + src}
 	if st != nil {
-		vm := st.VM(src)
-		if vm == nil {
+		if noSuchVM(st, src) {
 			http.NotFound(w, r)
 			return
 		}
-		d := vmCopyData{Src: src, ISOs: s.isos(r.Context()), Devs: vm.Hostdevs}
+		d := vmCopyData{Src: src, ISOs: s.isos(r.Context()), Devs: hostdevs(st, src)}
 		if err := policy.CanCopy(st, src, "ui-probe"); err != nil {
 			d.Error = err.Error()
 		}
@@ -494,8 +500,7 @@ func (s *Server) vmXMLPage(w http.ResponseWriter, r *http.Request) {
 	st, _ := s.stateFor(r.Context(), vmRead)
 	p := page{Title: name + " XML"}
 	if st != nil {
-		vm := st.VM(name)
-		if vm == nil {
+		if noSuchVM(st, name) {
 			http.NotFound(w, r)
 			return
 		}
