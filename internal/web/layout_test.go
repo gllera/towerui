@@ -61,3 +61,13 @@ func TestPatternsAreValidInABrowser(t *testing.T) {
 		t.Error("no template has a pattern")
 	}
 }
+
+// The manifest is asked for with the browser's cookies: a browser leaves them out of that request
+// unless told to, same origin or not, and Cloudflare Access then answers it with its own sign-in.
+func TestManifestIsAskedForWithCookies(t *testing.T) {
+	ts := newTestServer(t)
+	const link = `<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">`
+	if body := ts.do("GET", "/", nil, true).Body.String(); !strings.Contains(body, link) {
+		t.Errorf("the page lacks %s", link)
+	}
+}

@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 {{if and .Refresh .Bare}}<noscript><meta http-equiv="refresh" content="{{.Refresh}}; url={{.Again}}"></noscript>
 {{end}}<title>{{.Title}} · Tower</title>
-<link rel="manifest" href="/manifest.webmanifest">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
 <link rel="icon" href="{{asset "icon.svg"}}" type="image/svg+xml">
 <link rel="apple-touch-icon" href="{{asset "icon-180.png"}}">
 <link rel="stylesheet" href="{{asset "style.css"}}">
