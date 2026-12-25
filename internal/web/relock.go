@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"slices"
 	"sync"
 	"time"
 
@@ -174,7 +175,12 @@ func (s *Server) relockFrom(ctx context.Context, st *tower.State) {
 	if err != nil {
 		return
 	}
+	var locked []string // in this sweep; a filesystem's lock unloads the keys below it too
 	for _, ds := range due {
+		if slices.ContainsFunc(locked, func(l string) bool { return tower.Within(ds, l) }) {
+			s.relock.forget(ds)
+			continue
+		}
 		if err := policy.CanLock(st, ds); err != nil {
 			log.Printf("relock %s: %v", ds, err)
 			continue
@@ -186,6 +192,7 @@ func (s *Server) relockFrom(ctx context.Context, st *tower.State) {
 		switch {
 		case err == nil:
 			s.relock.forget(ds)
+			locked = append(locked, ds)
 			s.auditSweep(ctx, "lock", ds, "ok")
 		case busy:
 			log.Printf("relock %s: %v", ds, err)

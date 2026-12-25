@@ -171,6 +171,25 @@ func TestRelockAFilesystemRoot(t *testing.T) {
 	}
 }
 
+// A lock of a filesystem unloads the keys below it too: a disk below it that is due in the same
+// sweep is locked with it, and is not locked again, which zfs refuses.
+func TestRelockLeavesADiskLockedWithTheFilesystemAboveIt(t *testing.T) {
+	ts := relockServer(t)
+	out := strings.Replace(towertest.ZfsListOut, "\tunavailable\tnvme/vms/puck/disk0", "\tavailable\tnvme/vms/puck/disk0", 1)
+	out = strings.Replace(out, "\t/mnt/nvme/vms/puck\t-\t-\t", "\t/mnt/nvme/vms/puck\tavailable\tnvme/vms/puck\t", 1)
+	ts.fake.Set(runner.Result{Stdout: []byte(out)}, tower.ArgvZfsList...)
+	ts.fake.Set(runner.Result{}, locked(tower.ArgvUnmountUnload("nvme/vms/puck")...)...)
+	ts.fake.Set(runner.Result{Exit: 255, Stderr: []byte("Key unload error: Key already unloaded for '" + puckDisk + "'.\n")}, locked(tower.ArgvUnloadKey(puckDisk)...)...)
+	sweep(ts, 0)
+	again := sweep(ts, 10*time.Minute)
+	if !audited(ts, "sweep lock nvme/vms/puck -> ok") {
+		t.Fatalf("the filesystem was not locked: %q", shownCalls(ts.fake.Calls()))
+	}
+	if again || audits(ts, "sweep lock "+puckDisk) != 0 {
+		t.Fatalf("the disk below was locked again: %q", shownCalls(ts.fake.Calls()))
+	}
+}
+
 // The sweep steps aside for a running action, and never acts on a state it could not read fully.
 func TestRelockSkipsBusyAndPartial(t *testing.T) {
 	ts := relockServer(t)
