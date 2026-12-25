@@ -397,7 +397,13 @@ func clean(p string) string {
 	return path.Clean(p)
 }
 
-func hexs(s string) (uint64, error) { return strconv.ParseUint(strings.TrimPrefix(s, "0x"), 16, 64) }
+// hexs reads a part of a PCI address; one that is missing is 0, as libvirt reads it.
+func hexs(s string) (uint64, error) {
+	if s == "" {
+		return 0, nil
+	}
+	return strconv.ParseUint(strings.TrimPrefix(s, "0x"), 16, 64)
+}
 
 // ParseDomainXML reads the parts of `virsh dumpxml --inactive` towerui shows and checks.
 func ParseDomainXML(b []byte) (VM, error) {

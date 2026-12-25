@@ -341,3 +341,21 @@ func TestParseZfsListMounted(t *testing.T) {
 		t.Fatalf("columns %q", tower.ArgvZfsList)
 	}
 }
+
+// libvirt reads a part missing from a passed-through device's address as 0, so that a definition typed
+// without its domain, as most examples have it, is one towerui reads too.
+func TestHostdevAddressWithAPartMissing(t *testing.T) {
+	for addr, want := range map[string]string{
+		"bus='0x01' slot='0x02' function='0x1'":                 "0000:01:02.1",
+		"domain='0x0000' bus='0x01' slot='0x02'":                "0000:01:02.0",
+		"domain='0x0000' bus='0x01' slot='0x02' function='0x3'": "0000:01:02.3",
+	} {
+		vm, err := tower.ParseDomainXML([]byte("<domain><name>x</name><memory>1024</memory><devices><hostdev mode='subsystem' type='pci'><source><address " + addr + "/></source></hostdev></devices></domain>"))
+		if err != nil || !slices.Equal(vm.Hostdevs, []string{want}) {
+			t.Errorf("%s: %v %q, want %s", addr, err, vm.Hostdevs, want)
+		}
+	}
+	if _, err := tower.ParseDomainXML([]byte("<domain><name>x</name><memory>1024</memory><devices><hostdev mode='subsystem' type='pci'><source><address bus='zz'/></source></hostdev></devices></domain>")); err == nil {
+		t.Error("a bus that is no number was read")
+	}
+}
