@@ -165,7 +165,8 @@ func TestResolveFolders(t *testing.T) {
 
 func TestShareFlag(t *testing.T) {
 	st := gather(t, towertest.NewFake())
-	st.Datasets = append(st.Datasets, tower.Dataset{Name: "hdd/off", Mountpoint: "/mnt/hdd/off"})
+	st.Datasets = append(st.Datasets, tower.Dataset{Name: "hdd/off", Mountpoint: "/mnt/hdd/off"},
+		tower.Dataset{Name: "hdd/away", Mountpoint: "/mnt/away", MountedOn: "/mnt/away", Mounted: true})
 	good := "name=a path=. smb=guest-rw"
 	for _, c := range []struct {
 		r    tower.ShareRecord
@@ -181,6 +182,10 @@ func TestShareFlag(t *testing.T) {
 		// holder is what says why (final review I2)
 		{tower.ShareRecord{Holder: "hdd", Key: "a", Value: good, Folder: "/mnt/hdd/tank/x", Missing: true}, "on another dataset now"},
 		{tower.ShareRecord{Holder: "hdd", Key: "a", Value: good, Folder: "/mnt/hdd"}, "contains another dataset"},
+		// the holder's mount point was set by hand to one towerui shares nothing from: the files leave
+		// it out
+		{tower.ShareRecord{Holder: "hdd/away", Key: "a", Value: good, Folder: "/mnt/away"}, "folder cannot be shared"},
+		{tower.ShareRecord{Holder: "hdd/away", Key: "a", Value: good, Folder: "/mnt/away/x", Missing: true}, "folder cannot be shared"},
 	} {
 		if got := st.ShareFlag(c.r); got != c.want {
 			t.Errorf("%+v: %q want %q", c.r, got, c.want)

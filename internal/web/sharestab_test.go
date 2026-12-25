@@ -750,6 +750,69 @@ func TestSharesTabImageSectionName(t *testing.T) {
 	}
 }
 
+// moveTank is Tower after a `zfs set mountpoint=/mnt/tank hdd/tank` typed on it.
+func moveTank(ts *testServer) {
+	ts.fake.Set(runner.Result{Stdout: []byte(strings.ReplaceAll(towertest.ZfsListOut, "\t/mnt/hdd/tank\t", "\t/mnt/tank\t"))}, tower.ArgvZfsList...)
+	ts.fake.Set(runner.Result{Stdout: []byte(strings.ReplaceAll(towertest.MountsOut, " /mnt/hdd/tank ", " /mnt/tank "))}, tower.ArgvMounts...)
+	ts.fake.Set(runner.Result{Stdout: []byte("dir /mnt/hdd/studio/Gallery Frames\ndir /mnt/tank\n")},
+		tower.ArgvFolders([]tower.FolderAt{towertest.ShareFolders[0], {Base: "/mnt/tank", Folder: "/mnt/tank"}})...)
+}
+
+// A share whose folder left /mnt/hdd and /mnt/nvme with its dataset's mount point is in neither
+// file: the row says so and offers Unshare alone.
+func TestSharesTabFolderMovedAway(t *testing.T) {
+	ts := newTestServer(t)
+	moveTank(ts)
+	body := ts.do("GET", "/shares", nil, true).Body.String()
+	const why = "not served: folder cannot be shared"
+	for _, want := range []string{
+		`<span class="led bad info" tabindex="0" role="img" aria-label="` + why + `"><span class="tip"><span>` + why + `</span></span></span>` +
+			`<span class="name">tank <span class="tag bad">folder cannot be shared</span></span><span class="folder">/mnt/tank</span>`,
+		`title="Unshare tank"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/shares lacks %q", want)
+		}
+	}
+	w := ts.do("POST", "/shares/edit", url.Values{"name": {"tank"}, "smb_on": {"1"}, "access": {"guest-ro"}}, true)
+	if e := errShown(t, w); !strings.Contains(e, "tank is flagged folder cannot be shared: it can only be unshared") || len(shareScripts(ts)) != 0 {
+		t.Errorf("edit: %q", e)
+	}
+}
+
+// A share is green only when the file of each protocol Tower serves has it: one the file lacks (a
+// hand edit, a run that broke off, another record's name) says which file.
+func TestSharesTabFileLacksTheShare(t *testing.T) {
+	smb, nfs := "not served: /var/lib/samba/shares.conf on Tower lacks it", "not served: /var/lib/nfs/shares.exports on Tower lacks it"
+	tankSMB := towertest.SMBFileText[strings.Index(towertest.SMBFileText, "[tank]"):]
+	tankNFS := towertest.NFSFileText[strings.Index(towertest.NFSFileText, `"/mnt`):]
+	for name, c := range map[string]struct {
+		probe          string
+		led, state     string
+		smbTip, nfsTip string
+	}{
+		"both have it":   {nfsUp, "on", "served", "", ""},
+		"smb lacks it":   {strings.Replace(nfsUp, tankSMB, "", 1), "bad", smb, "<span>" + smb + "</span>", ""},
+		"nfs lacks it":   {strings.Replace(nfsUp, tankNFS, "", 1), "bad", nfs, "", "<span>" + nfs + "</span>"},
+		"another folder": {strings.Replace(nfsUp, "path = /mnt/hdd/tank\n", "path = /mnt/hdd/tank2\n", 1), "bad", smb, "<span>" + smb + "</span>", ""},
+		"nfs is down":    {strings.Replace(withAna, tankNFS, "", 1), "on", "served", "", "<span>not served: NFS is not installed on Tower (nfs-utils): no NFS server</span>"},
+	} {
+		ts := newTestServer(t)
+		setProbe(ts, c.probe)
+		body := ts.do("GET", "/shares", nil, true).Body.String()
+		for _, want := range []string{
+			`<span class="led ` + c.led + ` info" tabindex="0" role="img" aria-label="` + c.state + `"><span class="tip"><span>` + c.state + `</span></span></span><span class="name">tank</span>`,
+			`<span><b>SMB</b> \\tower\tank</span><span>anyone reads; studio writes</span>` + c.smbTip + `</span></span>`,
+			`<span><b>NFS</b> tower:/mnt/hdd/tank</span><span>for 192.0.2.0/24, read-write</span>` + c.nfsTip + `</span></span>`,
+			`title="Edit tank"`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: /shares lacks %q", name, want)
+			}
+		}
+	}
+}
+
 // A share whose dataset is not mounted is flagged and can still be unshared: the property goes,
 // and the kept mode with it, which the audit line says.
 func TestSharesUnshareNotMounted(t *testing.T) {

@@ -333,13 +333,15 @@ const (
 	FlagUnreadable = "unreadable"
 	FlagNotMounted = "dataset not mounted"
 	FlagMoved      = "on another dataset now"
+	FlagBadFolder  = "folder cannot be shared"
 	FlagMissing    = "folder missing"
 	FlagContains   = "contains another dataset"
 )
 
 // ShareFlag says why a recorded share is not served, "" when it is. The first that applies:
 // unreadable (the value does not parse), dataset not mounted, on another dataset now (a dataset
-// mounted there since holds the folder), folder missing, contains another dataset. The holder is
+// mounted there since holds the folder), folder cannot be shared (ValidFolder refuses it: the
+// holder's mount point was changed), folder missing, contains another dataset. The holder is
 // tested before the folder: a dataset mounted over the path has a new, empty top that lacks the
 // folder, and "folder missing" would hide it (and offer a save that makes the folder on that
 // dataset; final review I2).
@@ -352,6 +354,9 @@ func (st *State) ShareFlag(r ShareRecord) string {
 	}
 	if h := st.HolderOf(r.Folder); h == nil || h.Name != r.Holder {
 		return FlagMoved
+	}
+	if ValidFolder(r.Folder) != nil {
+		return FlagBadFolder
 	}
 	if r.Missing {
 		return FlagMissing

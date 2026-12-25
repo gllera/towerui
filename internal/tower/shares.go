@@ -408,3 +408,13 @@ func (sh *Shares) Text(proto string) string {
 	}
 	return sh.NFSText
 }
+
+// InFile is true when proto's rendered file on Tower has the share name at folder, as renderSMB
+// and renderNFS begin one.
+func (sh *Shares) InFile(proto, name, folder string) bool {
+	begin := "\n[" + name + "]\n\tpath = " + folder + "\n"
+	if proto == "nfs" {
+		begin = "\n\"" + folder + "\" "
+	}
+	return strings.Contains("\n"+sh.Text(proto), begin)
+}

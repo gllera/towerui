@@ -24,7 +24,7 @@ type protoView struct {
 	Proto, Icon  string // "SMB" or "NFS", and its icon
 	Conn, Access string
 	Off          string
-	Left         bool // the file leaves this protocol out (a name towerOS's smb.conf has), not merely its server down
+	Left         bool // its file lacks the share (a name towerOS's smb.conf has, a run that broke off), not merely its server down
 }
 
 // folderRow is one share on the Shares tab.
@@ -185,15 +185,21 @@ func buildSharesTab(st *tower.State, addr string) sharesTab {
 				left = row.Note
 			}
 			off := func(served string) string { return cond(left != "", left, served) }
+			inFile := func(p protoView, proto, name string) protoView {
+				if p.Off == "" && !st.Shares.InFile(proto, name, rec.Folder) {
+					p.Off, p.Left = "not served: "+st.Shares.Paths.File(proto)+" on Tower lacks it", true
+				}
+				return p
+			}
 			if s.SMB != nil {
 				p := protoView{Proto: "SMB", Icon: "smb", Conn: `\\` + addr + `\` + s.Name, Access: smbAccess(*s.SMB, s.Owner), Off: off(smbOff)}
 				if left == "" && st.Shares.HasSection(s.Name) { // tower.RenderFolderShares leaves it out of the SMB file
 					p.Off, p.Left = "left out: towerOS's own smb.conf has a share named "+s.Name, true
 				}
-				row.Protos = append(row.Protos, p)
+				row.Protos = append(row.Protos, inFile(p, "smb", s.Name))
 			}
 			if s.NFS != nil {
-				row.Protos = append(row.Protos, protoView{Proto: "NFS", Icon: "nfs", Conn: addr + ":" + rec.Folder, Access: nfsAccess(*s.NFS, s.Owner), Off: off(nfsOff)})
+				row.Protos = append(row.Protos, inFile(protoView{Proto: "NFS", Icon: "nfs", Conn: addr + ":" + rec.Folder, Access: nfsAccess(*s.NFS, s.Owner), Off: off(nfsOff)}, "nfs", s.Name))
 			}
 		}
 		row.Led, row.State = shareLight(row)
@@ -213,9 +219,9 @@ func buildSharesTab(st *tower.State, addr string) sharesTab {
 	return d
 }
 
-// shareLight is a towerui share's light: bad while the files leave it out, on while some protocol
-// of it is served, off while none is (Tower's SMB or NFS is not up), bad again when a protocol is
-// left out of its file and none is served.
+// shareLight is a towerui share's light: bad while the files leave it out, or the file of a
+// protocol Tower serves lacks it, on while some protocol of it is served, off while none is
+// (Tower's SMB or NFS is not up).
 func shareLight(r folderRow) (led, words string) {
 	switch {
 	case r.Flag != "":
@@ -224,13 +230,13 @@ func shareLight(r folderRow) (led, words string) {
 		return "bad", r.Note
 	}
 	for _, p := range r.Protos {
-		if p.Off == "" {
-			return "on", "served"
+		if p.Left {
+			return "bad", p.Off
 		}
 	}
 	for _, p := range r.Protos {
-		if p.Left {
-			return "bad", p.Off
+		if p.Off == "" {
+			return "on", "served"
 		}
 	}
 	return "off", r.Protos[0].Off

@@ -74,10 +74,10 @@ type ShareChange struct{ Holder, Key, Value, Folder string }
 
 // RenderFolderShares renders the file for proto ("smb" or "nfs") from the recorded folder shares,
 // with ch applied when it is not nil (nil renders as recorded, for the repair). Left out: a record
-// with a ShareFlag, a folder ValidFolder refuses, an owner Tower lacks and, for SMB, a name an
-// earlier key or a section of towerOS's own smb.conf already took (final review M4); the policy
-// keeps these from being set, this keeps one set by hand, or a section the image gained since,
-// from breaking the file. st is not changed.
+// with a ShareFlag, an owner Tower lacks and, for SMB, a name an earlier key or a section of
+// towerOS's own smb.conf already took (final review M4); the policy keeps these from being set,
+// this keeps one set by hand, or a section the image gained since, from breaking the file. st is
+// not changed.
 func RenderFolderShares(st *State, proto string, ch *ShareChange) (string, error) {
 	if proto != "smb" && proto != "nfs" {
 		return "", fmt.Errorf("unknown share protocol %q", proto)
@@ -106,7 +106,7 @@ func RenderFolderShares(st *State, proto string, ch *ShareChange) (string, error
 	b.WriteString(fileHeader)
 	taken := map[string]bool{}
 	for _, r := range recs {
-		if st.ShareFlag(r) != "" || ValidFolder(r.Folder) != nil {
+		if st.ShareFlag(r) != "" {
 			continue
 		}
 		s, err := ParseShare(r.Value)
