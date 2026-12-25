@@ -1,13 +1,16 @@
 package policy
 
 import (
+	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gllera/towerui/internal/tower"
+	"github.com/gllera/towerui/internal/towertest"
 )
 
 // trio is the scene's passthrough devices: a GPU, its audio function and a USB controller.
@@ -178,9 +181,9 @@ func addAtBoot(st *tower.State) {
 		tower.Dataset{Name: "nvme/secrets", Mountpoint: "/mnt/nvme/secrets", EncryptionRoot: "nvme/secrets", KeyStatus: "available"})
 }
 
-// What a boot finds: a CD-ROM on nvme, and an empty drive.
+// What a boot finds: a CD-ROM on nvme or in libvirt's own state, and an empty drive.
 func TestStartsAtBootWithWhatIsThere(t *testing.T) {
-	for _, src := range []string{"/mnt/nvme/isos/a.iso", ""} {
+	for _, src := range []string{"/mnt/nvme/isos/a.iso", "/var/lib/libvirt/images/a.iso", ""} {
 		st := bootScene()
 		cdrom(src)(st)
 		if err := errors.Join(CanStartOnce(st, "puck.v2"), CanAutostart(st, "puck.v2", true)); err != nil {
@@ -192,6 +195,56 @@ func TestStartsAtBootWithWhatIsThere(t *testing.T) {
 	refused(t, CanAutostart(st, "puck.v2", true), "puck.v2's CD-ROM /mnt/hdd/isos/a.iso is on hdd")
 	if err := CanAutostart(st, "puck.v2", false); err != nil {
 		t.Errorf("off: %v", err)
+	}
+}
+
+// A path towerui cannot place may be on hdd or encrypted under another name, or on Tower's root,
+// which is in memory and new at every boot: such a VM is not started at boot, and its autostart can
+// still be switched off.
+func TestNotStartedAtBootWithAPathOnNoDataset(t *testing.T) {
+	disk := func(src string) func(*tower.State) {
+		return func(st *tower.State) {
+			vm := st.VM("small")
+			vm.Disks = append(slices.Clone(vm.Disks), tower.Disk{Device: "disk", Target: "vdb", Source: src})
+		}
+	}
+	for name, c := range map[string]struct {
+		vm   string
+		set  func(*tower.State)
+		what string
+	}{
+		"a zvol by its minor":           {"small", disk("/dev/zd32"), "disk /dev/zd32"},
+		"a disk by its id":              {"small", disk("/dev/disk/by-id/ata-X"), "disk /dev/disk/by-id/ata-X"},
+		"an image on hdd, not imported": {"small", disk("/mnt/hdd/x.img"), "disk /mnt/hdd/x.img"},
+		"a CD-ROM on Tower's root":      {"puck.v2", cdrom("/root/a.iso"), "CD-ROM /root/a.iso"},
+		"a folder of Tower's root":      {"puck.v2", sharing("/srv/share"), "filesystem /srv/share"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := bootScene()
+			st.Datasets = slices.DeleteFunc(slices.Clone(st.Datasets), func(d tower.Dataset) bool { return tower.Within(d.Name, "hdd") })
+			c.set(st)
+			want := c.vm + "'s " + c.what + " is not on a known dataset, so it may be missing at boot and " + c.vm + " would not start then"
+			refused(t, CanAutostart(st, c.vm, true), want)
+			refused(t, CanStartOnce(st, c.vm), want)
+			if err := CanAutostart(st, c.vm, false); err != nil {
+				t.Errorf("off: %v", err)
+			}
+		})
+	}
+}
+
+// Every VM of the real Tower opens only what a boot finds, but for a disk that is encrypted.
+func TestRealVMsAreThereAtBoot(t *testing.T) {
+	f := towertest.ReplayReal(t, filepath.Join("..", "tower", "testdata", "real", "calls.json"))
+	st, err := tower.GatherWith(context.Background(), f, tower.DefaultSharePaths, tower.SecVMs|tower.SecDatasets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range st.VMs {
+		vm := &st.VMs[i]
+		if err := notThereAtBoot(st, vm); err != nil && len(st.EncryptedDisks(vm)) == 0 {
+			t.Error(err)
+		}
 	}
 }
 
@@ -230,11 +283,14 @@ func TestCanRestart(t *testing.T) {
 		"another one is ticked": {func(*tower.State) {}, []string{"small"}, "puck.v2 is running and does not start with Tower"},
 		"it could not be started again": {func(st *tower.State) { st.VM("puck").State = "running"; off(st) }, nil,
 			"puck is running and does not start with Tower; shut it off first (it cannot be started again after the boot: puck's disk is encrypted"},
-		"a paused one":         {func(st *tower.State) { st.VM("puck.v2").State = "paused" }, nil, "puck.v2 is paused and does not start with Tower; shut it off first"},
-		"a paused one, ticked": {func(st *tower.State) { st.VM("puck.v2").State = "paused" }, []string{"puck.v2"}, "puck.v2 is paused"},
-		"gateway ticked":       {func(*tower.State) {}, []string{"gateway", "puck.v2"}, "gateway starts with Tower already"},
-		"no such VM":           {off, []string{"nope"}, "no VM named"},
-		"two with one card":    {off, []string{"Desktop 11", "puck.v2"}, "puck.v2 holds 0000:01:00.0, which Desktop 11 passes through too; start only one of them"},
+		"its CD-ROM is on no dataset": {cdrom("/root/a.iso"), nil,
+			"puck.v2 is running and does not start with Tower; shut it off first (it cannot be started again after the boot: puck.v2's CD-ROM /root/a.iso is not on a known dataset"},
+		"its CD-ROM is on no dataset, ticked": {cdrom("/root/a.iso"), []string{"puck.v2"}, "puck.v2's CD-ROM /root/a.iso is not on a known dataset"},
+		"a paused one":                        {func(st *tower.State) { st.VM("puck.v2").State = "paused" }, nil, "puck.v2 is paused and does not start with Tower; shut it off first"},
+		"a paused one, ticked":                {func(st *tower.State) { st.VM("puck.v2").State = "paused" }, []string{"puck.v2"}, "puck.v2 is paused"},
+		"gateway ticked":                      {func(*tower.State) {}, []string{"gateway", "puck.v2"}, "gateway starts with Tower already"},
+		"no such VM":                          {off, []string{"nope"}, "no VM named"},
+		"two with one card":                   {off, []string{"Desktop 11", "puck.v2"}, "puck.v2 holds 0000:01:00.0, which Desktop 11 passes through too; start only one of them"},
 		"more than Tower's memory": {func(st *tower.State) { st.VM("small").MemoryKiB = 12 << 20 }, []string{"puck.v2", "small"},
 			"not enough memory to start gateway, puck.v2 and small with Tower: they need 62.0 GiB and Tower has 61.0 GiB; leave one unticked (shut it off first if it runs)"},
 		"a VM not read": {func(st *tower.State) { off(st); st.Errors = map[string]string{"vm small": "timed out"} }, nil, "vm small could not be read"},

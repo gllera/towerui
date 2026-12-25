@@ -104,6 +104,20 @@ func TestHostPanelRefuses(t *testing.T) {
 	}, []string{forms, `name="start"`})
 }
 
+// A VM whose CD-ROM is on Tower's root, which is new at every boot, has no box, and an old page that
+// ticks it is refused: the panel says to shut it off first.
+func TestRestartOfAVMThatABootWouldNotFindWhole(t *testing.T) {
+	ts := newTestServer(t)
+	withDevices(ts, "puck.v2", "<disk type='file' device='cdrom'><source file='/root/a.iso'/><target dev='sdb' bus='sata'/></disk>")
+	w := ts.do("POST", "/tower/restart", url.Values{"confirm": {"tower"}, "start": {"puck.v2"}}, true)
+	if !strings.Contains(errOf(t, w), "puck.v2's CD-ROM /root/a.iso is not on a known dataset") || ranUnderLock(ts) {
+		t.Errorf("err %q calls %q", errOf(t, w), ts.fake.Calls())
+	}
+	holds(t, hostPanel(t, ts), []string{
+		"Restart: puck.v2 is running and does not start with Tower; shut it off first (it cannot be started again after the boot: puck.v2&#39;s CD-ROM /root/a.iso is not on a known dataset",
+	}, []string{`action="/tower/restart"`, `name="start"`})
+}
+
 // The panel names every VM a power off would stop, a suspended one included.
 func TestHostPanelListsASuspendedVM(t *testing.T) {
 	ts := newTestServer(t)

@@ -154,9 +154,10 @@ func CanStart(st *tower.State, name string) error {
 // a VM on an encrypted disk would fail, and two VMs passing through one device would fight over it.
 //
 // SAFETY: [VM-2] Autostart can be switched on only for a VM whose disk is not encrypted (the key is
-// never loaded at boot) and which opens nothing on hdd or on an encrypted dataset (notThereAtBoot), and, for a VM that passes through a PCI device, only while no other VM
-// that passes through the same device (or another function of its card) autostarts and every other
-// VM could be read (one that could not may autostart with it).
+// never loaded at boot) and which opens nothing on hdd, on an encrypted dataset or on no dataset
+// towerui knows (notThereAtBoot), and, for a VM that passes through a PCI device, only while no
+// other VM that passes through the same device (or another function of its card) autostarts and
+// every other VM could be read (one that could not may autostart with it).
 func CanAutostart(st *tower.State, name string, on bool) error {
 	vm, err := vmOrRefuse(st, name)
 	if err != nil {
@@ -185,8 +186,11 @@ func CanAutostart(st *tower.State, name string, on bool) error {
 
 // notThereAtBoot refuses a VM that opens something libvirt cannot find when it starts the VMs of a
 // boot: a file, CD-ROMs included, or a shared folder on the pool hdd, which towerOS imports in the
-// background once libvirtd is up, or on an encrypted dataset, whose key no boot loads. A disk on an
-// encrypted dataset is the caller's to refuse, in its own words.
+// background once libvirtd is up, or on an encrypted dataset, whose key no boot loads. A path
+// towerui cannot place (tower.State.Place) may be either under another name, or on Tower's root,
+// which is in memory and new at every boot; only /var/lib/libvirt is there, which towerOS mounts
+// from nvme before libvirtd. A disk on an encrypted dataset is the caller's to refuse, in its own
+// words.
 func notThereAtBoot(st *tower.State, vm *tower.VM) error {
 	paths := vm.HostPaths()
 	for _, d := range vm.Disks {
@@ -195,7 +199,10 @@ func notThereAtBoot(st *tower.State, vm *tower.VM) error {
 		}
 	}
 	for _, p := range paths {
-		on, _ := st.Place(p)
+		on, ok := st.Place(p)
+		if !ok && !tower.Within(p.Path, "/var/lib/libvirt") {
+			return refuse("%s's %s is not on a known dataset, so it may be missing at boot and %s would not start then", vm.Name, p, vm.Name)
+		}
 		for _, ds := range on {
 			if tower.Within(ds, "hdd") {
 				return refuse("%s's %s is on hdd, which Tower imports only after it has started its VMs, so it would not start at boot", vm.Name, p)
@@ -483,9 +490,9 @@ func startedByHand(st *tower.State, but []string) *tower.VM {
 // shutdown cannot ask it to go down.
 //
 // SAFETY: [PWR-7, VM-2] Restart starts a VM again after the boot only when it is running or shut
-// off, does not start with Tower already, its disk is not encrypted, nothing it opens is on hdd or on
-// an encrypted dataset, it shares no passthrough device
-// (or card) with a VM that starts with Tower, and Tower's libvirt has the one-time mark.
+// off, does not start with Tower already, its disk is not encrypted, nothing it opens is on hdd, on
+// an encrypted dataset or on no dataset towerui knows, it shares no passthrough device (or card)
+// with a VM that starts with Tower, and Tower's libvirt has the one-time mark.
 func CanStartOnce(st *tower.State, name string) error {
 	vm, err := vmOrRefuse(st, name)
 	if err != nil {

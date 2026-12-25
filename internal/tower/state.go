@@ -242,7 +242,8 @@ func (s *State) Unlocked(ds string) *State {
 }
 
 // EncryptedDisks lists the encryption roots vm's disks sit on, whether or not their key is loaded
-// now: what would have to be unlocked for vm to start at boot, when no key ever is.
+// now: what would have to be unlocked for vm to start at boot, when no key ever is. A disk towerui
+// cannot place (Unplaced) is on none it can name: a rule about a boot refuses that one itself.
 func (s *State) EncryptedDisks(vm *VM) []string {
 	return s.diskRoots(vm, func(d *Dataset) bool { return d.EncryptionRoot != "" })
 }
