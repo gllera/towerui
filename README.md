@@ -94,8 +94,8 @@ needs towerOS's site layer: modules in `sites/<name>/modules/`, options in the s
 A comment in `system.conf` has a line of its own: after a value it would be part of the value, and the
 build refuses an `isos`, `protected` or `access-emails` that took one in.
 
-After the reboot, run `towerui set-password` on the host, then sign in at
-`https://<the host's address>:8443/`.
+After the reboot, run `towerui set-password` on the host (while the towerui service runs, as it mounts
+the dataset the password is kept on), then sign in at `https://<the host's address>:8443/`.
 
 - **HTTPS:** towerui makes a self-signed certificate on its first start, for the host's address
   and name, and logs its SHA-256 fingerprint to the system log (`grep towerui /var/log/messages`):

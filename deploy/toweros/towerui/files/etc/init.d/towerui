@@ -5,7 +5,8 @@
 # legacy dataset nvme/sys/towerui at /var/lib/towerui. start_pre mounts it itself, as towerOS's nfs does (a [dataset]
 # would make tower-state roll back every state mount on a pool without it), and refuses to start towerui on the RAM
 # root without it: the operator makes it once, zfs create -o mountpoint=legacy nvme/sys/towerui. stop_post unmounts
-# it. /run/towerui holds the health report root's crontab writes.
+# it. The mount point is there only while it is mounted: towerui set-password goes by it, and would otherwise put the
+# hash on the RAM root, under the next mount. /run/towerui holds the health report root's crontab writes.
 # shellcheck shell=ash disable=SC2034,SC1090
 . "${TW_LIB:-/usr/lib/toweros/lib.sh}"
 TW_TAG=towerui
@@ -44,6 +45,7 @@ start_pre() {
 		if ! { mkdir -p "$statedir" && mount -t zfs "$statefs" "$statedir"; }; then
 			eerror "towerui: cannot mount $statefs on $statedir (is its mountpoint legacy?); towerui not started"
 			tw_log "$TW_TAG" "cannot mount $statefs on $statedir; towerui not started"
+			rmdir "$statedir" 2> /dev/null
 			return 1
 		fi
 	fi
@@ -52,7 +54,11 @@ start_pre() {
 
 stop_post() {
 	if mountpoint -q "$statedir"; then
-		umount "$statedir" || ewarn "towerui: cannot unmount $statedir ($statefs); it stays mounted"
+		if ! umount "$statedir"; then
+			ewarn "towerui: cannot unmount $statedir ($statefs); it stays mounted"
+		elif ! rmdir "$statedir" 2> /dev/null; then
+			ewarn "towerui: $statedir holds files that are not on $statefs; the next start hides them"
+		fi
 	fi
 	return 0
 }

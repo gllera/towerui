@@ -363,8 +363,9 @@ func hashPassword(in io.Reader, out io.Writer, cost int) error {
 
 // setPassword is set-password: the bcrypt hash of one line of in, written to the config's
 // [password] hash_file through a temporary file (0600) and a rename. The file's directory must
-// exist: on a towerOS host it is the mounted dataset, and making it would put the hash on the RAM
-// root. The server reads the file at each sign-in, so no restart is needed.
+// exist: on a towerOS host it is the dataset, there only while it is mounted (the module's init
+// script removes the mount point), and making it would put the hash on the RAM root. The server
+// reads the file at each sign-in, so no restart is needed.
 func setPassword(args []string, in io.Reader, out io.Writer, cost int) error {
 	c, err := loadConfig(args, "set-password")
 	if err != nil {

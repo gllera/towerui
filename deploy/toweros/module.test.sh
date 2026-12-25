@@ -272,11 +272,25 @@ checkpath -d -m 0755 $S/run"
 out=$(svc stop_post)
 check 'stop_post unmounts' eq "$out" "rc=0
 umount $S/state"
+# towerui set-password goes by the directory being there: left on the RAM root it would take the hash, say it is set, and
+# lose it under the next mount
+sed "s|/var/lib/towerui|$S/state|g" "$R/etc/towerui/config.toml" > "$S/config.toml"
+setpw() { printf 'pw\n' | "$R/usr/local/bin/towerui" set-password --config "$S/config.toml" > "$S/setpw" 2>&1; }
+setpw_refused() { ! setpw && [ ! -e "$S/state" ]; }
+check 'set-password while towerui is stopped: refused, nothing on the RAM root' setpw_refused
 out=$(svc stop_post)
 check 'stop_post with nothing mounted' eq "$out" "rc=0"
 touch "$S/mount-fails"
 out=$(svc start_pre)
 check 'start_pre when the mount fails: refused' eq "$(printf '%s\n' "$out" | head -n 1)" "rc=1"
+check 'set-password after a mount that failed: refused, nothing on the RAM root' setpw_refused
+rm -f "$S/mount-fails"
+svc start_pre > /dev/null && check 'set-password while towerui runs: the hash on the dataset' setpw
+touch "$S/state/file"
+out=$(svc stop_post)
+check 'stop_post with files under the mount: kept, and said' eq "$out" "rc=0
+umount $S/state
+ewarn towerui: $S/state holds files that are not on nvme/sys/towerui; the next start hides them"
 decl=$(TW_LIB=$S/lib.sh sh -c '. "$1"; printf "%s|%s|%s" "$supervisor" "$command" "$command_args"' - "$R/etc/init.d/towerui")
 check 'the init script: supervise-daemon, the fetched binary, the config' eq "$decl" 'supervise-daemon|/usr/local/bin/towerui|serve --config /etc/towerui/config.toml'
 
