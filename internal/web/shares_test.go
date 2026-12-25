@@ -95,7 +95,7 @@ func TestSharesUseTheConfiguredPaths(t *testing.T) {
 	}
 	// A stale SMB file is rewritten at the configured path.
 	ts.fake.Set(runner.Result{Stdout: []byte(strings.Replace(towertest.ShareProbeOut, "\twrite list = studio\n", "", 1))}, probe...)
-	smb := locked(tower.ArgvShareFolder("smb", "", "", "", paths.SMB, "", "", tower.ModeKeep, false, "", "")...)
+	smb := locked(tower.ArgvShareFolder("smb", "", "", "", paths.SMB, "", "", tower.ModeKeep, false, "", "", false)...)
 	ts.fake.Set(runner.Result{}, smb...)
 	ts.Sweep(context.Background())
 	if runs(ts, smb) == 0 {
@@ -155,7 +155,7 @@ func TestShareActionsReadAFreshProbe(t *testing.T) {
 	changedSincePage(ts, towertest.ShareProbeOut, withAna)
 	smb := folderArgv("smb", "hdd/tank", "anne", "name=Anne path=Anne smb=users users=anne", "/mnt/hdd/tank/Anne", "/mnt/hdd/tank", tower.ModeWritable, true, "65534:100")
 	ts.fake.Set(runner.Result{}, smb...)
-	ts.fake.Set(runner.Result{}, nfsFileOnly...)
+	ts.fake.Set(runner.Result{}, takingBack(nfsFileOnly)...)
 	w := ts.do("POST", "/shares/new", url.Values{"name": {"Anne"}, "path": {"/mnt/hdd/tank/Anne"}, "smb_on": {"1"}, "access": {"users"}, "users": {"anne"}, "browseable": {"1"}}, true)
 	if errOf(t, w) != "" || runs(ts, smb) == 0 {
 		t.Fatalf("share: the handler decided on the page's probe: %q", errOf(t, w))

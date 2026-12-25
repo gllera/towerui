@@ -33,13 +33,20 @@ func folderArgv(proto, holder, key, value, folder, base, mode string, create boo
 	if proto == "nfs" {
 		file = tower.DefaultNFSFile
 	}
-	return locked(tower.ArgvShareFolder(proto, holder, key, value, file, folder, base, mode, create, owner, "")...)
+	return locked(tower.ArgvShareFolder(proto, holder, key, value, file, folder, base, mode, create, owner, "", false)...)
 }
 
 // cuttingOff is argv, a folderArgv, as a change that also cuts off the clients share has.
 func cuttingOff(argv []string, share string) []string {
 	argv = slices.Clone(argv)
-	argv[len(argv)-1] = share
+	argv[len(argv)-2] = share
+	return argv
+}
+
+// takingBack is argv, a folderArgv, as a run that puts the previous file back when Tower rejects its.
+func takingBack(argv []string) []string {
+	argv = slices.Clone(argv)
+	argv[len(argv)-1] = "1"
 	return argv
 }
 
@@ -273,19 +280,19 @@ func TestSharesNew(t *testing.T) {
 	value := "name=New path=New smb=guest-rw"
 	smb := folderArgv("smb", "hdd/tank", "new", value, "/mnt/hdd/tank/New", "/mnt/hdd/tank", tower.ModeWritable, true, "65534:100")
 	ts.fake.Set(runner.Result{}, smb...)
-	ts.fake.Set(runner.Result{}, nfsFileOnly...)
+	ts.fake.Set(runner.Result{}, takingBack(nfsFileOnly)...)
 	w := ts.do("POST", "/shares/new", url.Values{"name": {"New"}, "path": {"/mnt/hdd/tank/New"}, "smb_on": {"1"}, "access": {"guest-rw"}, "browseable": {"1"}}, true)
 	if errOf(t, w) != "" {
 		t.Fatalf("err %q calls %q", errOf(t, w), ts.fake.Calls())
 	}
-	if got := shareScripts(ts); len(got) != 2 || !slices.Equal(got[0], smb) || !slices.Equal(got[1], nfsFileOnly) {
+	if got := shareScripts(ts); len(got) != 2 || !slices.Equal(got[0], smb) || !slices.Equal(got[1], takingBack(nfsFileOnly)) {
 		t.Fatalf("share scripts %q, want the SMB run with the record then the NFS file alone", got)
 	}
 	if text := string(ts.fake.Stdin(smb...)); !strings.Contains(text, "[Frames]\n") || !strings.Contains(text, "[tank]\n") ||
 		!strings.Contains(text, "[New]\n\tpath = /mnt/hdd/tank/New\n\tforce user = nobody\n\tforce group = users\n\tguest ok = yes\n\tread only = no\n") {
 		t.Fatalf("smb text:\n%s", text)
 	}
-	if text := string(ts.fake.Stdin(nfsFileOnly...)); text != towertest.NFSFileText {
+	if text := string(ts.fake.Stdin(takingBack(nfsFileOnly)...)); text != towertest.NFSFileText {
 		t.Fatalf("nfs text:\n%s", text)
 	}
 	if u, _ := url.Parse(location(w)); u.Path != "/shares" || u.Query().Get("msg") != "New shared: /mnt/hdd/tank/New" {
@@ -305,7 +312,7 @@ func TestSharesNew(t *testing.T) {
 	if errOf(t, w) != "" || runs(ts, smb) == 0 {
 		t.Fatalf("read-only: err %q calls %q", errOf(t, w), shareScripts(ts))
 	}
-	if text := string(ts.fake.Stdin(nfsFileOnly...)); !strings.Contains(text, "\n\"/mnt/hdd/tank/Music\" *(ro,sync,no_subtree_check,all_squash,anonuid=1004,anongid=100)\n") {
+	if text := string(ts.fake.Stdin(takingBack(nfsFileOnly)...)); !strings.Contains(text, "\n\"/mnt/hdd/tank/Music\" *(ro,sync,no_subtree_check,all_squash,anonuid=1004,anongid=100)\n") {
 		t.Fatalf("nfs text:\n%s", text)
 	}
 }
@@ -380,13 +387,13 @@ func TestSharesEdit(t *testing.T) {
 	value := "name=Frames path=Gallery%20Frames smb=guest-rw comment=Family+photos"
 	smb := folderArgv("smb", "hdd/studio", "frames", value, "/mnt/hdd/studio/Gallery Frames", "/mnt/hdd/studio", tower.ModeWritable, true, "65534:100")
 	ts.fake.Set(runner.Result{}, smb...)
-	ts.fake.Set(runner.Result{}, nfsFileOnly...)
+	ts.fake.Set(runner.Result{}, takingBack(nfsFileOnly)...)
 	// The name is the share's as recorded, whatever its case in the form.
 	w := ts.do("POST", "/shares/edit", url.Values{"name": {"frames"}, "smb_on": {"1"}, "access": {"guest-rw"}, "comment": {" Family photos "}, "browseable": {"1"}}, true)
 	if errOf(t, w) != "" {
 		t.Fatalf("err %q calls %q", errOf(t, w), ts.fake.Calls())
 	}
-	if got := shareScripts(ts); len(got) != 2 || !slices.Equal(got[0], smb) || !slices.Equal(got[1], nfsFileOnly) {
+	if got := shareScripts(ts); len(got) != 2 || !slices.Equal(got[0], smb) || !slices.Equal(got[1], takingBack(nfsFileOnly)) {
 		t.Fatalf("share scripts %q", got)
 	}
 	if text := string(ts.fake.Stdin(smb...)); !strings.Contains(text, "[Frames]\n\tpath = /mnt/hdd/studio/Gallery Frames\n\tcomment = Family photos\n") {
@@ -518,12 +525,139 @@ func TestSharesCutOffWhoLosesAccess(t *testing.T) {
 		if len(got) != 2 {
 			t.Fatalf("%s: runs %q", name, got)
 		}
-		if cut := got[0][len(got[0])-1]; cut != c.cutOff {
+		if cut := got[0][len(got[0])-2]; cut != c.cutOff {
 			t.Errorf("%s: cuts off the clients of %q, want %q", name, cut, c.cutOff)
 		}
-		if cut := got[1][len(got[1])-1]; cut != "" {
+		if cut := got[1][len(got[1])-2]; cut != "" {
 			t.Errorf("%s: the NFS run cuts off the clients of %q", name, cut)
 		}
+	}
+}
+
+// answerExports answers the share script: its SMB runs pass, and its NFS runs give res.
+func answerExports(ts *testServer, res runner.Result) {
+	answerScript(ts, "towerui-share", runner.Result{})
+	prev := ts.fake.Func
+	ts.fake.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
+		if len(argv) > 8 && argv[7] == "towerui-share" && argv[8] == "nfs" {
+			return res, true, nil
+		}
+		return prev(ctx, argv)
+	}
+}
+
+// nfsUp is the fixture's probe on a Tower that serves NFS.
+var nfsUp = strings.Replace(withAna, "nfs-tools=0\nnfs=0", "nfs-tools=1\nnfs=1", 1)
+
+// A new or edited share whose exports Tower rejects is taken back whole, since every later render
+// would carry it and be rejected too: the record as it was, the folder's mode with it, the SMB file
+// and the clients that gained something, and the message says so.
+func TestSharesRejectedExportsTakeTheChangeBack(t *testing.T) {
+	const tank, dir = "name=tank path=. smb=guest-ro users=studio nfs=rw clients=192.0.2.0/24", "/mnt/hdd/tank"
+	rejected := runner.Result{Exit: 1, Stderr: []byte("FAILED: exportfs -ra rejected the new exports: exportfs: duplicated export entries:")}
+	for name, c := range map[string]struct {
+		path string
+		form url.Values
+		back []string
+		msg  string
+	}{
+		"new, writable": {"/shares/new", url.Values{"name": {"New"}, "path": {dir + "/New"}, "smb_on": {"1"}, "access": {"guest-rw"}, "nfs_on": {"1"}, "clients": {"nas.lan 192.0.2.4"}},
+			cuttingOff(folderArgv("smb", "hdd/tank", "new", "", dir+"/New", dir, tower.ModeRestore, false, ""), "New"),
+			"; New is not shared: its record is taken back, and /mnt/hdd/tank/New stays, with the mode it had"},
+		"edited, made read-only": {"/shares/edit", url.Values{"name": {"tank"}, "nfs_on": {"1"}, "clients": {"nas.lan 192.0.2.4"}},
+			folderArgv("smb", "hdd/tank", "tank", tank, dir, dir, tower.ModeWritable, false, ""),
+			"; tank is as it was before, its folder's mode too"},
+		"edited, made writable by guests": {"/shares/edit", url.Values{"name": {"tank"}, "smb_on": {"1"}, "browseable": {"1"}, "access": {"guest-rw"}, "nfs_on": {"1"}, "clients": {"nas.lan 192.0.2.4"}},
+			cuttingOff(folderArgv("smb", "hdd/tank", "tank", tank, dir, dir, tower.ModeWritable, false, ""), "tank"),
+			"; tank is as it was before, its folder's mode too"},
+	} {
+		ts := newTestServer(t)
+		setProbe(ts, nfsUp)
+		answerExports(ts, rejected)
+		w := ts.do("POST", c.path, c.form, true)
+		got := shareScripts(ts)
+		if len(got) != 3 || !slices.Equal(got[1], takingBack(nfsFileOnly)) || !slices.Equal(got[2], c.back) {
+			t.Errorf("%s: runs %q\nwant the third to be %q", name, shownCalls(got), shownCalls([][]string{c.back}))
+			continue
+		}
+		if text := string(ts.fake.Stdin(c.back...)); text != towertest.SMBFileText {
+			t.Errorf("%s: the SMB file taken back:\n%s", name, text)
+		}
+		if e := errShown(t, w); !strings.Contains(e, "duplicated export entries") || !strings.HasSuffix(e, c.msg) {
+			t.Errorf("%s: %q, want it to end with %q", name, e, c.msg)
+		}
+	}
+
+	// A read-only share made writable gets its folder's mode back.
+	ts := newTestServer(t)
+	setProbe(ts, nfsUp)
+	ts.fake.Set(runner.Result{Stdout: []byte(strings.Replace(towertest.ShareRecordsOut, tank, "name=tank path=. nfs=ro clients=192.0.2.0/24", 1))}, tower.ArgvShareRecords...)
+	answerExports(ts, rejected)
+	ts.do("POST", "/shares/edit", url.Values{"name": {"tank"}, "nfs_on": {"1"}, "nfs_access": {"rw"}, "clients": {"nas.lan 192.0.2.4"}}, true)
+	want := folderArgv("smb", "hdd/tank", "tank", "name=tank path=. nfs=ro clients=192.0.2.0/24", dir, dir, tower.ModeRestore, false, "")
+	if got := shareScripts(ts); len(got) != 3 || !slices.Equal(got[2], want) {
+		t.Errorf("runs %q", shownCalls(got))
+	}
+}
+
+// When taking it back fails too, both failures are said. A write whose answer never came is not
+// taken back: Tower did not reject it, and the sweep writes the file.
+func TestSharesTakingBackFails(t *testing.T) {
+	form := url.Values{"name": {"tank"}, "nfs_on": {"1"}, "clients": {"192.0.2.4"}}
+	ts := newTestServer(t)
+	setProbe(ts, nfsUp)
+	n := 0
+	ts.fake.Func = func(_ context.Context, argv []string) (runner.Result, bool, error) {
+		if !underTowerLock(argv) {
+			return runner.Result{}, false, nil
+		}
+		n++
+		return []runner.Result{{}, {Exit: 1, Stderr: []byte("FAILED: exportfs: boom")}, {Exit: 1, Stderr: []byte("FAILED: zfs set: pool suspended")}}[n-1], true, nil
+	}
+	if e := errShown(t, ts.do("POST", "/shares/edit", form, true)); !strings.Contains(e, "exportfs: boom") || !strings.Contains(e, "; putting tank back as it was failed too: ") || !strings.Contains(e, "pool suspended") {
+		t.Errorf("%q", e)
+	}
+	ts = newTestServer(t)
+	setProbe(ts, nfsUp)
+	answerExports(ts, runner.Result{Exit: tower.BusyExit})
+	ts.do("POST", "/shares/edit", form, true)
+	if got := shareScripts(ts); len(got) != 2 {
+		t.Errorf("a run the lock refused was taken back: %q", shownCalls(got))
+	}
+}
+
+// An unshare ends the share's export whatever exportfs says of another share, which its message
+// passes on, as a change Tower took in spite of another share's fault does.
+func TestSharesUnshareBesideARejectedShare(t *testing.T) {
+	warned := runner.Result{Stderr: []byte("WARN: exportfs -ra complains of the exports, and took the rest: exportfs: duplicated export entries:\nexportfs: \tnas.lan:/mnt/hdd/x\n")}
+	const note = "; exportfs -ra complains of the exports, and took the rest: exportfs: duplicated export entries: exportfs: nas.lan:/mnt/hdd/x"
+	for path, c := range map[string]struct {
+		form url.Values
+		nfs  []string
+		msg  string
+	}{
+		"/shares/unshare": {url.Values{"name": {"tank"}}, nfsFileOnly, "tank unshared; /mnt/hdd/tank and its files stay"},
+		"/shares/edit":    {url.Values{"name": {"tank"}, "nfs_on": {"1"}, "clients": {"192.0.2.4"}}, takingBack(nfsFileOnly), "tank saved"},
+		"/shares/new":     {url.Values{"name": {"New"}, "path": {"/mnt/hdd/tank/New"}, "nfs_on": {"1"}, "clients": {"192.0.2.4"}}, takingBack(nfsFileOnly), "New shared: /mnt/hdd/tank/New"},
+	} {
+		ts := newTestServer(t)
+		setProbe(ts, nfsUp)
+		answerExports(ts, warned)
+		w := ts.do("POST", path, c.form, true)
+		if u, _ := url.Parse(location(w)); u.Query().Get("msg") != c.msg+note {
+			t.Errorf("%s: %q, want %q", path, location(w), c.msg+note)
+		}
+		if got := shareScripts(ts); len(got) != 2 || !slices.Equal(got[1], c.nfs) {
+			t.Errorf("%s: runs %q", path, shownCalls(got))
+		}
+	}
+	// the sweep's audit line passes it on too
+	ts := newTestServer(t)
+	setProbe(ts, strings.Replace(nfsUp, towertest.NFSFileText, "", 1))
+	answerExports(ts, warned)
+	ts.repairOnce(context.Background())
+	if got := shareScripts(ts); len(got) != 1 || !slices.Equal(got[0], nfsFileOnly) || !audited(ts, "sweep share-repair nfs -> ok"+note) {
+		t.Errorf("sweep: %q", shownCalls(ts.fake.Calls()))
 	}
 }
 

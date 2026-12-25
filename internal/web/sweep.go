@@ -13,8 +13,8 @@ import (
 )
 
 // The repair sweep renders both files from the folder shares' records and rewrites the one on
-// Tower that differs (edited by hand, a holder deleted, a folder gone, an exportfs that rejected
-// the last render; not a boot, which both files outlive on nvme/sys), for a protocol Tower can
+// Tower that differs (edited by hand, a holder deleted, a folder gone, an exports run that broke
+// off; not a boot, which both files outlive on nvme/sys), for a protocol Tower can
 // serve. The pool holds the record; the files are derived. A share the
 // renderer leaves out (flagged) is left out of the file it writes, so a file that already lacks
 // it is not rewritten again. A failed write is remembered until a write succeeds or the file
@@ -26,7 +26,7 @@ type repairState struct {
 }
 
 // RepairRetry is how long a render Tower rejected waits before the sweep writes it again: every
-// minute would mean a locked re-read and the same testparm or exportfs -ra refusal each time. A
+// minute would mean a locked re-read and the same refusal each time. A
 // render the records change is written at once.
 const RepairRetry = 10 * time.Minute
 
@@ -60,7 +60,7 @@ func (r *repairState) forgetLocked(proto string) {
 
 // firstFailure records that writing want, proto's render, failed at now, and reports whether it
 // is that render's first failure: that one is audited, the repeats are only logged. Only a render
-// Tower rejected (rejected: the share script's own failure, testparm or exportfs -ra among them)
+// Tower rejected (rejected: the share script's own failure, testparm's refusal among them)
 // waits RepairRetry. A write Tower never judged (its lock refused it, or the link failed before
 // the script answered) says nothing of the render, so it is due again on the next sweep.
 func (r *repairState) firstFailure(proto, want string, now time.Time, rejected bool) bool {
@@ -98,12 +98,12 @@ func (s *Server) repairFrom(ctx context.Context, st *tower.State) {
 	for _, proto := range s.dueRepairs(st, now) {
 		want, _ := tower.RenderFolderShares(st, proto, nil)
 		cctx, cancel := detach(ctx, 60*time.Second)
-		err := tower.ShareFolder(cctx, s.opt.Runner, proto, "", "", "", st.Shares.Paths.File(proto), "", "", tower.ModeKeep, false, "", "", want)
+		warn, err := tower.ShareFolder(cctx, s.opt.Runner, proto, "", "", "", st.Shares.Paths.File(proto), "", "", tower.ModeKeep, false, "", "", false, want)
 		var rejected *tower.CmdError // the script's own exit; a busy lock or a lost link is none
 		switch {
 		case err == nil:
 			s.repair.written(proto)
-			s.auditSweep(ctx, "share-repair", proto, "ok")
+			s.auditSweep(ctx, "share-repair", proto, "ok"+noted(warn))
 		case s.repair.firstFailure(proto, want, now, errors.As(err, &rejected)):
 			s.auditSweep(ctx, "share-repair", proto, failedResult(err))
 		default:

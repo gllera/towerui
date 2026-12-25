@@ -2,6 +2,7 @@ package tower
 
 import (
 	"context"
+	"strings"
 
 	"github.com/gllera/towerui/internal/runner"
 )
@@ -18,7 +19,8 @@ const (
 // property), $3 key (the share's name, the property's suffix), $4 value or "" (unshare), $5 the
 // rendered file's path, $6 the folder, $7 the holder's mount point, $8 the mode action (ModeKeep,
 // ModeWritable, ModeRestore), $9 "1" to create a missing folder, $10 the owner as uid:gid for a
-// created folder, $11 for SMB the share whose clients are cut off, or "". stdin: the file's text.
+// created folder, $11 for SMB the share whose clients are cut off, or "", $12 for NFS "1" to put the
+// previous file back when exportfs rejects the new one. stdin: the file's text.
 //
 // Order, with a holder and a value: the path check (walk: the folder is the mount point or below
 // it, no existing component from / is a symlink or not a directory, and none strictly below the
@@ -41,11 +43,17 @@ const (
 // there: its holder mounted, and the walk and the cd as above passing (a symlink, a non-directory
 // or a mount point on the way counts as not there). Otherwise it inherits towerui:sharemode:<key>
 // too, so a later share of the same key does not inherit a stale mode, and with ModeRestore says
-// why in a NOTE. When exportfs rejects the new exports the previous file is put back (and
-// re-exported), or, with none before, the header alone (the exports file is never removed: towerOS
-// links /etc/exports.d/shares.exports to it, and exportfs -r fails on a dangling link), so the
-// file on Tower keeps differing from the properties and the sweep retries. The temporary and
-// previous copies sit beside the file, never in /etc/exports.d.
+// why in a NOTE. The temporary and previous copies sit beside the file, never in /etc/exports.d.
+//
+// exportfs -ra takes every export it can and exits 1 when it complains of one (a client given twice
+// for a folder, by its name and its address say). An unshare, or the sweep, keeps the new file then
+// and passes the complaint on as a WARN: with the previous one back, a share would stay exported
+// after its unshare because of another's fault. A share made or edited ($12) is rejected: the
+// previous file is put back and re-exported, or, with none before, the header alone (the exports
+// file is never removed: towerOS links /etc/exports.d/shares.exports to it, and exportfs -r fails
+// on a dangling link). It is rejected only for a complaint of its own: one the previous file has
+// too is another share's, and must not hold up this one. Any other exit of exportfs is a run that
+// broke off: the previous file is back whoever asked, so the sweep still sees it differ and retries.
 //
 // A reload changes nothing for a client that has the share open: smbd goes on serving it under the
 // old rules, even once the share is gone. So a change that takes access away names the share in
@@ -61,7 +69,7 @@ fail() { echo "FAILED: $*" >&2; exit 1; }
 # the root prefix resolved, so that pwd -P below compares like with like (empty on Tower)
 R=${TOWERUI_R:-}
 [ -z "$R" ] || R=$(cd "$R" && pwd -P) || refuse "TOWERUI_R $TOWERUI_R"
-PROTO=$1 HOLDER=$2 KEY=$3 VALUE=$4 FILE=$R$5 FOLDER=$6 BASE=$7 MODE=$8 CREATE=$9 OWNER=${10} CUTOFF=${11}
+PROTO=$1 HOLDER=$2 KEY=$3 VALUE=$4 FILE=$R$5 FOLDER=$6 BASE=$7 MODE=$8 CREATE=$9 OWNER=${10} CUTOFF=${11} BACK=${12}
 oldifs=$IFS
 case "$PROTO" in smb|nfs) ;; *) refuse "protocol '$PROTO'" ;; esac
 case "$MODE" in ""|writable|restore) ;; *) refuse "mode action '$MODE'" ;; esac
@@ -209,13 +217,23 @@ if [ "$PROTO" = smb ]; then
 	rm -f "$prev"
 	smbcontrol smbd reload-config >/dev/null 2>&1 || echo "WARN: smbd not reloaded (not running?); it re-reads the file on its next connection" >&2
 	[ -z "$CUTOFF" ] || smbcontrol smbd close-share "$CUTOFF" >/dev/null 2>&1 || echo "WARN: the clients of $CUTOFF are not cut off (smbd not running?)" >&2
-elif ! e=$(exportfs -ra 2>&1); then
-	# never no file: towerOS links /etc/exports.d/shares.exports here, and exportfs fails on a dangling link
-	if [ -f "$prev" ]; then mv "$prev" "$FILE"; else printf '%s' '` + fileHeader + `' > "$FILE"; fi
-	exportfs -ra >/dev/null 2>&1
-	fail "exportfs -ra rejected the new exports (the property is written; $FILE is back as it was, the header alone if it was absent): $e"
 else
+	e=$(exportfs -ra 2>&1)
+	rc=$?
+	if [ "$rc" -gt 1 ] || { [ "$rc" = 1 ] && [ -n "$BACK" ]; }; then
+		mv "$FILE" "$tmp"
+		# never no file: towerOS links /etc/exports.d/shares.exports here, and exportfs fails on a dangling link
+		if [ -f "$prev" ]; then mv "$prev" "$FILE"; else printf '%s' '` + fileHeader + `' > "$FILE"; fi
+		# the new file is rejected unless the previous one draws every complaint it does
+		if was=$(exportfs -ra 2>&1) || [ "$rc" -gt 1 ] || printf '%s\n' "$e" | grep -qvxF -e "$was"; then
+			rm -f "$tmp"
+			fail "exportfs -ra rejected the new exports ($FILE is back as it was, the header alone if it was absent): $e"
+		fi
+		mv "$tmp" "$FILE"
+		exportfs -ra >/dev/null 2>&1
+	fi
 	rm -f "$prev"
+	[ "$rc" = 0 ] || echo "WARN: exportfs -ra complains of the exports, and took the rest: $e" >&2
 fi
 echo "DONE: $PROTO shares written to $FILE"
 `
@@ -224,18 +242,24 @@ echo "DONE: $PROTO shares written to $FILE"
 // key the share's name; value "" unshares; file the rendered file's path; folder the shared path
 // and base the holder's mount point; mode ModeKeep, ModeWritable or ModeRestore; create makes a
 // missing folder, owned by owner (uid:gid); cutOff is the SMB share whose clients are disconnected,
-// "" for none.
-func ArgvShareFolder(proto, holder, key, value, file, folder, base, mode string, create bool, owner, cutOff string) []string {
-	c := ""
-	if create {
-		c = "1"
+// "" for none; back puts the previous exports file back when exportfs rejects the new one.
+func ArgvShareFolder(proto, holder, key, value, file, folder, base, mode string, create bool, owner, cutOff string, back bool) []string {
+	flag := func(b bool) string {
+		if b {
+			return "1"
+		}
+		return ""
 	}
-	return []string{"sh", "-c", folderShareScript, "towerui-share", proto, holder, key, value, file, folder, base, mode, c, owner, cutOff}
+	return []string{"sh", "-c", folderShareScript, "towerui-share", proto, holder, key, value, file, folder, base, mode, flag(create), owner, cutOff, flag(back)}
 }
 
 // ShareFolder sets (or unsets) a share's record, creates its folder when asked, and installs the
-// rendered file, under Tower's lock.
-func ShareFolder(ctx context.Context, r runner.Runner, proto, holder, key, value, file, folder, base, mode string, create bool, owner, cutOff, text string) error {
-	_, err := mutate(ctx, r, ArgvShareFolder(proto, holder, key, value, file, folder, base, mode, create, owner, cutOff), []byte(text))
-	return err
+// rendered file, under Tower's lock. warn is what a run that passed warns of, on one line, "" for
+// nothing.
+func ShareFolder(ctx context.Context, r runner.Runner, proto, holder, key, value, file, folder, base, mode string, create bool, owner, cutOff string, back bool, text string) (warn string, err error) {
+	res, err := mutate(ctx, r, ArgvShareFolder(proto, holder, key, value, file, folder, base, mode, create, owner, cutOff, back), []byte(text))
+	if err == nil {
+		_, warn, _ = strings.Cut(string(res.Stderr), "WARN: ")
+	}
+	return strings.Join(strings.Fields(warn), " "), err
 }

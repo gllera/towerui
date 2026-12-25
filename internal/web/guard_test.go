@@ -151,13 +151,13 @@ func TestGuardFlagsWhatRunsOutsideTheLocks(t *testing.T) {
 // wrapper runs too, a job launch's operation (the merge script is 3 KB) or a locked script.
 func TestShownLeavesScriptTextOut(t *testing.T) {
 	launch := tower.ArgvStartJob(tower.ArgvDatasetMerge("hdd/tank/x", "/mnt/hdd/tank/x", "/mnt/hdd/tank"))
-	share := tower.Locked(tower.ArgvShareFolder("smb", "", "", "", tower.DefaultSMBFile, "", "", tower.ModeKeep, false, "", ""))
+	share := tower.Locked(tower.ArgvShareFolder("smb", "", "", "", tower.DefaultSMBFile, "", "", tower.ModeKeep, false, "", "", false))
 	for _, c := range []struct {
 		argv []string
 		want string
 	}{
 		{launch, `["towerui-launch" "towerui-merge" "hdd/tank/x" "/mnt/hdd/tank/x" "/mnt/hdd/tank"]`},
-		{share, `["towerui-lock" "towerui-share" "smb" "" "" "" "/var/lib/samba/shares.conf" "" "" "" "" "" ""]`},
+		{share, `["towerui-lock" "towerui-share" "smb" "" "" "" "/var/lib/samba/shares.conf" "" "" "" "" "" "" ""]`},
 		{tower.Locked(tower.ArgvStart("puck")), `["towerui-lock" "virsh" "start" "puck"]`},
 		{tower.ArgvVirshList, `["virsh" "list" "--all" "--name"]`},
 	} {

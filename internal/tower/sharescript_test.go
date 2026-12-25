@@ -1,9 +1,11 @@
 package tower_test
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -13,7 +15,7 @@ import (
 
 func runShareFolder(t *testing.T, proto, holder, key, value, file, folder, base, mode string, create bool, text string) (runner.Result, error) {
 	t.Helper()
-	argv := tower.ArgvShareFolder(proto, holder, key, value, file, folder, base, mode, create, "65534:100", "")
+	argv := tower.ArgvShareFolder(proto, holder, key, value, file, folder, base, mode, create, "65534:100", "", false)
 	return runner.Local{}.Run(context.Background(), argv, []byte(text))
 }
 
@@ -183,32 +185,84 @@ func TestShareFolderFileOnly(t *testing.T) {
 	}
 }
 
-func TestShareFolderNFSRollback(t *testing.T) {
-	root, calls := stubRoot(t)
-	nfsdUp(t, root)
-	exports := filepath.Join(root, "var/lib/nfs/shares.exports")
-	text := "# towerui\n/mnt/hdd/tank 192.0.2.0/24(rw)\n"
-	if res, _ := runShareFolder(t, "nfs", "", "", "", tower.DefaultNFSFile, "", "", tower.ModeKeep, false, text); res.Exit != 0 {
-		t.Fatalf("install: exit %d stderr %s", res.Exit, res.Stderr)
+// stubExportfs puts first on PATH an exportfs that takes every export of the file but complains, as
+// nfs-utils 2.6.4 does, of each line that names "twice", and exits 1 then; with exit set it dies so
+// at the first call, saying nothing.
+func stubExportfs(t *testing.T, root string, exit int) {
+	t.Helper()
+	bin := t.TempDir()
+	script := `#!/bin/sh
+printf 'exportfs %s\n' "$*" >> "$STUB_LOG"
+if [ ` + strconv.Itoa(exit) + ` != 0 ] && [ ! -e "$STUB_LOG.died" ]; then : > "$STUB_LOG.died"; exit ` + strconv.Itoa(exit) + `; fi
+sed -n 's/^"\(.*\)" .*twice.*/exportfs: duplicated export entries:\nexportfs: \ttwice:\1/p' "$TOWERUI_R` + tower.DefaultNFSFile + `" > "$STUB_LOG.said"
+cat "$STUB_LOG.said" >&2
+[ ! -s "$STUB_LOG.said" ]
+`
+	mustWrite(t, filepath.Join(bin, "exportfs"), script)
+	if err := os.Chmod(filepath.Join(bin, "exportfs"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	t.Setenv("STUB_FAIL", "exportfs:-ra")
-	before := calls()
-	res, _ := runShareFolder(t, "nfs", "", "", "", tower.DefaultNFSFile, "", "", tower.ModeKeep, false, "# towerui\n/mnt/hdd/tank *(ro)\n")
-	if res.Exit != 1 || !strings.Contains(string(res.Stderr), "exportfs -ra rejected") {
-		t.Fatalf("exit %d stderr %s", res.Exit, res.Stderr)
-	}
-	if got, _ := readFile(t, exports); got != text {
-		t.Fatalf("the previous file was not restored: %q", got)
-	}
-	if n := strings.Count(strings.TrimPrefix(calls(), before), "exportfs -ra\n"); n != 2 {
-		t.Fatalf("exportfs ran %d times", n)
-	}
-	// with no previous file, the header alone stays
-	os.Remove(exports)
-	res, _ = runShareFolder(t, "nfs", "", "", "", tower.DefaultNFSFile, "", "", tower.ModeKeep, false, "# towerui\n/mnt/hdd/tank *(ro)\n")
-	const header = "# towerui writes this file from the towerui:share:* properties of the folder shares; do not edit.\n"
-	if got, _ := readFile(t, exports); res.Exit != 1 || got != header {
-		t.Fatalf("exit %d file %q", res.Exit, got)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+}
+
+// exportfs takes every export it can before it fails on one. So the previous file comes back only
+// for a new or edited share that adds a complaint: an unshare, or the sweep, keeps the new file, or
+// the share it ends would stay exported because of another's, and a complaint the previous file has
+// too is another share's, which must not hold up this one. An exportfs that died took nothing.
+func TestShareFolderNFSRejected(t *testing.T) {
+	const (
+		header = "# towerui writes this file from the towerui:share:* properties of the folder shares; do not edit.\n"
+		good   = "\"/mnt/hdd/good\" *(ro)\n"
+		bad    = "\"/mnt/hdd/bad\" twice(ro) twice(ro)\n"
+		worse  = "\"/mnt/hdd/worse\" twice(ro) twice(ro)\n"
+	)
+	for name, c := range map[string]struct {
+		prev, text string
+		back       bool
+		exit       int // of an exportfs that dies
+		kept       bool
+	}{
+		"a change Tower takes":                 {header + good, header, true, 0, true},
+		"a change that adds a complaint":       {header + good, header + bad + good, true, 0, false},
+		"one more, beside another share's":     {header + bad, header + bad + worse, true, 0, false},
+		"a change beside another share's":      {header + bad, header + bad + good, true, 0, true},
+		"an unshare beside another share's":    {header + good, header + bad, false, 0, true},
+		"a change under an exportfs that dies": {header + good, header, true, 137, false},
+		"the sweep under one":                  {header + good, header, false, 137, false},
+		"no file before":                       {"", header + bad, true, 0, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, _ := stubRoot(t)
+			nfsdUp(t, root)
+			stubExportfs(t, root, c.exit)
+			file := filepath.Join(root, tower.DefaultNFSFile)
+			if c.prev != "" {
+				mustWrite(t, file, c.prev)
+			}
+			argv := tower.ArgvShareFolder("nfs", "", "", "", tower.DefaultNFSFile, "", "", tower.ModeKeep, false, "", "", c.back)
+			res, err := runner.Local{}.Run(context.Background(), argv, []byte(c.text))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := c.text
+			if !c.kept {
+				want = cmp.Or(c.prev, header)
+			}
+			if got, _ := readFile(t, file); got != want {
+				t.Errorf("the file is\n%s\nwant\n%s", got, want)
+			}
+			if fail := res.Exit == 1 && strings.Contains(string(res.Stderr), "FAILED: exportfs -ra rejected the new exports"); fail == c.kept {
+				t.Errorf("exit %d stderr %s", res.Exit, res.Stderr)
+			}
+			if warn := strings.Contains(string(res.Stderr), "WARN: exportfs"); warn != (c.kept && strings.Contains(c.text, "twice")) {
+				t.Errorf("exit %d stderr %s", res.Exit, res.Stderr)
+			}
+			for _, f := range []string{file + ".tmp", file + ".prev"} {
+				if fileExists(f) {
+					t.Errorf("%s is left behind", f)
+				}
+			}
+		})
 	}
 }
 
@@ -226,11 +280,11 @@ func TestShareFolderNFSDown(t *testing.T) {
 func TestShareFolderRefuses(t *testing.T) {
 	_, calls := stubRoot(t)
 	for name, argv := range map[string][]string{
-		"proto":    tower.ArgvShareFolder("ftp", "", "", "", tower.DefaultSMBFile, "", "", "", false, "", ""),
-		"key":      tower.ArgvShareFolder("smb", "hdd/tank", "a b", "v", tower.DefaultSMBFile, "/mnt/hdd/tank", "/mnt/hdd/tank", "", false, "", ""),
-		"mode":     tower.ArgvShareFolder("smb", "hdd/tank", "x", "v", tower.DefaultSMBFile, "/mnt/hdd/tank", "/mnt/hdd/tank", "bogus", false, "", ""),
-		"modeless": tower.ArgvShareFolder("smb", "", "", "", tower.DefaultSMBFile, "", "", tower.ModeWritable, false, "", ""),
-		"owner":    tower.ArgvShareFolder("smb", "hdd/tank", "x", "v", tower.DefaultSMBFile, "/mnt/hdd/tank/N", "/mnt/hdd/tank", "", true, "root", ""),
+		"proto":    tower.ArgvShareFolder("ftp", "", "", "", tower.DefaultSMBFile, "", "", "", false, "", "", false),
+		"key":      tower.ArgvShareFolder("smb", "hdd/tank", "a b", "v", tower.DefaultSMBFile, "/mnt/hdd/tank", "/mnt/hdd/tank", "", false, "", "", false),
+		"mode":     tower.ArgvShareFolder("smb", "hdd/tank", "x", "v", tower.DefaultSMBFile, "/mnt/hdd/tank", "/mnt/hdd/tank", "bogus", false, "", "", false),
+		"modeless": tower.ArgvShareFolder("smb", "", "", "", tower.DefaultSMBFile, "", "", tower.ModeWritable, false, "", "", false),
+		"owner":    tower.ArgvShareFolder("smb", "hdd/tank", "x", "v", tower.DefaultSMBFile, "/mnt/hdd/tank/N", "/mnt/hdd/tank", "", true, "root", "", false),
 	} {
 		res, err := runner.Local{}.Run(context.Background(), argv, []byte("# t\n"))
 		if err != nil || res.Exit != 2 {
@@ -511,7 +565,7 @@ func TestShareFolderCutsClientsOff(t *testing.T) {
 	mustWrite(t, filepath.Join(root, "mnt/hdd/tank/.keep"), "")
 	run := func(cutOff string) runner.Result {
 		t.Helper()
-		argv := tower.ArgvShareFolder("smb", "hdd/tank", "tank", "", tower.DefaultSMBFile, "/mnt/hdd/tank", "/mnt/hdd/tank", tower.ModeRestore, false, "", cutOff)
+		argv := tower.ArgvShareFolder("smb", "hdd/tank", "tank", "", tower.DefaultSMBFile, "/mnt/hdd/tank", "/mnt/hdd/tank", tower.ModeRestore, false, "", cutOff, false)
 		res, err := runner.Local{}.Run(context.Background(), argv, []byte("# t\n"))
 		if err != nil || res.Exit != 0 {
 			t.Fatalf("exit %d err %v stderr %s", res.Exit, err, res.Stderr)
