@@ -49,7 +49,7 @@
     <form method="post" action="/dataset/delete" class="form">
       <input type="hidden" name="dataset" value="{{$d.Name}}">
       <p class="muted">Destroys the dataset{{if $d.Snaps}} and its {{$d.Snaps}} snapshot{{if ne $d.Snaps 1}}s{{end}}{{end}}. There is no undo.</p>
-      {{if $d.Mergeable}}<label class="check"><input type="checkbox" name="keep"> Keep its files: they are moved into {{$d.MergeParent}} ({{$d.MergePath}} stays a plain directory) before the dataset goes</label>{{end}}
+      {{if $d.Mergeable}}<label class="check"><input type="checkbox" name="keep"> Keep its files: they are moved into {{$d.MergeParent}} ({{$d.MergePath}} stays a plain directory) before the dataset goes, and can be read but not changed meanwhile</label>{{end}}
       {{template "confirm" (dict "Word" $d.Name "Autofocus" true)}}
       <div class="actions"><button class="red">Delete</button></div>
     </form>

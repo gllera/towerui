@@ -263,7 +263,7 @@ func TestDeletePanelOffersKeepingFiles(t *testing.T) {
 	addDataset(ts)
 	body := ts.do("GET", "/storage", nil, true).Body.String()
 	for _, want := range []string{
-		`<label class="check"><input type="checkbox" name="keep"> Keep its files: they are moved into nvme (/mnt/nvme/data stays a plain directory) before the dataset goes</label>`,
+		`<label class="check"><input type="checkbox" name="keep"> Keep its files: they are moved into nvme (/mnt/nvme/data stays a plain directory) before the dataset goes, and can be read but not changed meanwhile</label>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("storage lacks %q", want)

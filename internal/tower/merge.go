@@ -2,27 +2,34 @@ package tower
 
 // mergeScript deletes a dataset but keeps its files in the parent: $1 dataset, $2 its mountpoint,
 // $3 the parent's mountpoint. It runs as the background job (the copy of a big tree takes a
-// while even when every file is a block clone). The copy goes to a hidden sibling first and is
+// while even when every file is a block clone). The dataset is read-only from before the copy, so
+// that what is destroyed is what was copied. The copy goes to a hidden sibling first and is
 // checked entry for entry and byte for byte against the source; only then is the dataset
 // unmounted and destroyed, its snapshots first, and the copy renamed to the dataset's old path,
-// which is a plain directory of the parent from then on. Any failure before the snapshots' destroy
-// removes the copy again, mounts the dataset back and leaves it as it was; one between that and
-// the dataset's destroy says which snapshots are gone (some or all) and that the dataset and its
-// files stay; a failure after it says where the files are. Exit 2 = refused, 1 = failed.
+// which is a plain directory of the parent from then on. Any failure before the snapshots' destroy,
+// or a signal before the unmount, removes the copy again and leaves the dataset as it was, mounted
+// and writable; a failure between that and the dataset's destroy says which snapshots are gone (some
+// or all) and that the dataset and its files stay; one after it says where the files are.
+// Exit 2 = refused, 1 = failed.
 const mergeScript = scriptPrelude + `DS=$1 SRC=$R$2 DST=$R$3
 NAME=${DS##*/} PDS=${DS%/*}
 final=$DST/$NAME
 tmp=$DST/.towerui-merge-$NAME
-kept="nothing deleted" unmounted=
+kept="nothing deleted" frozen= unmounted=
 num() { case "${1:-}" in ""|*[!0-9]*) return 1 ;; esac; }
 measure() { # DIR -> "entries bytes" within this filesystem only
 	_n=$(find "$1" -xdev -mindepth 1 | wc -l); _b=$(du -sxb "$1" | cut -f1)
 	num "$_n" && num "$_b" || return 1
 	echo "$_n $_b"
 }
-undo_copy() { # MSG: the copy goes again, and a dataset this script unmounted is mounted back
+undo_copy() { # MSG: the copy goes again, and the dataset is mounted back or writable again
+	trap '' HUP INT TERM
 	rm -rf "$tmp"
-	[ -z "$unmounted" ] || zfs mount "$DS" || set -- "$*; zfs mount $DS failed"
+	if [ -n "$unmounted" ]; then # its own readonly property says how it mounts
+		zfs mount "$DS" || set -- "$*; zfs mount $DS failed"
+	elif [ -n "$frozen" ]; then
+		zfs mount -o remount,rw "$DS" || set -- "$*; $DS stays read-only: zfs mount -o remount,rw $DS failed"
+	fi
 	echo "FAILED: $*; $kept" >&2
 	exit 1
 }
@@ -33,12 +40,25 @@ undo_copy() { # MSG: the copy goes again, and a dataset this script unmounted is
 [ -d "$DST" ] || refuse "no directory $DST"
 [ -e "$tmp" ] && refuse "$tmp exists; remove it first"
 [ "$SRC" = "$final" ] || [ ! -e "$final" ] || refuse "$final exists already"
-before=$(measure "$SRC") || { echo "FAILED: could not measure $SRC; nothing deleted" >&2; exit 1; }
+# The mount is made read-only, not the property, which a stopped script would leave set. The kernel
+# refuses it while a file is open for writing, where zfs set readonly=on would cut the writer off.
+ro=$(zfs get -H -o value readonly "$DS")
+case $ro in
+on) ;;
+off)
+	trap 'undo_copy interrupted' HUP INT TERM
+	frozen=1
+	zfs mount -o remount,ro "$DS" || refuse "$DS could not be made read-only for the copy: close what has a file in it open for writing, and try again" ;;
+*) refuse "could not read whether $DS is read-only" ;;
+esac
+before=$(measure "$SRC") || undo_copy "could not measure $SRC"
 echo "copying ${before% *} entries, ${before#* } bytes, from $SRC into $DST (cloned rather than copied where the pool allows)"
 cp -ax --reflink=auto "$SRC/." "$tmp" || undo_copy "copy into $tmp"
 after=$(measure "$tmp") || undo_copy "could not measure the copy"
 [ "$before" = "$after" ] || undo_copy "the copy differs (${after% *} entries, ${after#* } bytes)"
 echo "verified: ${before% *} entries, ${before#* } bytes"
+# From here on it takes seconds, and the copy may be all there is: a signal does not stop it half way.
+trap '' HUP INT TERM
 # Unmounted first, so a busy dataset (a file or a working directory open in it) stops the delete
 # here, before anything is destroyed.
 zfs unmount "$DS" || undo_copy "zfs unmount $DS; the copy was removed again"

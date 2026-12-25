@@ -3,6 +3,7 @@ package tower_test
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -26,6 +27,25 @@ func mergeRoot(t *testing.T) (root string, calls func() string) {
 	return root, calls
 }
 
+// logCp puts a cp on PATH that logs its call beside the stubs' and then runs the real one, or fails
+// when fail is set.
+func logCp(t *testing.T, root string, fail bool) {
+	t.Helper()
+	real, err := exec.LookPath("cp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	then := `exec "` + real + `" "$@"`
+	if fail {
+		then = "exit 1"
+	}
+	mustWrite(t, filepath.Join(root, "bin/cp"), "#!/bin/sh\nprintf 'cp %s\\n' \"$*\" >> \"$STUB_LOG\"\n"+then+"\n")
+	if err := os.Chmod(filepath.Join(root, "bin/cp"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", filepath.Join(root, "bin")+":"+os.Getenv("PATH"))
+}
+
 func runMerge(t *testing.T) (runner.Result, error) {
 	t.Helper()
 	return runner.Local{}.Run(context.Background(), tower.ArgvDatasetMerge("nvme/data", "/mnt/nvme/data", "/mnt/nvme"), nil)
@@ -33,16 +53,17 @@ func runMerge(t *testing.T) (runner.Result, error) {
 
 func TestMergeScriptLocally(t *testing.T) {
 	root, calls := mergeRoot(t)
+	logCp(t, root, false)
 	res, err := runMerge(t)
 	if err != nil || res.Exit != 0 {
 		t.Fatalf("exit %d err %v stderr %s stdout %s", res.Exit, err, res.Stderr, res.Stdout)
 	}
 	inOrder(t, calls(), "zfs get -H -o value mounted nvme/data\n", "zfs get -H -o value mounted nvme\n", "zfs get -H -o value snapdir nvme/data\n",
-		"zfs unmount nvme/data\n", "zfs list -H -o name -t snapshot -d 1 nvme/data\n", "zfs destroy nvme/data@%\n", "zfs destroy nvme/data\n")
+		"zfs mount -o remount,ro nvme/data\n", "cp -ax ", "zfs unmount nvme/data\n", "zfs list -H -o name -t snapshot -d 1 nvme/data\n", "zfs destroy nvme/data@%\n", "zfs destroy nvme/data\n")
 	if strings.Contains(calls(), "destroy -r") {
 		t.Fatalf("the merge must never destroy recursively (a child made meanwhile would go too):\n%s", calls())
 	}
-	if strings.Contains(calls(), "zfs mount") {
+	if strings.Contains(calls(), "zfs mount nvme/data\n") || strings.Contains(calls(), "remount,rw") {
 		t.Fatalf("a dataset on its way to the destroy is never mounted back:\n%s", calls())
 	}
 	if a, _ := readFile(t, filepath.Join(root, "mnt/nvme/data/a.txt")); a != "alpha" {
@@ -75,6 +96,82 @@ func TestMergeScriptRefusesUnmounted(t *testing.T) {
 	}
 }
 
+// The copy is what stays, so nothing may change the source once it began: the dataset is read-only
+// from before the copy. zfs refuses that while a file in it is open for writing, and the merge stops
+// there, with nothing copied.
+func TestMergeScriptRefusesADatasetBeingWritten(t *testing.T) {
+	root, calls := mergeRoot(t)
+	logCp(t, root, false)
+	t.Setenv("STUB_FAIL", "zfs:mount")
+	res, _ := runMerge(t)
+	if res.Exit != 2 || !strings.Contains(string(res.Stderr), "REFUSED: nvme/data could not be made read-only for the copy: close what has a file in it open for writing, and try again") {
+		t.Fatalf("exit %d stderr %s", res.Exit, res.Stderr)
+	}
+	if strings.Contains(calls(), "cp -ax") || strings.Contains(calls(), "zfs unmount") || strings.Contains(calls(), "zfs destroy") {
+		t.Fatalf("calls %s", calls())
+	}
+}
+
+// A merge that fails before the unmount leaves the dataset writable, as it was.
+func TestMergeScriptMakesTheDatasetWritableAgain(t *testing.T) {
+	root, calls := mergeRoot(t)
+	logCp(t, root, true)
+	res, _ := runMerge(t)
+	if res.Exit != 1 || !strings.Contains(string(res.Stderr), "FAILED: copy into ") || !strings.Contains(string(res.Stderr), "nothing deleted") {
+		t.Fatalf("exit %d stderr %s", res.Exit, res.Stderr)
+	}
+	inOrder(t, calls(), "zfs mount -o remount,ro nvme/data\n", "cp -ax ", "zfs mount -o remount,rw nvme/data\n")
+	if strings.Contains(calls(), "zfs unmount") {
+		t.Fatalf("calls %s", calls())
+	}
+}
+
+// A dataset that was read-only before the merge is left read-only by one that fails.
+func TestMergeScriptLeavesAReadOnlyDatasetReadOnly(t *testing.T) {
+	root, calls := mergeRoot(t)
+	logCp(t, root, true)
+	t.Setenv("STUB_READONLY", "on")
+	res, _ := runMerge(t)
+	if res.Exit != 1 || !strings.Contains(string(res.Stderr), "FAILED: copy into ") || strings.Contains(calls(), "remount") {
+		t.Fatalf("exit %d stderr %s calls %s", res.Exit, res.Stderr, calls())
+	}
+}
+
+// A merge that is stopped (its shell gets a signal) puts things back too, as any failure does.
+func TestMergeScriptInterruptedPutsThingsBack(t *testing.T) {
+	root, calls := mergeRoot(t)
+	t.Setenv("STUB_HOOK", "zfs:mount") // the remount's; the stub's parent is the script
+	t.Setenv("STUB_HOOK_CMD", `kill -TERM "$(cut -d' ' -f4 "/proc/$PPID/stat")"`)
+	res, _ := runMerge(t)
+	if res.Exit != 1 || !strings.Contains(string(res.Stderr), "FAILED: interrupted; nothing deleted") {
+		t.Fatalf("exit %d stderr %s", res.Exit, res.Stderr)
+	}
+	inOrder(t, calls(), "zfs mount -o remount,ro nvme/data\n", "zfs mount -o remount,rw nvme/data\n")
+	if strings.Contains(calls(), "zfs unmount") || strings.Contains(calls(), "zfs destroy") {
+		t.Fatalf("calls %s", calls())
+	}
+	if left, _ := filepath.Glob(filepath.Join(root, "mnt/nvme/.towerui-merge-*")); len(left) != 0 {
+		t.Fatalf("temp copy left: %v", left)
+	}
+}
+
+// From the unmount on it takes seconds, and the copy may be all there is of the files: a signal does
+// not stop it half way.
+func TestMergeScriptIsNotInterruptedFromTheUnmountOn(t *testing.T) {
+	for _, at := range []string{"zfs:unmount", "zfs:destroy"} {
+		root, calls := mergeRoot(t)
+		t.Setenv("STUB_HOOK", at)
+		t.Setenv("STUB_HOOK_CMD", `kill -TERM "$(cut -d' ' -f4 "/proc/$PPID/stat")"`)
+		res, _ := runMerge(t)
+		if res.Exit != 0 || !strings.Contains(string(res.Stdout), "DONE: nvme/data deleted") || strings.Contains(calls(), "remount,rw") {
+			t.Fatalf("%s: exit %d stderr %s calls %s", at, res.Exit, res.Stderr, calls())
+		}
+		if a, _ := readFile(t, filepath.Join(root, "mnt/nvme/data/a.txt")); a != "alpha" {
+			t.Fatalf("%s: a.txt %q", at, a)
+		}
+	}
+}
+
 func TestMergeScriptKeepsDatasetWhenDestroyFails(t *testing.T) {
 	root, calls := mergeRoot(t)
 	t.Setenv("STUB_FAIL", "zfs:destroy")
@@ -102,9 +199,10 @@ func TestMergeScriptBusyUnmountDeletesNothing(t *testing.T) {
 	if res.Exit != 1 || !strings.Contains(string(res.Stderr), "FAILED: zfs unmount nvme/data; the copy was removed again; nothing deleted") {
 		t.Fatalf("exit %d stderr %s", res.Exit, res.Stderr)
 	}
-	if strings.Contains(calls(), "zfs destroy") || strings.Contains(calls(), "zfs mount") {
+	if strings.Contains(calls(), "zfs destroy") || strings.Contains(calls(), "zfs mount nvme/data\n") {
 		t.Fatalf("calls %s", calls())
 	}
+	inOrder(t, calls(), "zfs unmount nvme/data\n", "zfs mount -o remount,rw nvme/data\n")
 	if a, _ := readFile(t, filepath.Join(root, "mnt/nvme/data/a.txt")); a != "alpha" {
 		t.Fatalf("source touched: %q", a)
 	}
@@ -172,6 +270,7 @@ func TestMergeScriptSaysSnapshotsAreGoneWhenTheDatasetStays(t *testing.T) {
 func TestMergeScriptSaysWhenTheRemountFails(t *testing.T) {
 	_, _ = mergeRoot(t)
 	t.Setenv("STUB_FAIL", "zfs:destroy:nvme/data zfs:mount")
+	t.Setenv("STUB_READONLY", "on") // so that the mount back is the only zfs mount
 	t.Setenv("STUB_DESTROY_RM", "")
 	res, _ := runMerge(t)
 	if want := "the copy was removed again; zfs mount nvme/data failed; its snapshots are destroyed; the dataset and its files stay"; res.Exit != 1 || !strings.Contains(string(res.Stderr), want) {
