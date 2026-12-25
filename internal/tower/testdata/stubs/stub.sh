@@ -16,15 +16,18 @@
 # zfs create leaves its umask too ($STUB_STDIN.umask). STUB_TREE, when set, is what zfs list -r prints
 # (name, encryptionroot, keystatus, mounted, tab-separated): zfs get keystatus answers from it, unavailable once
 # zfs unload-key unloaded the dataset or zfs unmount -u unmounted it, an encryption root mounted at or below its
-# argument (recorded in $STUB_LOG.unloaded). A dataset zfs create or zfs clone made exists for zfs list ($STUB_LOG.made).
-# STUB_ORIGIN is what zfs get origin prints (- unless set). STUB_LIBVIRT_HAS is what keeps virsh from undefining a
-# domain: managed-save or snapshot.
+# argument (recorded in $STUB_LOG.unloaded), and mounted as the unmounts and mounts since leave it
+# ($STUB_LOG.unmounted). STUB_KEYBUSY is a dataset whose zfs unmount -u is refused as zfs refuses one with a
+# filesystem below it still mounted: with the message of its key, everything mounted as it was. A dataset
+# zfs create or zfs clone made exists for zfs list ($STUB_LOG.made). STUB_ORIGIN is what zfs get origin prints
+# (- unless set). STUB_LIBVIRT_HAS is what keeps virsh from undefining a domain: managed-save or snapshot.
 tool=$(basename "$0")
 sub=${1:-}
 for a; do last=$a; done
 # a call on "." (a script that entered a folder) is logged with the folder it is in
 in=; [ "${last:-}" != . ] || in=" in $(pwd -P)"
 [ -n "${STUB_LOG:-}" ] && printf '%s %s%s\n' "$tool" "$*" "$in" >> "$STUB_LOG"
+case "$tool $*" in "zfs unmount -u ${STUB_KEYBUSY:-/}") echo "Key unload error: '$last' is busy." >&2; exit 1 ;; esac
 case " ${STUB_FAIL:-} " in *" $tool:$sub "*|*" $tool:$sub:${last:-} "*) echo "stub: $tool $sub failed" >&2; exit 1 ;; esac
 case " ${STUB_FAIL_ONCE:-} " in *" $tool:$sub "*|*" $tool:$sub:${last:-} "*)
 	if [ ! -e "$STUB_LOG.once.$tool.$sub" ]; then : > "$STUB_LOG.once.$tool.$sub"; echo "stub: $tool $sub failed once" >&2; exit 1; fi ;;
@@ -50,8 +53,12 @@ sharemodefile() { printf '%s.sharemode.%s.%s' "${STUB_LOG:-/dev/null}" "$1" "$(p
 case "$tool $sub" in
 "zfs set") case "$2" in towerui:sharemode:*=*) k=${2#towerui:sharemode:}; [ -z "${STUB_LOG:-}" ] || printf '%s\n' "${k#*=}" > "$(sharemodefile "${k%%=*}" "$last")" ;; esac ;;
 "zfs inherit") case "$2" in towerui:sharemode:*) [ -z "${STUB_LOG:-}" ] || rm -f "$(sharemodefile "${2#towerui:sharemode:}" "$last")" ;; esac ;;
+"zfs mount") if [ -n "${STUB_LOG:-}" ] && [ -e "$STUB_LOG.unmounted" ]; then
+	grep -vxF "$last" "$STUB_LOG.unmounted" > "$STUB_LOG.unmounted.new"; mv "$STUB_LOG.unmounted.new" "$STUB_LOG.unmounted"; fi ;;
 "zfs unload-key") [ -z "${STUB_LOG:-}" ] || printf '%s\n' "$last" >> "$STUB_LOG.unloaded" ;;
-"zfs unmount") case " $* " in *" -u "*) [ -z "${STUB_LOG:-}" ] || printf '%s' "${STUB_TREE:-}" |
+"zfs unmount") [ -z "${STUB_LOG:-}" ] || printf '%s' "${STUB_TREE:-}" |
+	awk -F "$(printf '\t')" -v d="$last" '($1 == d || index($1, d "/") == 1) && $4 == "yes" { print $1 }' >> "$STUB_LOG.unmounted"
+	case " $* " in *" -u "*) [ -z "${STUB_LOG:-}" ] || printf '%s' "${STUB_TREE:-}" |
 	awk -F "$(printf '\t')" -v d="$last" '($1 == d || index($1, d "/") == 1) && $2 == $1 && $4 == "yes" { print $1 }' >> "$STUB_LOG.unloaded" ;; esac ;;
 "zfs get") case " $* " in *" towerui:sharemode:"*) for a; do case "$a" in towerui:sharemode:*) k=${a#towerui:sharemode:} ;; esac; done; [ -z "${STUB_LOG:-}" ] || [ ! -f "$(sharemodefile "$k" "$last")" ] || cat "$(sharemodefile "$k" "$last")"; exit 0 ;; esac ;;
 esac
@@ -66,7 +73,10 @@ case "$tool $sub" in
 "virsh undefine") defined "$last" && exit 0; case "|${STUB_DOMAINS:-}|" in *"|$last|"*) exit 0 ;; *) echo "error: failed to get domain '$last'" >&2; exit 1 ;; esac ;;
 "virsh dumpxml") printf '%s\n' "${STUB_XML:-}" ;;
 "virsh domstate") printf '%s\n\n' "${STUB_DOMSTATE:-shut off}" ;; # virsh ends its output with a blank line
-"zfs get") case " $* " in *" mounted "*) echo "${STUB_MOUNTED:-yes}" ;; *" snapdir "*) echo "${STUB_SNAPDIR:-hidden}" ;; *" mountpoint "*) echo "${STUB_MOUNTPOINT:-/mnt/$last}" ;; *" readonly "*) echo "${STUB_READONLY-off}" ;; *" type "*) echo "${STUB_TYPE:-volume}" ;;
+"zfs get") case " $* " in *" mounted "*) if [ -n "${STUB_TREE:-}" ]; then
+		if grep -qxF "$last" "$STUB_LOG.unmounted" 2>/dev/null; then echo no
+		else printf '%s' "$STUB_TREE" | awk -F "$(printf '\t')" -v d="$last" '$1 == d { print $4 }'; fi
+	else echo "${STUB_MOUNTED:-yes}"; fi ;; *" snapdir "*) echo "${STUB_SNAPDIR:-hidden}" ;; *" mountpoint "*) echo "${STUB_MOUNTPOINT:-/mnt/$last}" ;; *" readonly "*) echo "${STUB_READONLY-off}" ;; *" type "*) echo "${STUB_TYPE:-volume}" ;;
 	*" keystatus "*) if [ -n "${STUB_LOG:-}" ] && grep -qxF "$last" "$STUB_LOG.unloaded" 2>/dev/null; then echo unavailable
 		else printf '%s' "${STUB_TREE:-}" | awk -F "$(printf '\t')" -v d="$last" '$1 == d { print $3; f = 1 } END { if (!f) print "available" }'; fi ;;
 	*" origin "*) echo "${STUB_ORIGIN:--}" ;;

@@ -95,37 +95,42 @@ func ArgvLoadKey(ds string) []string   { return []string{"zfs", "load-key", ds} 
 func ArgvUnloadKey(ds string) []string { return []string{"zfs", "unload-key", ds} }
 
 // lockFSScript locks $1, a filesystem that is an encryption root, mounted or not, in two steps,
-// from one list of the datasets at or below it (name, encryptionroot, keystatus, mounted).
+// from one list of the datasets at or below it (name, encryptionroot, keystatus, mounted, mountpoint).
 //  1. Every filesystem mounted at or below $1 is unmounted: $1 when it is mounted, else each
 //     top-most filesystem mounted below it (one with no mounted filesystem between it and $1),
 //     each with zfs unmount -u, which unmounts the filesystems below it too and unloads the keys of
 //     the encryption roots it unmounts. Never -f: while something on Tower holds a file open there
 //     (or a shell sits in it) zfs refuses, mounts back what it had unmounted and leaves the keys
-//     loaded, and the script stops there, before any other key is unloaded.
+//     loaded, and the script stops there, before any other key is unloaded. zfs refuses the key
+//     too, as busy, when it comes to unload it before it has unmounted every filesystem below that
+//     uses it: it goes by mountpoint, and one below may have its own anywhere. The two are then done
+//     apart, zfs unmount and zfs unload-key; if the key is refused even so (a volume below is open,
+//     a clone elsewhere is mounted), what was unmounted is mounted back.
 //  2. The key of every encryption root at or below $1 that was loaded and still is ($1's, one that
 //     was not mounted: canmount=off or noauto, a mountpoint of none or legacy; a volume) is
 //     unloaded, each tried even when zfs refused one before it.
 //
 // Whatever it reports is a line on stderr, a message on one line, and exit 3: "UNLISTED<TAB><zfs's
 // message>" when the list fails (nothing done); "UNMOUNT<TAB><dataset><TAB><zfs's message>" for
-// the unmount zfs refused, after "UNMOUNTED<TAB><dataset>" for each one done before it; and
+// the unmount zfs refused, or the key with it, after "UNMOUNTED<TAB><dataset>" for each one done
+// before it or not mounted back; and
 // "KEPT<TAB><dataset><TAB><zfs's message>" for each unload-key zfs refused.
 const lockFSScript = `tab=$(printf '\t')
 nl='
 '
 oneline() { printf '%s' "$1" | tr '\t\n' '  '; }
-if ! l=$(zfs list -H -r -t filesystem,volume -o name,encryptionroot,keystatus,mounted "$1" 2>&1 </dev/null); then
+if ! l=$(zfs list -H -r -t filesystem,volume -o name,encryptionroot,keystatus,mounted,mountpoint "$1" 2>&1 </dev/null); then
 	printf 'UNLISTED\t%s\n' "$(oneline "$l")" >&2
 	exit 3
 fi
 m=$nl # the filesystems mounted at or below $1, each between newlines
-while IFS=$tab read -r n root key mnt; do
+while IFS=$tab read -r n root key mnt mp; do
 	[ "$mnt" != yes ] || m=$m$n$nl
 done <<EOF
 $l
 EOF
 um= # the ones step 1 unmounted
-while IFS=$tab read -r n root key mnt; do
+while IFS=$tab read -r n root key mnt mp; do
 	[ "$mnt" = yes ] || continue
 	p=$n
 	while [ "$p" != "$1" ]; do
@@ -133,6 +138,21 @@ while IFS=$tab read -r n root key mnt; do
 		case $m in *"$nl$p$nl"*) continue 2 ;; esac
 	done
 	if ! e=$(zfs unmount -u "$n" 2>&1 >/dev/null </dev/null); then
+		case $e in *"Key unload error"*)
+			if e=$(zfs unmount "$n" 2>&1 >/dev/null </dev/null); then
+				if [ "$root" != "$n" ] || e=$(zfs unload-key "$n" 2>&1 >/dev/null </dev/null); then
+					um=$um$n$nl
+					continue
+				fi
+				while IFS=$tab read -r d _ _ was _; do
+					case $d in "$n" | "$n"/*) ;; *) continue ;; esac
+					[ "$was" = yes ] && [ "$(zfs get -H -o value mounted "$d" 2>/dev/null </dev/null)" != yes ] || continue
+					zfs mount "$d" >/dev/null 2>&1 </dev/null || um=$um$d$nl
+				done <<BACK
+$(printf '%s\n' "$l" | sort -t "$tab" -k5)
+BACK
+			fi ;;
+		esac
 		printf '%s' "$um" | while IFS= read -r d; do printf 'UNMOUNTED\t%s\n' "$d"; done >&2
 		printf 'UNMOUNT\t%s\t%s\n' "$n" "$(oneline "$e")" >&2
 		exit 3
@@ -142,7 +162,7 @@ done <<EOF
 $l
 EOF
 rc=0
-while IFS=$tab read -r n root key mnt; do
+while IFS=$tab read -r n root key mnt mp; do
 	[ "$root" = "$n" ] && [ "$key" = available ] || continue
 	[ "$(zfs get -H -o value keystatus "$n" 2>/dev/null </dev/null)" != unavailable ] || continue
 	if ! e=$(zfs unload-key "$n" 2>&1 >/dev/null </dev/null); then
@@ -220,9 +240,9 @@ func busyWords(ds, line string) string {
 }
 
 // lockFailure is lockFSScript's report of a lock it did not complete: the list failed (unlisted,
-// zfs's message, nothing done); zfs refused to unmount a filesystem (unmount), after those in
-// unmounted, which stay so, with no key unloaded by the script itself; or it refused the unload-key
-// of each one kept. It unwraps to the script's *CmdError.
+// zfs's message, nothing done); zfs refused to unmount a filesystem, or its key with it (unmount),
+// after those in unmounted, which stay so, with no key unloaded by the script itself; or it refused
+// the unload-key of each one kept. It unwraps to the script's *CmdError.
 type lockFailure struct {
 	root      string
 	unlisted  string

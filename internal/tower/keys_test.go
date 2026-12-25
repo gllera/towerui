@@ -71,7 +71,7 @@ const vaultTree = "nvme/vault\tnvme/vault\tavailable\tyes\n" +
 	"nvme/vault/my files\tnvme/vault/my files\tavailable\tno\n"
 
 // runLockFS locks nvme/vault with the stub zfs answering tree, and returns the run and the zfs
-// calls that change something (unmount, unload-key), in order.
+// calls that change something (unmount, unload-key, mount), in order.
 func runLockFS(t *testing.T, tree string, calls func() string) (runner.Result, string) {
 	t.Helper()
 	t.Setenv("STUB_TREE", tree)
@@ -81,7 +81,7 @@ func runLockFS(t *testing.T, tree string, calls func() string) (runner.Result, s
 	}
 	var changed []string
 	for _, l := range strings.SplitAfter(calls(), "\n") {
-		if strings.HasPrefix(l, "zfs unmount ") || strings.HasPrefix(l, "zfs unload-key ") {
+		if strings.HasPrefix(l, "zfs unmount ") || strings.HasPrefix(l, "zfs unload-key ") || strings.HasPrefix(l, "zfs mount ") {
 			changed = append(changed, l)
 		}
 	}
@@ -98,7 +98,7 @@ func TestLockFSScriptUnloadsTheKeysBelow(t *testing.T) {
 	if res.Exit != 0 || len(res.Stderr) != 0 {
 		t.Fatalf("exit %d stderr %q", res.Exit, res.Stderr)
 	}
-	if !strings.HasPrefix(calls(), "zfs list -H -r -t filesystem,volume -o name,encryptionroot,keystatus,mounted nvme/vault\n") {
+	if !strings.HasPrefix(calls(), "zfs list -H -r -t filesystem,volume -o name,encryptionroot,keystatus,mounted,mountpoint nvme/vault\n") {
 		t.Fatalf("the tree is not listed first: %q", calls())
 	}
 	want := "zfs unmount -u nvme/vault\n" +
@@ -183,7 +183,58 @@ func TestLockFSScriptFailures(t *testing.T) {
 
 	_, calls = stubRoot(t)
 	t.Setenv("STUB_FAIL", "zfs:list")
-	if res, _ := runLockFS(t, vaultTree, calls); res.Exit != 3 || string(res.Stderr) != "UNLISTED\tstub: zfs list failed\n" || calls() != "zfs list -H -r -t filesystem,volume -o name,encryptionroot,keystatus,mounted nvme/vault\n" {
+	if res, _ := runLockFS(t, vaultTree, calls); res.Exit != 3 || string(res.Stderr) != "UNLISTED\tstub: zfs list failed\n" || calls() != "zfs list -H -r -t filesystem,volume -o name,encryptionroot,keystatus,mounted,mountpoint nvme/vault\n" {
 		t.Fatalf("list failed: exit %d stderr %q calls %q", res.Exit, res.Stderr, calls())
+	}
+}
+
+// apartTree is a filesystem with others below it that mount away from it: at /data and at /data/in,
+// which zfs lists the other way round, and one with a key of its own.
+const apartTree = "nvme/vault\tnvme/vault\tavailable\tyes\t/mnt/nvme/vault\n" +
+	"nvme/vault/a\tnvme/vault\tavailable\tyes\t/data/in\n" +
+	"nvme/vault/b\tnvme/vault\tavailable\tyes\t/data\n" +
+	"nvme/vault/off\tnvme/vault\tavailable\tno\t/mnt/nvme/vault/off\n" +
+	"nvme/vault/own\tnvme/vault/own\tavailable\tyes\t/srv/own\n"
+
+// zfs unmount -u unloads a key with the filesystem that has it, which is too early while one below
+// that uses it is still mounted (at a path of its own): the lock then unmounts them all first and
+// unloads the keys after.
+func TestLockFSScriptUnloadsTheKeyApart(t *testing.T) {
+	_, calls := stubRoot(t)
+	t.Setenv("STUB_KEYBUSY", "nvme/vault")
+	res, changed := runLockFS(t, apartTree, calls)
+	if res.Exit != 0 || len(res.Stderr) != 0 {
+		t.Fatalf("exit %d stderr %q", res.Exit, res.Stderr)
+	}
+	if want := "zfs unmount -u nvme/vault\nzfs unmount nvme/vault\nzfs unload-key nvme/vault\nzfs unload-key nvme/vault/own\n"; changed != want {
+		t.Fatalf("changes %q, want %q", changed, want)
+	}
+}
+
+// A key that zfs still refuses once they are unmounted (a volume below open, say) has what was
+// unmounted mounted back, a mountpoint before one inside it, and only what was mounted; one that will
+// not mount is named. No key is unloaded, and the refusal is zfs's own, as before.
+func TestLockFSScriptMountsBackWhenTheKeyStays(t *testing.T) {
+	_, calls := stubRoot(t)
+	t.Setenv("STUB_KEYBUSY", "nvme/vault")
+	t.Setenv("STUB_FAIL", "zfs:unload-key:nvme/vault zfs:mount:nvme/vault/own")
+	res, changed := runLockFS(t, apartTree, calls)
+	if res.Exit != 3 || string(res.Stderr) != "UNMOUNTED\tnvme/vault/own\nUNMOUNT\tnvme/vault\tstub: zfs unload-key failed\n" {
+		t.Fatalf("exit %d stderr %q", res.Exit, res.Stderr)
+	}
+	if want := "zfs unmount -u nvme/vault\nzfs unmount nvme/vault\nzfs unload-key nvme/vault\n" +
+		"zfs mount nvme/vault/b\nzfs mount nvme/vault/a\nzfs mount nvme/vault\nzfs mount nvme/vault/own\n"; changed != want {
+		t.Fatalf("changes %q, want %q", changed, want)
+	}
+}
+
+// A filesystem held open stops the lock in the second try too, and is named: no key is unloaded.
+func TestLockFSScriptApartStillBusy(t *testing.T) {
+	_, calls := stubRoot(t)
+	t.Setenv("STUB_KEYBUSY", "nvme/vault")
+	t.Setenv("STUB_FAIL", "zfs:unmount:nvme/vault")
+	res, changed := runLockFS(t, apartTree, calls)
+	if res.Exit != 3 || string(res.Stderr) != "UNMOUNT\tnvme/vault\tstub: zfs unmount failed\n" || changed != "zfs unmount -u nvme/vault\nzfs unmount nvme/vault\n" {
+		t.Fatalf("exit %d stderr %q changes %q", res.Exit, res.Stderr, changed)
 	}
 }
