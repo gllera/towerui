@@ -126,6 +126,11 @@ func TestCanCreateOnDisk(t *testing.T) {
 	st = sceneWithRestored()
 	st.VM("small").Disks = []tower.Disk{{Device: "disk", Source: "/dev/zvol/nvme/vms/gw/disk0"}}
 	refused(t, CanCreateOnDisk(st, "gw"), "small uses nvme/vms/gw/disk0")
+	// a hand-defined VM's lun uses it as a disk does, and a path towerui cannot place may be it
+	st.VM("small").Disks[0].Device = "lun"
+	refused(t, CanCreateOnDisk(st, "gw"), "small uses nvme/vms/gw/disk0")
+	st.VM("small").Disks[0] = tower.Disk{Device: "disk", Source: "/dev/zd32", Target: "vdb"}
+	refused(t, CanCreateOnDisk(st, "gw"), "towerui cannot place small's disk /dev/zd32 on a dataset, so small may use nvme/vms/gw/disk0")
 	st = sceneWithRestored()
 	st.Errors = map[string]string{tower.VMKey("puck"): "boom"}
 	refused(t, CanCreateOnDisk(st, "gw"), "puck could not be read, so it may use nvme/vms/gw/disk0; try again")

@@ -65,11 +65,12 @@ func CanKeepUUID(st *tower.State, uuid string) error {
 }
 
 // CanCreateOnDisk: New VM defines name on the disk already at nvme/vms/<name>/disk0 (one Restore
-// made) instead of a new one. No VM has the name, the disk is a zvol that no VM uses, and the VM's
-// tree holds nothing besides it, since deleting the VM destroys the whole tree. Every VM must have
-// been read: one that was not may use the disk.
+// made) instead of a new one. No VM has the name, the disk is a zvol that no VM uses, by any path,
+// and the VM's tree holds nothing besides it, since deleting the VM destroys the whole tree. Every VM
+// must have been read, and its paths placed: one that was not may use the disk.
 //
-// SAFETY: [VM-10] New VM on the disk Restore made: no VM named so or using it, nothing else in its tree.
+// SAFETY: [VM-10] New VM on the disk Restore made: no VM named so, using it or with a path towerui
+// cannot place, nothing else in its tree.
 func CanCreateOnDisk(st *tower.State, name string) error {
 	if err := tower.ValidNewVM(name); err != nil {
 		return refuse("%v", err)
@@ -94,11 +95,12 @@ func CanCreateOnDisk(st *tower.State, name string) error {
 		if _, bad := st.Errors[tower.VMKey(o.Name)]; bad {
 			return refuse("%s could not be read, so it may use %s; try again", o.Name, zv)
 		}
-		for _, src := range o.DiskSources() {
-			if st.DiskDataset(src) == zv {
-				return refuse("%s uses %s", o.Name, zv)
-			}
+		if len(st.On(o, zv)) > 0 {
+			return refuse("%s uses %s", o.Name, zv)
 		}
+	}
+	if o, p := unplaced(st, false, name); o != nil {
+		return refuseUnplaced(o, p, zv)
 	}
 	return nil
 }
