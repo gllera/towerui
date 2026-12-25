@@ -92,3 +92,31 @@ func TestTowerOSModuleConfig(t *testing.T) {
 		t.Fatalf("no protected VM given: towerui's default: %v %q\n%s", err, c.VMs.Protected, text)
 	}
 }
+
+// The README's system.conf snippets are values as towerOS reads them: its grammar has no comment
+// after a value, so one there becomes part of the value, a VM's name or an email that then matches
+// nothing. A comment is on a line of its own.
+func TestReadmeSystemConfHasNoTrailingComment(t *testing.T) {
+	b, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, options := false, 0
+	for i, line := range strings.Split(string(b), "\n") {
+		line, indented := strings.CutPrefix(line, "    ")
+		switch key, value, ok := strings.Cut(line, " = "); {
+		case line == "[module towerui]":
+			in = true
+		case !indented:
+			in = false
+		case in && ok && !strings.HasPrefix(key, "#"):
+			options++
+			if strings.Contains(value, "#") {
+				t.Errorf("README.md:%d: %s takes its comment into the value %q", i+1, key, value)
+			}
+		}
+	}
+	if options < 9 {
+		t.Fatalf("%d options seen in the README's [module towerui] blocks, want the two blocks' 9", options)
+	}
+}

@@ -85,9 +85,14 @@ needs towerOS's site layer: modules in `sites/<name>/modules/`, options in the s
     tar -xzf toweros-module-towerui.tar.gz -C sites/<name>/modules          # in the towerOS tree
     # then in sites/<name>/system.conf, and build, stage and install the image as towerOS does:
     [module towerui]
-    port = 8443                      # the default
-    isos = /mnt/hdd/isos             # the default
-    protected = my-router            # a VM never deleted or redefined from the UI; repeat for more
+    # port and isos as they are by default
+    port = 8443
+    isos = /mnt/hdd/isos
+    # a VM never deleted or redefined from the UI; repeat for more
+    protected = my-router
+
+A comment in `system.conf` has a line of its own: after a value it would be part of the value, and the
+build refuses an `isos`, `protected` or `access-emails` that took one in.
 
 After the reboot, run `towerui set-password` on the host, then sign in at
 `https://<the host's address>:8443/`.
@@ -129,11 +134,13 @@ module's options:
 
     [module towerui]
     listen = 127.0.0.1:8095
-    tls = off                        # plain HTTP, only on a loopback listen
+    # plain HTTP, only on a loopback listen
+    tls = off
     password = off
     access-team = my-team
     access-aud = <the application's 64 hex digit audience tag>
-    access-emails = me@example.com   # repeat for more
+    # repeat for more
+    access-emails = me@example.com
 
 The build refuses `tls = off` with a `listen` outside `127.0.0.0/8` (or with none), `password = off`
 without the access options, access options given only in part, and an `access-aud` that is not 64

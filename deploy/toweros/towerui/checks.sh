@@ -1,11 +1,16 @@
 # checks.sh, towerui's towerOS module: the port is a TCP port; the access options come all or none, the audience tag
-# is 64 lowercase hex, some login is left, and plain HTTP is only on a loopback listen; the binary runs and is the pinned version (that it is
+# is 64 lowercase hex, some login is left, and plain HTTP is only on a loopback listen; no value took in the comment
+# after it; the binary runs and is the pinned version (that it is
 # the pinned binary, its sha256, is the generic fetch check); the init script is executable (a site's own module's
 # files are laid 0644, and perms keeps its exec bit); the config has its local mode and the [vms] render.sh
 # appends, and carries the site's choices ([tls] with tls on and none with it off, [access] enabled with the access
 # options); root's crontab has the health lines (SMART every 30 minutes, the report every minute without it; with smart off, the
 # report line alone and no line that reads SMART).
 # shellcheck shell=sh disable=SC2154 # OPT_*, R and M come from the engine (mod_checks)
+# uncommented OPTION VALUES ERE: fail on the first of VALUES (one per line) that ERE matches
+uncommented() {
+	_m=$(printf '%s\n' "$2" | grep -Em1 "$3") && fail "$1 '$_m' holds a comment: give it a line of its own"
+}
 checks() {
 	case $OPT_port in
 	'' | *[!0-9]*) fail "port '$OPT_port' is not a number" ;;
@@ -27,6 +32,12 @@ checks() {
 		*) fail "tls off needs a loopback listen" ;;
 		esac
 	fi
+	# system.conf has no comment after a value: one there is in the value, and a protected VM or an email then matches
+	# nothing. Its sign is a # between blanks or after two, so a VM "Desktop #2" or a folder "isos #2" passes; an email
+	# holds no blank, so there any # after one.
+	uncommented isos "$OPT_isos" '[[:blank:]]#[[:blank:]]|[[:blank:]]{2}#'
+	uncommented protected "$OPT_protected" '[[:blank:]]#[[:blank:]]|[[:blank:]]{2}#'
+	uncommented access-emails "$OPT_access_emails" '[[:blank:]]#'
 	_v=$(sed -n 's/^version[[:space:]]*=[[:space:]]*//p' "$M/module.conf" | head -n 1)
 	[ -n "$_v" ] || fail "no version in the module.conf"
 	[ ! -x "$R/usr/local/bin/towerui" ] || [ "$("$R/usr/local/bin/towerui" version 2>&1)" = "$_v" ] ||
