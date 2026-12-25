@@ -27,9 +27,13 @@ refuse() { echo "REFUSED: $*" >&2; exit 2; }
 logl() { mkdir -p "${LOG%/*}" && printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >> "$LOG"; }
 zdev() { printf '%s/dev/zvol/%s\n' "$R" "$(printf '%s' "$1" | tr ' ' +)"; }
 RETRY=${TOWERUI_RETRY_SLEEP:-3}
-destroy_ds() { # DS: zfs destroy -r, retried while the zvol is still busy
+no_ds() { # DS: zfs says it does not exist; a list that fails any other way proves nothing
+	[ "$(zfs list -H -o name "$1" 2>&1)" = "cannot open '$1': dataset does not exist" ]
+}
+destroy_ds() { # DS: zfs destroy -r, retried while the zvol is still busy; one that does not exist is no failure
 	_i=0
 	while ! zfs destroy -r "$1" 2>/dev/null; do
+		no_ds "$1" && return 0
 		_i=$((_i + 1))
 		[ "$_i" -lt 10 ] || return 1
 		sleep "$RETRY"
@@ -404,8 +408,8 @@ func ArgvListSnapTxg(ds string) []string {
 // does not keep out a VM started by hand or by another towerui instance meanwhile, and undefining a
 // running domain only makes it transient. Then it undefines the domain with its NVRAM and TPM
 // state, removes what libvirt left of either (libvirt removes the state of a vTPM the definition
-// still has, not of one taken out of it), destroys the dataset, retried while the zvol is busy, and
-// removes the directory if the destroy left it. Each step is printed on stdout as it starts. There
+// still has, not of one taken out of it), destroys the dataset, if it has one, retried while the zvol
+// is busy, and removes the directory if the destroy left it. Each step is printed on stdout as it starts. There
 // is no undo: a failure stops it, with "FAILED at <step>: <why>" on stderr and "<name> DELETE
 // FAILED at <step>" in vm-zvol.log. A dropped link does not stop it: a mutation runs on after its
 // session closes, and SIGHUP and SIGPIPE are ignored, so a step printed to a closed session is lost

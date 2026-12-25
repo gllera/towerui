@@ -348,6 +348,22 @@ func TestCanDeleteAndRollbackRefuseBesideUnplacedPaths(t *testing.T) {
 	refused(t, CanDelete(st, "Desktop 11", protectedVMs), "Desktop 11's disk /dev/zd32 is outside nvme/vms/Desktop 11")
 }
 
+// A VM with no dataset of its own may still have its directory, a plain one on the dataset above,
+// and the delete removes it whole: not while another VM opens a file there.
+func TestCanDeleteWithoutADatasetSparesAnotherVMsFiles(t *testing.T) {
+	st := scene()
+	st.VM("small").Disks = nil
+	if err := CanDelete(st, "small", nil); err != nil {
+		t.Fatalf("no disk, no dataset: %v", err)
+	}
+	st.VMs = append(st.VMs, tower.VM{Name: "guest", State: "shut off", Disks: []tower.Disk{{Device: "disk", Source: "/mnt/nvme/vms/small/guest.img", Target: "vda"}}})
+	refused(t, CanDelete(st, "small", nil), "guest's disk /mnt/nvme/vms/small/guest.img is in /mnt/nvme/vms/small, which goes with small")
+	st.VM("guest").Disks[0].Source = "/mnt/nvme/vms/small-2/guest.img"
+	if err := CanDelete(st, "small", nil); err != nil {
+		t.Fatalf("beside it: %v", err)
+	}
+}
+
 // A hand-defined VM's lun or floppy counts as a path to place, as a disk does: on a dataset it
 // uses it (and stops a delete, a merge or, while running, a lock), off the datasets it is
 // unplaceable. The relock sweep still locks again only a root holding a disk.

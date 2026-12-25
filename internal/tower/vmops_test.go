@@ -471,6 +471,33 @@ func TestCopyScriptUndo(t *testing.T) {
 	}
 }
 
+// A clone that fails makes nothing, so the undo has nothing to destroy, does not wait on it and does not
+// report a destroy that failed; one that was made is destroyed.
+func TestCopyScriptUndoOfAFailedClone(t *testing.T) {
+	root, calls := stubRoot(t)
+	a := copyArgs(true)
+	mustWrite(t, filepath.Join(root, "etc/libvirt/qemu/nvram/puck.v2_VARS.fd"), "V2-VARS")
+	t.Setenv("STUB_DOMAINS", "puck.v2")
+	t.Setenv("STUB_DATASETS", "nvme/vms/puck.v2")
+	t.Setenv("STUB_FAIL", "zfs:clone zfs:destroy:nvme/vms/puck-next")
+	res, _ := runCopy(t, root, a)
+	if want := "FAILED: zfs clone; undone: nothing defined, nvme/vms/puck-next and nvme/vms/puck.v2@ui-20261018-1200 destroyed"; res.Exit != 1 || !strings.HasSuffix(strings.TrimSpace(string(res.Stderr)), want) {
+		t.Fatalf("exit %d stderr %q", res.Exit, res.Stderr)
+	}
+	if n := strings.Count(calls(), "zfs destroy -r nvme/vms/puck-next\n"); n != 1 {
+		t.Fatalf("%d attempts at a clone that was not made:\n%s", n, calls())
+	}
+
+	root, _ = stubRoot(t)
+	mustWrite(t, filepath.Join(root, "etc/libvirt/qemu/nvram/puck.v2_VARS.fd"), "V2-VARS")
+	t.Setenv("STUB_DOMAINS", "puck.v2")
+	t.Setenv("STUB_DATASETS", "nvme/vms/puck.v2")
+	t.Setenv("STUB_FAIL", "virsh:define zfs:destroy:nvme/vms/puck-next")
+	if res, _ := runCopy(t, root, a); !strings.Contains(string(res.Stderr), "undone: zfs destroy -r nvme/vms/puck-next FAILED") {
+		t.Fatalf("the clone was made: stderr %q", res.Stderr)
+	}
+}
+
 func TestCopyScriptRefuses(t *testing.T) {
 	root, calls := stubRoot(t)
 	t.Setenv("STUB_DOMAINS", "puck|puck-next")
@@ -881,6 +908,34 @@ func TestDeleteTailRetriesTheDestroy(t *testing.T) {
 	if n := strings.Count(calls(), "zfs destroy -r nvme/vms/old\n"); n != 11 {
 		t.Fatalf("%d attempts, want 10 and the one that says why:\n%s", n, calls())
 	}
+}
+
+// A VM with no dataset of its own (one with no disk, made elsewhere) has none to destroy, which zfs
+// says at once: the delete goes on to the end. A list that fails without saying so proves nothing,
+// and the destroy's failure stands.
+func TestDeleteTailWithoutADataset(t *testing.T) {
+	root, calls := deleteTailRoot(t)
+	t.Setenv("STUB_DATASETS", "nvme/vms/other")
+	t.Setenv("STUB_FAIL", "zfs:destroy")
+	res := runDeleteTail(t)
+	if res.Exit != 0 {
+		t.Fatalf("exit %d stderr %s", res.Exit, res.Stderr)
+	}
+	if n := strings.Count(calls(), "zfs destroy "); n != 1 {
+		t.Fatalf("%d attempts at a dataset that is not there:\n%s", n, calls())
+	}
+	gone(t, root, oldNV, oldTPM, oldDir)
+	if log := vmLog(t, root); !strings.HasSuffix(log, " old DELETED\n") {
+		t.Fatalf("vm-zvol.log %q", log)
+	}
+
+	root, _ = deleteTailRoot(t)
+	t.Setenv("STUB_DATASETS", "nvme/vms/other")
+	t.Setenv("STUB_FAIL", "zfs:destroy zfs:list")
+	if res := runDeleteTail(t); res.Exit != 1 || !strings.Contains(string(res.Stderr), "FAILED at zfs destroy -r nvme/vms/old") {
+		t.Fatalf("the list failed too: exit %d stderr %s", res.Exit, res.Stderr)
+	}
+	still(t, root, oldDir)
 }
 
 // A link that drops does not stop the tail half way: once its session is gone, a step it prints

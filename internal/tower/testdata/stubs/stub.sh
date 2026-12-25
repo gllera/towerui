@@ -14,7 +14,7 @@
 # does, and zfs mount all it was given there ($STUB_STDIN.mount). STUB_TREE, when set, is what zfs list -r prints
 # (name, encryptionroot, keystatus, mounted, tab-separated): zfs get keystatus answers from it, unavailable once
 # zfs unload-key unloaded the dataset or zfs unmount -u unmounted it, an encryption root mounted at or below its
-# argument (recorded in $STUB_LOG.unloaded).
+# argument (recorded in $STUB_LOG.unloaded). A dataset zfs create or zfs clone made exists for zfs list ($STUB_LOG.made).
 tool=$(basename "$0")
 sub=${1:-}
 for a; do last=$a; done
@@ -35,6 +35,7 @@ fi
 case "$tool $sub" in
 "zfs load-key") [ -z "${STUB_STDIN:-}" ] || { IFS= read -r l; printf '%s\n' "$l" > "$STUB_STDIN.load-key"; } ;;
 "zfs mount") [ -z "${STUB_STDIN:-}" ] || cat > "$STUB_STDIN.mount" ;;
+"zfs create" | "zfs clone") [ -z "${STUB_LOG:-}" ] || printf '%s\n' "$last" >> "$STUB_LOG.made" ;;
 esac
 # a define records the domain, so that later dominfo/undefine behave as libvirt does
 defined() { [ -n "${STUB_LOG:-}" ] && [ -e "$STUB_LOG.defined.$1" ]; }
@@ -64,6 +65,7 @@ case "$tool $sub" in
 	case "|$STUB_MOUNTPOINTS|" in *"|${2#"$r"}|"*) exit 0 ;; *) exit 1 ;; esac
 fi ;;
 "zfs list") case " $* " in *" -r "*) if [ -n "${STUB_TREE+x}" ]; then printf '%s' "$STUB_TREE"; exit 0; fi ;; esac
+	[ -z "${STUB_LOG:-}" ] || ! grep -qxF "$last" "$STUB_LOG.made" 2>/dev/null || { echo "$last"; exit 0; }
 	case "|${STUB_DATASETS:-}|" in *"|$last|"*) echo "$last" ;; *) echo "cannot open '$last': dataset does not exist" >&2; exit 1 ;; esac ;;
 esac
 exit 0

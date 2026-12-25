@@ -361,6 +361,18 @@ func CanDelete(st *tower.State, name string, protected []string) error {
 		}
 		return refuse("%s's %s uses %s; remove it in the XML editor first", o, uses[0], home)
 	}
+	// with no dataset at home, its directory is a plain one on the dataset above, and goes all the same
+	dir := tower.VMDir(name)
+	for _, o := range st.VMs {
+		if o.Name == name {
+			continue
+		}
+		for _, p := range o.HostPaths() {
+			if tower.Within(p.Path, dir) {
+				return refuse("%s's %s is in %s, which goes with %s; move it elsewhere first", o.Name, p, dir, name)
+			}
+		}
+	}
 	if o, p := unplaced(st, false, name); o != nil {
 		return refuseUnplaced(o, p, home)
 	}
