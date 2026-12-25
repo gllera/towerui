@@ -77,7 +77,7 @@ func TestShareEditFailedKeepsTheForm(t *testing.T) {
 	ts.fake.Func = func(_ context.Context, argv []string) (runner.Result, bool, error) {
 		return runner.Result{Exit: 1, Stderr: []byte("disk on fire")}, underTowerLock(argv), nil
 	}
-	w := ts.do(http.MethodPost, "/shares/edit", url.Values{"name": {"frames"}, "owner": {"studio"}, "smb_on": {"1"}, "access": {"guest-ro"},
+	w := ts.do(http.MethodPost, "/shares/edit", url.Values{"holder": {"hdd/studio"}, "key": {"frames"}, "owner": {"studio"}, "smb_on": {"1"}, "access": {"guest-ro"},
 		"users": {"studio"}, "comment": {"Frames"}, "browseable": {"1"}}, true)
 	body := w.Body.String()
 	if w.Code != http.StatusOK || !strings.Contains(errShown(t, w), "disk on fire") {
@@ -85,7 +85,7 @@ func TestShareEditFailedKeepsTheForm(t *testing.T) {
 	}
 	card := retryCard(body)
 	for _, want := range []string{
-		`<h3>Edit Frames</h3>`, `<form method="post" action="/shares/edit" class="form">`, `<input type="hidden" name="name" value="Frames">`,
+		`<h3>Edit Frames</h3>`, `<form method="post" action="/shares/edit" class="form">`, `<input type="hidden" name="holder" value="hdd/studio"><input type="hidden" name="key" value="frames">`,
 		`<p class="muted">/mnt/hdd/studio/Gallery Frames, on hdd/studio</p>`,
 		`<option value="studio" selected>studio:users</option>`, `<option value="guest-ro" selected>`, `<input name="users" value="studio"`,
 		`<input name="comment" value="Frames"`, `<input type="checkbox" name="browseable" value="1" checked>`,
@@ -102,7 +102,7 @@ func TestShareEditFailedKeepsTheForm(t *testing.T) {
 	if m := refreshLink(body); m != "/shares" {
 		t.Errorf("Refresh leads to %q, want /shares", m)
 	}
-	if audits(ts, "password share-edit frames [name=Frames ") == 0 {
+	if audits(ts, "password share-edit frames on hdd/studio [name=Frames ") == 0 {
 		t.Errorf("not audited: %q", ts.fake.Calls())
 	}
 }
@@ -118,11 +118,11 @@ func TestShareFormsRefusedBeforeTheReadRedirect(t *testing.T) {
 		want       string
 	}{
 		{"input", "/shares/new", url.Values{"name": {"x"}, "path": {"/mnt/hdd/tank/x"}}, false, false, "SMB, NFS or both"},
-		{"input", "/shares/edit", url.Values{"name": {"Frames"}, "smb_on": {"1"}, "owner": {"studio smb=guest-rw"}}, false, false, "no spaces"},
+		{"input", "/shares/edit", url.Values{"holder": {"hdd/studio"}, "key": {"frames"}, "smb_on": {"1"}, "owner": {"studio smb=guest-rw"}}, false, false, "no spaces"},
 		{"busy", "/shares/new", url.Values{"name": {"x"}, "path": {"/mnt/hdd/tank/x"}, "smb_on": {"1"}, "access": {"guest-rw"}}, true, false, "another action is running"},
-		{"busy", "/shares/edit", url.Values{"name": {"Frames"}, "smb_on": {"1"}, "access": {"guest-rw"}}, true, false, "another action is running"},
+		{"busy", "/shares/edit", url.Values{"holder": {"hdd/studio"}, "key": {"frames"}, "smb_on": {"1"}, "access": {"guest-rw"}}, true, false, "another action is running"},
 		{"down", "/shares/new", url.Values{"name": {"x"}, "path": {"/mnt/hdd/tank/x"}, "smb_on": {"1"}, "access": {"guest-rw"}}, false, true, "Tower unreachable"},
-		{"down", "/shares/edit", url.Values{"name": {"Frames"}, "smb_on": {"1"}, "access": {"guest-rw"}}, false, true, "Tower unreachable"},
+		{"down", "/shares/edit", url.Values{"holder": {"hdd/studio"}, "key": {"frames"}, "smb_on": {"1"}, "access": {"guest-rw"}}, false, true, "Tower unreachable"},
 	} {
 		t.Run(c.name+c.path, func(t *testing.T) {
 			ts := newTestServer(t)

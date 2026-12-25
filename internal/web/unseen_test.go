@@ -74,8 +74,8 @@ func TestACommandWhoseEndWasNotSeenIsNoFailure(t *testing.T) {
 		{"/snapshot/create", url.Values{"dataset": {"nvme/vms/Desktop 11"}}, nil, "snapshot nvme/vms/Desktop 11@", ""},
 		{"/snapshot/rollback", url.Values{"dataset": {"nvme/vms/Desktop 11"}, "snap": {"cutover"}, "confirm": {"Desktop 11"}}, nil, "rollback nvme/vms/Desktop 11@cutover", ""},
 		{"/dataset/lock", url.Values{"dataset": {puckDisk}}, func(ts *testServer, _ *testing.T) { setKey(ts, "available") }, "lock " + puckDisk, ""},
-		{"/shares/edit", url.Values{"name": {"Frames"}, "smb_on": {"1"}, "access": {"guest-rw"}}, nil, "share-edit Frames", ""},
-		{"/shares/unshare", url.Values{"name": {"Frames"}}, nil, "unshare Frames", ""},
+		{"/shares/edit", url.Values{"holder": {"hdd/studio"}, "key": {"frames"}, "smb_on": {"1"}, "access": {"guest-rw"}}, nil, "share-edit frames on hdd/studio", ""},
+		{"/shares/unshare", url.Values{"holder": {"hdd/studio"}, "key": {"frames"}}, nil, "unshare frames on hdd/studio", ""},
 		{"/updates/install", url.Values{"id": {"toweros-20261012.1"}, "confirm": {"toweros-20261012.1"}}, nil, "install toweros-20261012.1", ""},
 	} {
 		for why, err := range map[string]error{"still running on Tower": runner.ErrStillRunning, "its end was not seen (EOF)": linkLost} {

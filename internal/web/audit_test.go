@@ -45,8 +45,8 @@ func TestInputRefusalsAreAudited(t *testing.T) {
 		{"/shares/smbpasswd/remove", url.Values{"user": {"Studio"}}, "/shares", "smbpasswd-remove", "Studio"},
 		{"/shares/new", url.Values{"name": {"a b"}, "path": {"/mnt/hdd/tank/x"}, "smb_on": {"1"}, "access": {"guest-rw"}}, "/shares", "share-new", "a b /mnt/hdd/tank/x"},
 		{"/shares/new", url.Values{"name": {"x"}, "path": {"/mnt/hdd/tank/x\nforged"}, "smb_on": {"1"}, "access": {"guest-rw"}}, "/shares", "share-new", "x /mnt/hdd/tank/x\nforged"},
-		{"/shares/edit", url.Values{"name": {"a\nb"}, "smb_on": {"1"}, "access": {"guest-rw"}}, "/shares", "share-edit", "a\nb"},
-		{"/shares/unshare", url.Values{"name": {""}}, "/shares", "unshare", ""},
+		{"/shares/edit", url.Values{"holder": {"hdd/tank"}, "key": {"a\nb"}, "smb_on": {"1"}, "access": {"guest-rw"}}, "/shares", "share-edit", "a\nb on hdd/tank"},
+		{"/shares/unshare", url.Values{"holder": {""}, "key": {"tank"}}, "/shares", "unshare", "tank on "},
 	} {
 		ts := newTestServer(t)
 		w := ts.do("POST", c.path, c.form, true)

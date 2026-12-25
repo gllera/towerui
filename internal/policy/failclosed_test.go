@@ -257,12 +257,12 @@ var failClosedRows = []failClosed{
 		why:   "the VMs' tree is refused by path, so no VM counts; no memory or pool either"},
 	{name: "CanShareEdit", scene: sceneWithFolders,
 		call: func(st *tower.State) error {
-			return CanShareEdit(st, "docs", "name=Docs path=Docs smb=guest-rw")
+			return CanShareEdit(st, "hdd/tank", "docs", "name=Docs path=Docs smb=guest-rw")
 		},
 		reads: "datasets mounts shares",
 		why:   "as CanShareNew"},
 	{name: "CanUnshareFolder", scene: sceneWithFolders,
-		call:  func(st *tower.State) error { return CanUnshareFolder(st, "Docs") },
+		call:  func(st *tower.State) error { return CanUnshareFolder(st, "hdd/tank", "docs") },
 		reads: "datasets mounts shares",
 		why:   "as CanShareNew"},
 	{name: "CanRepairShares smb", scene: sceneWithFolders,
@@ -427,5 +427,5 @@ func TestUnreadSectionRefusal(t *testing.T) {
 	}
 	st = sceneWithFolders()
 	st.Unread = tower.SecMounts
-	refused(t, CanUnshareFolder(st, "Docs"), "Tower's mounts were not read")
+	refused(t, CanUnshareFolder(st, "hdd/tank", "docs"), "Tower's mounts were not read")
 }

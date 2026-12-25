@@ -75,13 +75,14 @@ case "$PROTO" in smb|nfs) ;; *) refuse "protocol '$PROTO'" ;; esac
 case "$MODE" in ""|writable|restore) ;; *) refuse "mode action '$MODE'" ;; esac
 [ -n "$FILE" ] || refuse "no file"
 if [ -n "$HOLDER" ]; then
-	case "$KEY" in ""|*[!A-Za-z0-9._-]*) refuse "share key '$KEY'" ;; esac
-	[ -n "$FOLDER" ] && [ -n "$BASE" ] || refuse "a share needs its folder and the holder's mount point"
+	case "$KEY" in ""|*[!A-Za-z0-9:._-]*) refuse "share key '$KEY'" ;; esac
+	# an unshare goes without them: the holder may have no mount point (none, legacy)
+	[ -z "$VALUE" ] || { [ -n "$FOLDER" ] && [ -n "$BASE" ]; } || refuse "a share needs its folder and the holder's mount point"
 	[ -n "$VALUE" ] || [ "$MODE" != writable ] || refuse "an unshare does not make a folder writable"
 	PROP=towerui:share:$KEY MPROP=towerui:sharemode:$KEY
 	# an unmounted holder's mount point is an empty directory on the RAM root: nothing may be made or chmod-ed there
 	mounted=1
-	mountpoint -q "$R$BASE" >/dev/null 2>&1 || mounted=
+	[ -n "$BASE" ] && mountpoint -q "$R$BASE" >/dev/null 2>&1 || mounted=
 	[ -n "$VALUE" ] && [ -z "$mounted" ] && refuse "$BASE is not a mount point ($HOLDER is not mounted)"
 elif [ -n "$MODE" ]; then
 	refuse "a mode action needs the holder"

@@ -14,6 +14,7 @@ var (
 	dsPartRe = regexp.MustCompile(`^[A-Za-z0-9._](?:[A-Za-z0-9 ._:-]{0,126}[A-Za-z0-9._:-])?$`)
 	snapRe   = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
 	poolRe   = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+	keyRe    = regexp.MustCompile(`^[a-z0-9:._-]{1,241}$`) // what zfs takes after "towerui:share:"
 	updateRe = regexp.MustCompile(`^toweros-[0-9]{8}\.[0-9]+$`)
 )
 
@@ -59,6 +60,24 @@ func ValidDataset(s string) error {
 		if p == "." || p == ".." || !dsPartRe.MatchString(p) {
 			return fmt.Errorf("invalid dataset %q", s)
 		}
+	}
+	return nil
+}
+
+// ValidShareHolder is ValidDataset on any pool: a share's record set by hand on a pool towerui does
+// not manage can still be unshared.
+func ValidShareHolder(s string) error {
+	for p := range strings.SplitSeq(s, "/") {
+		if p == "." || p == ".." || !dsPartRe.MatchString(p) {
+			return fmt.Errorf("invalid dataset %q", s)
+		}
+	}
+	return nil
+}
+
+func ValidShareKey(s string) error {
+	if !keyRe.MatchString(s) {
+		return fmt.Errorf("invalid share key %q", s)
 	}
 	return nil
 }

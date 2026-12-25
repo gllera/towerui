@@ -17,6 +17,16 @@ func FindShare(st *tower.State, name string) *tower.ShareRecord {
 	return nil
 }
 
+// ShareRecord is the share recorded as key on holder, or nil. A share is changed or taken away by
+// these two and not by its name, which a person may have given to two records, or recorded under
+// another key.
+func ShareRecord(st *tower.State, holder, key string) *tower.ShareRecord {
+	if i := slices.IndexFunc(st.Shares.Records, func(r tower.ShareRecord) bool { return r.Holder == holder && r.Key == key }); i >= 0 {
+		return &st.Shares.Records[i]
+	}
+	return nil
+}
+
 // HoldsShares is true when a recorded share sits on ds, the dataset holding its folder.
 func HoldsShares(st *tower.State, ds string) bool {
 	return slices.ContainsFunc(st.Shares.Records, func(r tower.ShareRecord) bool { return r.Holder == ds })
@@ -200,7 +210,7 @@ func CanShareNew(st *tower.State, name, folder, value string) error {
 	return nil
 }
 
-// CanShareEdit checks changing the share name to value: the share exists and reads, it carries no
+// CanShareEdit checks changing the share recorded as key on holder to value: the share exists and reads, it carries no
 // flag but "folder missing" (saving recreates the folder, design §6; any other flag allows only
 // Unshare, as a save would make, chown or chmod a folder inside another dataset or on Tower's RAM
 // root), and the value keeps its name and its path (the folder is the share's identity; moving
@@ -210,14 +220,15 @@ func CanShareNew(st *tower.State, name, folder, value string) error {
 // one flagged unreadable, holder not mounted, on another dataset now, or containing another
 // dataset can only be unshared, and one whose folder is missing may be edited (saving makes it
 // again); the protocol, user and owner rules as for a new share; nothing on an incomplete read.
-func CanShareEdit(st *tower.State, name, value string) error {
+func CanShareEdit(st *tower.State, holder, key, value string) error {
 	if err := partial(st, false, "datasets", "mounts", "shares"); err != nil {
 		return err
 	}
-	r := FindShare(st, name)
+	r := ShareRecord(st, holder, key)
 	if r == nil {
-		return refuse("no share named %q", name)
+		return refuse("no share %q on %s", key, holder)
 	}
+	name := r.Name()
 	cur, err := tower.ParseShare(r.Value)
 	if err != nil {
 		return refuse("%s is flagged unreadable (%v): it can only be unshared", name, err)
@@ -241,12 +252,12 @@ func CanShareEdit(st *tower.State, name, value string) error {
 //
 // SAFETY: [SH-7, SH-15] unsharing is allowed whatever state the share is in (an unreadable record
 // can only be unshared), but not on an incomplete read.
-func CanUnshareFolder(st *tower.State, name string) error {
+func CanUnshareFolder(st *tower.State, holder, key string) error {
 	if err := partial(st, false, "datasets", "mounts", "shares"); err != nil {
 		return err
 	}
-	if FindShare(st, name) == nil {
-		return refuse("no share named %q", name)
+	if ShareRecord(st, holder, key) == nil {
+		return refuse("no share %q on %s", key, holder)
 	}
 	return nil
 }

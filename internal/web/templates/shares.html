@@ -6,7 +6,7 @@
     {{- if .New}}
     <label><span>Name</span><input name="name" value="{{.Name}}" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,79}" required></label>
     <label><span>Folder</span><input name="path" value="{{.Folder}}" list="share-folders" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="/mnt/hdd/…" required><small>under /mnt/hdd or /mnt/nvme; created if it does not exist</small></label>
-    {{- else}}<input type="hidden" name="name" value="{{.Name}}">{{if .Folder}}
+    {{- else}}<input type="hidden" name="holder" value="{{.Holder}}"><input type="hidden" name="key" value="{{.Key}}">{{if .Folder}}
     <p class="muted">{{.Folder}}, on {{.Holder}}</p>{{end}}{{end}}
     {{template "sharefields" (dict "D" $d "F" .Form)}}
     <div class="actions"><button class="primary">{{if .New}}Share{{else}}Save{{end}}</button><a class="btn" href="/shares">Cancel</a></div>
@@ -54,12 +54,12 @@
   {{template "panelhead" (dict "ID" (print "edit-" .) "Title" (print $verb " " $r.Name))}}
   {{with $r.Folder}}<p class="muted">{{.}}, on {{$r.Holder}}</p>{{end}}
   {{if $r.Editable}}{{if $r.Flag}}<p class="banner err">Not served: {{$r.Flag}}. Save makes the folder again, as the owner; Unshare takes the share away.</p>{{end}}
-  <form method="post" action="/shares/edit" class="form"><input type="hidden" name="name" value="{{$r.Name}}">
+  <form method="post" action="/shares/edit" class="form"><input type="hidden" name="holder" value="{{$r.Holder}}"><input type="hidden" name="key" value="{{$r.Key}}">
     {{template "sharefields" (dict "D" $d "F" $r.Form)}}
     {{with $r.Note}}<p class="banner err">This share is {{.}}; choose an owner Tower has, or unshare it.</p>{{end}}
     <div class="actions"><button class="primary">Save</button></div>
   </form>{{else}}<p class="banner err">Not served: {{$r.Flag}}{{with $r.Raw}} (towerui:share:{{$r.Key}} on {{$r.Holder}} reads {{.}}){{end}}. It can only be unshared here.</p>{{end}}
-  <form method="post" action="/shares/unshare" class="form"><input type="hidden" name="name" value="{{$r.Name}}">
+  <form method="post" action="/shares/unshare" class="form"><input type="hidden" name="holder" value="{{$r.Holder}}"><input type="hidden" name="key" value="{{$r.Key}}">
     <p class="muted">Unsharing stops serving it; the folder and its files stay{{with $r.KeptMode}}{{if $r.ModeLost}}; its mode from before ({{.}}) is dropped, not put back: {{$r.ModeLost}}{{else}}, and the folder gets back its mode from before ({{.}}){{end}}{{end}}.</p>
     <div class="actions"><button>Unshare</button></div>
   </form>

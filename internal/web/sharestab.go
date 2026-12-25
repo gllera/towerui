@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -110,10 +111,11 @@ type sharesTab struct {
 // posted: a page rendered from the POST cannot reopen the panel it came from without a script, so
 // the Shares tab shows it as a card at its top instead.
 type shareRetry struct {
-	New            bool   // a New share form: its name and folder are typed; an Edit form keeps them
-	Name           string // as posted to New share; an Edit form's share, as recorded when there is one
-	Folder, Holder string // as posted to New share; an Edit form's share's, "" when it has no record
-	Form           shareForm
+	New         bool   // a New share form: its name and folder are typed; an Edit form keeps them
+	Name        string // as posted to New share; an Edit form's share, its key when it has no record
+	Folder      string // as posted to New share; an Edit form's share's, "" when it has no record
+	Holder, Key string // as posted by an Edit form: the record it changes
+	Form        shareForm
 }
 
 // OwnerOptions lists the owner select's entries for a share whose owner is current.
@@ -293,8 +295,8 @@ func (s *Server) shareFailed(w http.ResponseWriter, r *http.Request, st *tower.S
 		return
 	}
 	if !rt.New {
-		if rec := policy.FindShare(st, rt.Name); rec != nil {
-			rt.Folder, rt.Holder = rec.Folder, rec.Holder
+		if rec := policy.ShareRecord(st, rt.Holder, rt.Key); rec != nil {
+			rt.Name, rt.Folder = rec.Name(), rec.Folder
 		}
 	}
 	d := buildSharesTab(st, s.towerAddr())
@@ -310,6 +312,14 @@ func postedShareName(r *http.Request) (string, error) {
 		return "", &policy.Refusal{Msg: "enter a name for the share"}
 	}
 	return name, oneToken("share name", name)
+}
+
+// postedShare is the share an Edit or Unshare form is for, by the dataset carrying its record and
+// the record's key, each checked for its shape before anything is decided on it, and both as the
+// audit line names them.
+func postedShare(r *http.Request) (holder, key, target string, err error) {
+	holder, key = r.PostFormValue("holder"), r.PostFormValue("key")
+	return holder, key, key + " on " + holder, cmp.Or(tower.ValidShareHolder(holder), tower.ValidShareKey(key))
 }
 
 // postedFolder is the form's folder, without a trailing slash, checked for its shape before anything
@@ -480,20 +490,20 @@ func (s *Server) shareNew(w http.ResponseWriter, r *http.Request) {
 // folder that went missing.
 func (s *Server) shareEdit(w http.ResponseWriter, r *http.Request) {
 	const back = "/shares"
-	name, err := postedShareName(r)
+	holder, key, target, err := postedShare(r)
 	if err != nil {
-		s.refuseInput(w, r, back, "share-edit", name, err)
+		s.refuseInput(w, r, back, "share-edit", target, err)
 		return
 	}
-	share, pre := folderForm(r, name)
+	share, pre := folderForm(r, key)
 	fail := func(st *tower.State, err error) {
-		s.shareFailed(w, r, st, err, shareRetry{Name: share.Name, Form: formOf(&share)})
+		s.shareFailed(w, r, st, err, shareRetry{Name: share.Name, Holder: holder, Key: key, Form: formOf(&share)})
 	}
-	s.mutate(w, r, mutation{Back: back, Action: "share-edit", Target: name, Pre: pre, Fail: fail}, func(m *mutation, st *tower.State) (outcome, error) {
-		// The name and path are the record's (the form's name may differ in case); with no readable
-		// record the value stays empty and the policy says why.
+	s.mutate(w, r, mutation{Back: back, Action: "share-edit", Target: target, Pre: pre, Fail: fail}, func(m *mutation, st *tower.State) (outcome, error) {
+		// The name and path are the record's; with no readable record the value stays empty and the
+		// policy says why.
 		value := ""
-		rec := policy.FindShare(st, name)
+		rec := policy.ShareRecord(st, holder, key)
 		var cur tower.FolderShare
 		if rec != nil {
 			if c, err := tower.ParseShare(rec.Value); err == nil {
@@ -503,7 +513,7 @@ func (s *Server) shareEdit(w http.ResponseWriter, r *http.Request) {
 				m.Target += " [" + value + "]"
 			}
 		}
-		if err := policy.CanShareEdit(st, name, value); err != nil {
+		if err := policy.CanShareEdit(st, holder, key, value); err != nil {
 			return outcome{}, err
 		}
 		note, err := s.writeShare(r, st, tower.ShareChange{Holder: rec.Holder, Key: rec.Key, Value: value, Folder: rec.Folder},
@@ -517,21 +527,21 @@ func (s *Server) shareEdit(w http.ResponseWriter, r *http.Request) {
 // script cannot reach it (keptModeLost), when the kept mode is dropped, as the audit line says.
 func (s *Server) shareUnshare(w http.ResponseWriter, r *http.Request) {
 	const back = "/shares"
-	name, err := postedShareName(r)
+	holder, key, target, err := postedShare(r)
 	if err != nil {
-		s.refuseInput(w, r, back, "unshare", name, err)
+		s.refuseInput(w, r, back, "unshare", target, err)
 		return
 	}
-	s.mutate(w, r, mutation{Back: back, Action: "unshare", Target: name}, func(m *mutation, st *tower.State) (outcome, error) {
-		if err := policy.CanUnshareFolder(st, name); err != nil {
+	s.mutate(w, r, mutation{Back: back, Action: "unshare", Target: target}, func(m *mutation, st *tower.State) (outcome, error) {
+		if err := policy.CanUnshareFolder(st, holder, key); err != nil {
 			return outcome{}, err
 		}
-		rec := policy.FindShare(st, name)
+		rec := policy.ShareRecord(st, holder, key)
 		// an unreadable share may have been served before it became so, under its key's name
 		folder, mode, okMsg, cutOff := rec.Folder, tower.ModeRestore, "", rec.Key
 		if cur, err := tower.ParseShare(rec.Value); err == nil {
 			cutOff = losing(&cur, nil)
-			okMsg = cur.Name + " unshared; " + folder + " and its files stay"
+			okMsg = cur.Name + " unshared; " + cond(folder == "", "its folder and", folder+" and its") + " files stay"
 		} else {
 			// Nothing is known of an unreadable share's folder: its holder's top stands in for the
 			// script's checks, and no mode is touched.

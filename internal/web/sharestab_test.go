@@ -3,7 +3,9 @@ package web
 import (
 	"context"
 	"fmt"
+	"html"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -124,7 +126,7 @@ func TestSharesTab(t *testing.T) {
 		// The Edit panel: everything but the name and the folder, then Unshare.
 		`<div class="modal narrow" id="edit-tank" popover>`, `<h3>Edit tank</h3>`,
 		`<p class="muted">/mnt/hdd/tank, on hdd/tank</p>`,
-		`<form method="post" action="/shares/edit" class="form">`, `<input type="hidden" name="name" value="tank">`,
+		`<form method="post" action="/shares/edit" class="form">`, `<input type="hidden" name="holder" value="hdd/tank"><input type="hidden" name="key" value="tank">`,
 		`<input type="checkbox" name="smb_on" value="1" checked>`, `<option value="guest-ro" selected>`, `name="users" value="studio"`,
 		`<input type="checkbox" name="nfs_on" value="1" checked>`, `name="clients" value="192.0.2.0/24"`, `<option value="rw" selected>`,
 		`<form method="post" action="/shares/unshare" class="form">`,
@@ -238,14 +240,14 @@ func TestSharesTabFlagged(t *testing.T) {
 			banner, names = `<p class="banner err">Not served: folder missing. Save makes the folder again, as the owner; Unshare takes the share away.</p>`, 2
 		}
 		if strings.Contains(panel, `action="/shares/edit"`) != c.editable || !strings.Contains(panel, `action="/shares/unshare"`) ||
-			!strings.Contains(panel, banner) || strings.Count(panel, `name="name" value="Frames"`) != names {
+			!strings.Contains(panel, banner) || strings.Count(panel, `name="holder" value="hdd/studio"><input type="hidden" name="key" value="frames"`) != names {
 			t.Errorf("%s: Frames's panel: %s", c.flag, panel)
 		}
 
 		smb := folderArgv("smb", "hdd/studio", "frames", value, "/mnt/hdd/studio/Gallery Frames", "/mnt/hdd/studio", tower.ModeWritable, true, "65534:100")
 		ts.fake.Set(runner.Result{}, smb...)
 		ts.fake.Set(runner.Result{}, nfsFileOnly...)
-		w := ts.do("POST", "/shares/edit", url.Values{"name": {"Frames"}, "smb_on": {"1"}, "access": {"guest-rw"}, "browseable": {"1"}}, true)
+		w := ts.do("POST", "/shares/edit", url.Values{"holder": {"hdd/studio"}, "key": {"frames"}, "smb_on": {"1"}, "access": {"guest-rw"}, "browseable": {"1"}}, true)
 		if c.editable {
 			// Saved: the SMB run carries create 1, so the script makes the folder again.
 			if errOf(t, w) != "" || runs(ts, smb) == 0 || !strings.Contains(string(ts.fake.Stdin(smb...)), "[Frames]\n\tpath = /mnt/hdd/studio/Gallery Frames\n") {
@@ -264,13 +266,13 @@ func TestSharesTabFlagged(t *testing.T) {
 		`<span class="name">junk <span class="tag bad">unreadable</span></span><span class="folder">garbage here</span>`,
 		`<button class="link ic act" popovertarget="edit-junk" title="Unshare junk" aria-label="Unshare junk">` + unshareSVG + `</button>`,
 		`<p class="banner err">Not served: unreadable (towerui:share:junk on hdd/tank reads garbage here). It can only be unshared here.</p>`,
-		`<input type="hidden" name="name" value="junk">`,
+		`<input type="hidden" name="holder" value="hdd/tank"><input type="hidden" name="key" value="junk">`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("/shares lacks %q", want)
 		}
 	}
-	if w := ts.do("POST", "/shares/edit", url.Values{"name": {"junk"}, "smb_on": {"1"}, "access": {"guest-rw"}}, true); !strings.Contains(errShown(t, w), "junk is flagged unreadable") {
+	if w := ts.do("POST", "/shares/edit", url.Values{"holder": {"hdd/tank"}, "key": {"junk"}, "smb_on": {"1"}, "access": {"guest-rw"}}, true); !strings.Contains(errShown(t, w), "junk is flagged unreadable") {
 		t.Errorf("unreadable: edit: %q", errShown(t, w))
 	}
 }
@@ -388,8 +390,8 @@ func TestSharesEdit(t *testing.T) {
 	smb := folderArgv("smb", "hdd/studio", "frames", value, "/mnt/hdd/studio/Gallery Frames", "/mnt/hdd/studio", tower.ModeWritable, true, "65534:100")
 	ts.fake.Set(runner.Result{}, smb...)
 	ts.fake.Set(runner.Result{}, takingBack(nfsFileOnly)...)
-	// The name is the share's as recorded, whatever its case in the form.
-	w := ts.do("POST", "/shares/edit", url.Values{"name": {"frames"}, "smb_on": {"1"}, "access": {"guest-rw"}, "comment": {" Family photos "}, "browseable": {"1"}}, true)
+	// The name is the share's as recorded.
+	w := ts.do("POST", "/shares/edit", url.Values{"holder": {"hdd/studio"}, "key": {"frames"}, "smb_on": {"1"}, "access": {"guest-rw"}, "comment": {" Family photos "}, "browseable": {"1"}}, true)
 	if errOf(t, w) != "" {
 		t.Fatalf("err %q calls %q", errOf(t, w), ts.fake.Calls())
 	}
@@ -402,14 +404,14 @@ func TestSharesEdit(t *testing.T) {
 	if u, _ := url.Parse(location(w)); u.Path != "/shares" || u.Query().Get("msg") != "Frames saved" {
 		t.Fatalf("redirect %q", location(w))
 	}
-	if !audited(ts, "password share-edit frames ["+value+"] -> ok") {
+	if !audited(ts, "password share-edit frames on hdd/studio ["+value+"] -> ok") {
 		t.Fatalf("not audited: %q", ts.fake.Calls())
 	}
 	// Made read-only (and hidden): the kept mode goes back.
 	value = "name=Frames path=Gallery%20Frames smb=guest-ro browseable=no"
 	smb = cuttingOff(folderArgv("smb", "hdd/studio", "frames", value, "/mnt/hdd/studio/Gallery Frames", "/mnt/hdd/studio", tower.ModeRestore, true, "65534:100"), "Frames")
 	ts.fake.Set(runner.Result{}, smb...)
-	if w := ts.do("POST", "/shares/edit", url.Values{"name": {"Frames"}, "smb_on": {"1"}, "access": {"guest-ro"}}, true); errOf(t, w) != "" || runs(ts, smb) == 0 {
+	if w := ts.do("POST", "/shares/edit", url.Values{"holder": {"hdd/studio"}, "key": {"frames"}, "smb_on": {"1"}, "access": {"guest-ro"}}, true); errOf(t, w) != "" || runs(ts, smb) == 0 {
 		t.Fatalf("read-only: err %q calls %q", errOf(t, w), shareScripts(ts))
 	}
 	// Refusals run nothing.
@@ -418,10 +420,10 @@ func TestSharesEdit(t *testing.T) {
 		form url.Values
 		want string
 	}{
-		{url.Values{"name": {"nope"}, "smb_on": {"1"}, "access": {"guest-rw"}}, `no share named "nope"`},
-		{url.Values{"name": {"Frames"}, "nfs_on": {"1"}, "clients": {"*"}}, "NFS is not installed"},
-		{url.Values{"name": {"Frames"}, "smb_on": {"1"}, "access": {"users"}, "users": {"bob"}}, `no Samba user "bob"`},
-		{url.Values{"name": {"Frames"}}, "SMB, NFS or both"},
+		{url.Values{"holder": {"hdd/tank"}, "key": {"nope"}, "smb_on": {"1"}, "access": {"guest-rw"}}, `no share "nope" on hdd/tank`},
+		{url.Values{"holder": {"hdd/studio"}, "key": {"frames"}, "nfs_on": {"1"}, "clients": {"*"}}, "NFS is not installed"},
+		{url.Values{"holder": {"hdd/studio"}, "key": {"frames"}, "smb_on": {"1"}, "access": {"users"}, "users": {"bob"}}, `no Samba user "bob"`},
+		{url.Values{"holder": {"hdd/studio"}, "key": {"frames"}}, "SMB, NFS or both"},
 	} {
 		if w := ts.do("POST", "/shares/edit", c.form, true); !strings.Contains(errShown(t, w), c.want) {
 			t.Errorf("%v: err %q, want %q", c.form, errShown(t, w), c.want)
@@ -437,7 +439,7 @@ func TestSharesUnshare(t *testing.T) {
 	smb := cuttingOff(folderArgv("smb", "hdd/tank", "tank", "", "/mnt/hdd/tank", "/mnt/hdd/tank", tower.ModeRestore, false, ""), "tank")
 	ts.fake.Set(runner.Result{}, smb...)
 	ts.fake.Set(runner.Result{}, nfsFileOnly...)
-	w := ts.do("POST", "/shares/unshare", url.Values{"name": {"tank"}}, true)
+	w := ts.do("POST", "/shares/unshare", url.Values{"holder": {"hdd/tank"}, "key": {"tank"}}, true)
 	if errOf(t, w) != "" {
 		t.Fatalf("err %q calls %q", errOf(t, w), ts.fake.Calls())
 	}
@@ -453,21 +455,21 @@ func TestSharesUnshare(t *testing.T) {
 	if u, _ := url.Parse(location(w)); u.Path != "/shares" || u.Query().Get("msg") != "tank unshared; /mnt/hdd/tank and its files stay" {
 		t.Fatalf("redirect %q", location(w))
 	}
-	if !audited(ts, "password unshare tank -> ok") {
+	if !audited(ts, "password unshare tank on hdd/tank -> ok") {
 		t.Fatalf("not audited: %q", ts.fake.Calls())
 	}
-	if w := ts.do("POST", "/shares/unshare", url.Values{"name": {"nope"}}, true); !strings.Contains(errOf(t, w), `no share named "nope"`) {
+	if w := ts.do("POST", "/shares/unshare", url.Values{"holder": {"hdd/tank"}, "key": {"nope"}}, true); !strings.Contains(errOf(t, w), `no share "nope" on hdd/tank`) {
 		t.Fatalf("nope: %q", errOf(t, w))
 	}
-	if w := ts.do("POST", "/shares/unshare", url.Values{"name": {"a\nb"}}, true); !strings.Contains(errOf(t, w), "no spaces") || audits(ts, "password unshare a") > 0 {
-		t.Fatalf("a malformed name: %q", errOf(t, w))
+	if w := ts.do("POST", "/shares/unshare", url.Values{"holder": {"hdd/tank"}, "key": {"a\nb"}}, true); !strings.Contains(errOf(t, w), "invalid share key") || audits(ts, "password unshare a") > 0 {
+		t.Fatalf("a malformed key: %q", errOf(t, w))
 	}
 	// An unreadable record goes too: nothing is known of its folder, so its holder's top is passed
 	// and the mode is left alone.
 	ts.fake.Set(runner.Result{Stdout: []byte(towertest.ShareRecordsOut + "hdd/tank\ttowerui:share:junk\tgarbage here\n")}, tower.ArgvShareRecords...)
 	junk := cuttingOff(folderArgv("smb", "hdd/tank", "junk", "", "/mnt/hdd/tank", "/mnt/hdd/tank", tower.ModeKeep, false, ""), "junk")
 	ts.fake.Set(runner.Result{}, junk...)
-	if w := ts.do("POST", "/shares/unshare", url.Values{"name": {"junk"}}, true); errOf(t, w) != "" || runs(ts, junk) == 0 {
+	if w := ts.do("POST", "/shares/unshare", url.Values{"holder": {"hdd/tank"}, "key": {"junk"}}, true); errOf(t, w) != "" || runs(ts, junk) == 0 {
 		t.Fatalf("unreadable: %q calls %q", errOf(t, w), shareScripts(ts))
 	}
 	// Its kept mode goes with it (the script inherits it), and the panel, the message and the
@@ -477,12 +479,143 @@ func TestSharesUnshare(t *testing.T) {
 	if !strings.Contains(body, "the folder and its files stay; its mode from before (755) is dropped, not put back: the record is unreadable.") {
 		t.Fatalf("junk's panel does not say the kept mode is dropped")
 	}
-	w = ts.do("POST", "/shares/unshare", url.Values{"name": {"junk"}}, true)
+	w = ts.do("POST", "/shares/unshare", url.Values{"holder": {"hdd/tank"}, "key": {"junk"}}, true)
 	if u, _ := url.Parse(location(w)); errOf(t, w) != "" || u.Query().Get("msg") != "junk unshared; its mode from before (755) is not put back: the record is unreadable" {
 		t.Fatalf("unreadable with a kept mode: %q %q", errOf(t, w), location(w))
 	}
-	if !audited(ts, "password unshare junk (kept mode 755 dropped: the record is unreadable) -> ok") {
+	if !audited(ts, "password unshare junk on hdd/tank (kept mode 755 dropped: the record is unreadable) -> ok") {
 		t.Fatalf("not audited: %q", ts.fake.Calls())
+	}
+}
+
+// panelForm is what a browser posts from the panel's form for action, its hidden fields.
+func panelForm(t *testing.T, body, panel, action string) url.Values {
+	t.Helper()
+	_, p, ok := strings.Cut(body, `id="`+panel+`" popover>`)
+	if !ok {
+		t.Fatalf("no panel %s", panel)
+	}
+	p, _, _ = strings.Cut(p, "</section>")
+	_, p, ok = strings.Cut(p, `action="`+action+`"`)
+	if !ok {
+		t.Fatalf("panel %s has no form for %s", panel, action)
+	}
+	p, _, _ = strings.Cut(p, "</form>")
+	form := url.Values{}
+	for _, m := range regexp.MustCompile(`<input type="hidden" name="([a-z]+)" value="([^"]*)">`).FindAllStringSubmatch(p, -1) {
+		form.Set(m[1], html.UnescapeString(m[2]))
+	}
+	return form
+}
+
+// The panel pressed is the share that goes, or is changed, whatever a person set by hand: the same
+// key on a second dataset, a key that is not the share's name, one with a colon.
+func TestSharesPanelActsOnItsOwnShare(t *testing.T) {
+	for name, c := range map[string]struct {
+		record, panel string
+		holder, key   string
+		share         string // the name in the record
+	}{
+		"a key on two datasets, the first":  {"nvme\ttowerui:share:tank\tname=tank path=other smb=guest-ro\n", "edit-tank", "hdd/tank", "tank", "tank"},
+		"a key on two datasets, the second": {"nvme\ttowerui:share:tank\tname=tank path=other smb=guest-ro\n", "edit-tank-2", "nvme", "tank", "tank"},
+		"a key that is not the name":        {"nvme\ttowerui:share:old\tname=Other path=other smb=guest-ro\n", "edit-old", "nvme", "old", "Other"},
+		"a key that is another's name":      {"nvme\ttowerui:share:zz\tname=tank path=other smb=guest-ro\n", "edit-zz", "nvme", "zz", "tank"},
+		"a key with a colon":                {"nvme\ttowerui:share:a:b\tname=Other path=other smb=guest-ro\n", "edit-a:b", "nvme", "a:b", "Other"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ts := newTestServer(t)
+			ts.fake.Set(runner.Result{Stdout: []byte(towertest.ShareRecordsOut + c.record)}, tower.ArgvShareRecords...)
+			prev := ts.fake.Func
+			ts.fake.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
+				if len(argv) > 3 && argv[3] == "towerui-folders" { // every folder is there, in whatever order they are asked
+					var out strings.Builder
+					for i := 5; i < len(argv); i += 2 {
+						out.WriteString("dir " + argv[i] + "\n")
+					}
+					return runner.Result{Stdout: []byte(out.String())}, true, nil
+				}
+				if prev != nil {
+					return prev(ctx, argv)
+				}
+				return runner.Result{}, false, nil
+			}
+			answerScript(ts, "towerui-share", runner.Result{})
+			body := ts.do("GET", "/shares", nil, true).Body.String()
+
+			edit := panelForm(t, body, c.panel, "/shares/edit")
+			edit.Set("smb_on", "1")
+			edit.Set("access", "guest-ro")
+			w := ts.do("POST", "/shares/edit", edit, true)
+			got := shareScripts(ts)
+			if len(got) != 2 || !slices.Equal(got[0][9:11], []string{c.holder, c.key}) || !strings.HasPrefix(got[0][11], "name="+c.share+" path=") {
+				t.Errorf("edit: %q ran %q", errShown(t, w), shownCalls(got))
+			}
+			if len(got) > 0 && !audited(ts, "password share-edit "+c.key+" on "+c.holder+" ["+got[0][11]+"] -> ok") {
+				t.Errorf("edit: not audited as %s on %s", c.key, c.holder)
+			}
+
+			w = ts.do("POST", "/shares/unshare", panelForm(t, body, c.panel, "/shares/unshare"), true)
+			got = shareScripts(ts)[len(got):]
+			if len(got) != 2 || !slices.Equal(got[0][9:12], []string{c.holder, c.key, ""}) {
+				t.Errorf("unshare: %q ran %q", errOf(t, w), shownCalls(got))
+			}
+			if !audited(ts, "password unshare "+c.key+" on "+c.holder+" -> ok") {
+				t.Errorf("unshare: not audited as %s on %s", c.key, c.holder)
+			}
+		})
+	}
+}
+
+// A share whose holder has no mount point has no folder to name.
+func TestSharesUnshareNoMountPoint(t *testing.T) {
+	ts := newTestServer(t)
+	ts.fake.Set(runner.Result{Stdout: []byte(strings.Replace(towertest.ZfsListOut, "\t/mnt/hdd/tank\t-\t-\tyes", "\tnone\t-\t-\tno", 1))}, tower.ArgvZfsList...)
+	ts.fake.Set(runner.Result{Stdout: []byte(strings.Replace(towertest.MountsOut, "hdd/tank /mnt/hdd/tank ", "hdd/x /mnt/x ", 1))}, tower.ArgvMounts...)
+	ts.fake.Set(runner.Result{Stdout: []byte("dir /mnt/hdd/studio/Gallery Frames\n")}, tower.ArgvFolders(towertest.ShareFolders[:1])...)
+	answerScript(ts, "towerui-share", runner.Result{})
+	body := ts.do("GET", "/shares", nil, true).Body.String()
+	if !strings.Contains(body, `<span class="name">tank <span class="tag bad">dataset not mounted</span></span>`) {
+		t.Fatal("tank is not flagged as not mounted")
+	}
+	w := ts.do("POST", "/shares/unshare", panelForm(t, body, "edit-tank", "/shares/unshare"), true)
+	want := cuttingOff(folderArgv("smb", "hdd/tank", "tank", "", "", "", tower.ModeRestore, false, ""), "tank")
+	if got := shareScripts(ts); len(got) != 2 || !slices.Equal(got[0], want) {
+		t.Fatalf("%q ran %q", errOf(t, w), shownCalls(got))
+	}
+	if u, _ := url.Parse(location(w)); u.Query().Get("msg") != "tank unshared; its folder and files stay" {
+		t.Errorf("redirect %q", location(w))
+	}
+}
+
+// The holder and the key a form posts are checked for their shape before anything is decided on
+// them, and must name a share.
+func TestSharesHolderAndKeyAreChecked(t *testing.T) {
+	ts := newTestServer(t)
+	for _, c := range []struct{ holder, key, want string }{
+		{"", "tank", "invalid dataset"},
+		{"hdd/tank\nx", "tank", "invalid dataset"},
+		{"-r", "tank", "invalid dataset"},
+		{"hdd/../tank", "tank", "invalid dataset"},
+		{"hdd/tank@s", "tank", "invalid dataset"},
+		{"hdd/tank", "", "invalid share key"},
+		{"hdd/tank", "Tank", "invalid share key"},
+		{"hdd/tank", "a b", "invalid share key"},
+		{"hdd/tank", "a\nb", "invalid share key"},
+		{"hdd/tank", "a=b", "invalid share key"},
+		{"hdd/tank", strings.Repeat("a", 243), "invalid share key"},
+		{"hdd/tank", "nope", `no share "nope" on hdd/tank`},
+		{"hdd/studio", "tank", `no share "tank" on hdd/studio`},
+		{"usb/films", "tank", `no share "tank" on usb/films`}, // a pool of another name may carry a record
+	} {
+		for _, path := range []string{"/shares/edit", "/shares/unshare"} {
+			w := ts.do("POST", path, url.Values{"holder": {c.holder}, "key": {c.key}, "smb_on": {"1"}, "access": {"guest-ro"}}, true)
+			if e := errShown(t, w); !strings.Contains(e, c.want) {
+				t.Errorf("%s of %q on %q: %q, want %q", path, c.key, c.holder, e, c.want)
+			}
+		}
+	}
+	if got := shareScripts(ts); len(got) != 0 {
+		t.Errorf("ran %q", shownCalls(got))
 	}
 }
 
@@ -492,7 +625,8 @@ func TestSharesUnshare(t *testing.T) {
 func TestSharesCutOffWhoLosesAccess(t *testing.T) {
 	const value = "name=tank path=. smb=guest-ro users=studio"
 	edit := func(form url.Values) url.Values {
-		form.Set("name", "tank")
+		form.Set("holder", "hdd/tank")
+		form.Set("key", "tank")
 		form.Set("smb_on", "1")
 		form.Set("browseable", "1")
 		return form
@@ -502,10 +636,10 @@ func TestSharesCutOffWhoLosesAccess(t *testing.T) {
 		form   url.Values
 		cutOff string
 	}{
-		"unshare":            {"/shares/unshare", url.Values{"name": {"tank"}}, "tank"},
+		"unshare":            {"/shares/unshare", url.Values{"holder": {"hdd/tank"}, "key": {"tank"}}, "tank"},
 		"a writer taken out": {"/shares/edit", edit(url.Values{"access": {"guest-ro"}}), "tank"},
 		"guests taken out":   {"/shares/edit", edit(url.Values{"access": {"users"}, "users": {"studio"}}), "tank"},
-		"SMB off":            {"/shares/edit", url.Values{"name": {"tank"}, "nfs_on": {"1"}, "clients": {"192.0.2.0/24"}}, "tank"},
+		"SMB off":            {"/shares/edit", url.Values{"holder": {"hdd/tank"}, "key": {"tank"}, "nfs_on": {"1"}, "clients": {"192.0.2.0/24"}}, "tank"},
 		"a comment":          {"/shares/edit", edit(url.Values{"access": {"guest-ro"}, "users": {"studio"}, "comment": {"x"}}), ""},
 		"one more user":      {"/shares/edit", edit(url.Values{"access": {"guest-ro"}, "users": {"studio anne"}}), ""},
 		"anyone writes":      {"/shares/edit", edit(url.Values{"access": {"guest-rw"}}), ""},
@@ -564,10 +698,10 @@ func TestSharesRejectedExportsTakeTheChangeBack(t *testing.T) {
 		"new, writable": {"/shares/new", url.Values{"name": {"New"}, "path": {dir + "/New"}, "smb_on": {"1"}, "access": {"guest-rw"}, "nfs_on": {"1"}, "clients": {"nas.lan 192.0.2.4"}},
 			cuttingOff(folderArgv("smb", "hdd/tank", "new", "", dir+"/New", dir, tower.ModeRestore, false, ""), "New"),
 			"; New is not shared: its record is taken back, and /mnt/hdd/tank/New stays, with the mode it had"},
-		"edited, made read-only": {"/shares/edit", url.Values{"name": {"tank"}, "nfs_on": {"1"}, "clients": {"nas.lan 192.0.2.4"}},
+		"edited, made read-only": {"/shares/edit", url.Values{"holder": {"hdd/tank"}, "key": {"tank"}, "nfs_on": {"1"}, "clients": {"nas.lan 192.0.2.4"}},
 			folderArgv("smb", "hdd/tank", "tank", tank, dir, dir, tower.ModeWritable, false, ""),
 			"; tank is as it was before, its folder's mode too"},
-		"edited, made writable by guests": {"/shares/edit", url.Values{"name": {"tank"}, "smb_on": {"1"}, "browseable": {"1"}, "access": {"guest-rw"}, "nfs_on": {"1"}, "clients": {"nas.lan 192.0.2.4"}},
+		"edited, made writable by guests": {"/shares/edit", url.Values{"holder": {"hdd/tank"}, "key": {"tank"}, "smb_on": {"1"}, "browseable": {"1"}, "access": {"guest-rw"}, "nfs_on": {"1"}, "clients": {"nas.lan 192.0.2.4"}},
 			cuttingOff(folderArgv("smb", "hdd/tank", "tank", tank, dir, dir, tower.ModeWritable, false, ""), "tank"),
 			"; tank is as it was before, its folder's mode too"},
 	} {
@@ -593,7 +727,7 @@ func TestSharesRejectedExportsTakeTheChangeBack(t *testing.T) {
 	setProbe(ts, nfsUp)
 	ts.fake.Set(runner.Result{Stdout: []byte(strings.Replace(towertest.ShareRecordsOut, tank, "name=tank path=. nfs=ro clients=192.0.2.0/24", 1))}, tower.ArgvShareRecords...)
 	answerExports(ts, rejected)
-	ts.do("POST", "/shares/edit", url.Values{"name": {"tank"}, "nfs_on": {"1"}, "nfs_access": {"rw"}, "clients": {"nas.lan 192.0.2.4"}}, true)
+	ts.do("POST", "/shares/edit", url.Values{"holder": {"hdd/tank"}, "key": {"tank"}, "nfs_on": {"1"}, "nfs_access": {"rw"}, "clients": {"nas.lan 192.0.2.4"}}, true)
 	want := folderArgv("smb", "hdd/tank", "tank", "name=tank path=. nfs=ro clients=192.0.2.0/24", dir, dir, tower.ModeRestore, false, "")
 	if got := shareScripts(ts); len(got) != 3 || !slices.Equal(got[2], want) {
 		t.Errorf("runs %q", shownCalls(got))
@@ -603,7 +737,7 @@ func TestSharesRejectedExportsTakeTheChangeBack(t *testing.T) {
 // When taking it back fails too, both failures are said. A write whose answer never came is not
 // taken back: Tower did not reject it, and the sweep writes the file.
 func TestSharesTakingBackFails(t *testing.T) {
-	form := url.Values{"name": {"tank"}, "nfs_on": {"1"}, "clients": {"192.0.2.4"}}
+	form := url.Values{"holder": {"hdd/tank"}, "key": {"tank"}, "nfs_on": {"1"}, "clients": {"192.0.2.4"}}
 	ts := newTestServer(t)
 	setProbe(ts, nfsUp)
 	n := 0
@@ -636,8 +770,8 @@ func TestSharesUnshareBesideARejectedShare(t *testing.T) {
 		nfs  []string
 		msg  string
 	}{
-		"/shares/unshare": {url.Values{"name": {"tank"}}, nfsFileOnly, "tank unshared; /mnt/hdd/tank and its files stay"},
-		"/shares/edit":    {url.Values{"name": {"tank"}, "nfs_on": {"1"}, "clients": {"192.0.2.4"}}, takingBack(nfsFileOnly), "tank saved"},
+		"/shares/unshare": {url.Values{"holder": {"hdd/tank"}, "key": {"tank"}}, nfsFileOnly, "tank unshared; /mnt/hdd/tank and its files stay"},
+		"/shares/edit":    {url.Values{"holder": {"hdd/tank"}, "key": {"tank"}, "nfs_on": {"1"}, "clients": {"192.0.2.4"}}, takingBack(nfsFileOnly), "tank saved"},
 		"/shares/new":     {url.Values{"name": {"New"}, "path": {"/mnt/hdd/tank/New"}, "nfs_on": {"1"}, "clients": {"192.0.2.4"}}, takingBack(nfsFileOnly), "New shared: /mnt/hdd/tank/New"},
 	} {
 		ts := newTestServer(t)
@@ -774,7 +908,7 @@ func TestSharesTabFolderMovedAway(t *testing.T) {
 			t.Errorf("/shares lacks %q", want)
 		}
 	}
-	w := ts.do("POST", "/shares/edit", url.Values{"name": {"tank"}, "smb_on": {"1"}, "access": {"guest-ro"}}, true)
+	w := ts.do("POST", "/shares/edit", url.Values{"holder": {"hdd/tank"}, "key": {"tank"}, "smb_on": {"1"}, "access": {"guest-ro"}}, true)
 	if e := errShown(t, w); !strings.Contains(e, "tank is flagged folder cannot be shared: it can only be unshared") || len(shareScripts(ts)) != 0 {
 		t.Errorf("edit: %q", e)
 	}
@@ -826,7 +960,7 @@ func TestSharesUnshareNotMounted(t *testing.T) {
 	smb := cuttingOff(folderArgv("smb", "hdd/studio", "frames", "", "/mnt/hdd/studio/Gallery Frames", "/mnt/hdd/studio", tower.ModeRestore, false, ""), "Frames")
 	ts.fake.Set(runner.Result{Stdout: []byte("NOTE: /mnt/hdd/studio/Gallery Frames is not there; the kept mode is dropped\nDONE: smb shares written\n")}, smb...)
 	ts.fake.Set(runner.Result{}, nfsFileOnly...)
-	w := ts.do("POST", "/shares/unshare", url.Values{"name": {"Frames"}}, true)
+	w := ts.do("POST", "/shares/unshare", url.Values{"holder": {"hdd/studio"}, "key": {"frames"}}, true)
 	if errOf(t, w) != "" || runs(ts, smb) == 0 || runs(ts, nfsFileOnly) == 0 {
 		t.Fatalf("err %q calls %q", errOf(t, w), shareScripts(ts))
 	}
@@ -837,7 +971,7 @@ func TestSharesUnshareNotMounted(t *testing.T) {
 		!strings.Contains(u.Query().Get("msg"), "its mode from before (755) is not put back: hdd/studio is not mounted") {
 		t.Fatalf("redirect %q", location(w))
 	}
-	if !audited(ts, "password unshare Frames (kept mode 755 dropped: hdd/studio is not mounted) -> ok") {
+	if !audited(ts, "password unshare frames on hdd/studio (kept mode 755 dropped: hdd/studio is not mounted) -> ok") {
 		t.Fatalf("not audited: %q", ts.fake.Calls())
 	}
 }
@@ -848,8 +982,8 @@ func TestSharesBusy(t *testing.T) {
 	defer ts.actMu.Unlock()
 	for path, form := range map[string]url.Values{
 		"/shares/new":     {"name": {"New"}, "path": {"/mnt/hdd/tank/New"}, "smb_on": {"1"}, "access": {"guest-rw"}},
-		"/shares/edit":    {"name": {"Frames"}, "smb_on": {"1"}, "access": {"guest-rw"}},
-		"/shares/unshare": {"name": {"Frames"}},
+		"/shares/edit":    {"holder": {"hdd/studio"}, "key": {"frames"}, "smb_on": {"1"}, "access": {"guest-rw"}},
+		"/shares/unshare": {"holder": {"hdd/studio"}, "key": {"frames"}},
 	} {
 		if w := ts.do("POST", path, form, true); !strings.Contains(errOf(t, w), "another action is running") {
 			t.Errorf("%s busy: %q", path, errOf(t, w))
@@ -867,8 +1001,8 @@ func TestSharesRefusedWithoutMounts(t *testing.T) {
 	ts.fake.Set(runner.Result{Exit: 1, Stderr: []byte("boom")}, tower.ArgvMounts...)
 	for path, form := range map[string]url.Values{
 		"/shares/new":     {"name": {"New"}, "path": {"/mnt/hdd/tank/New"}, "smb_on": {"1"}, "access": {"guest-rw"}},
-		"/shares/edit":    {"name": {"Frames"}, "smb_on": {"1"}, "access": {"guest-rw"}},
-		"/shares/unshare": {"name": {"Frames"}},
+		"/shares/edit":    {"holder": {"hdd/studio"}, "key": {"frames"}, "smb_on": {"1"}, "access": {"guest-rw"}},
+		"/shares/unshare": {"holder": {"hdd/studio"}, "key": {"frames"}},
 	} {
 		if w := ts.do("POST", path, form, true); !strings.Contains(errShown(t, w), "mounts could not be read") {
 			t.Errorf("%s: %q", path, errShown(t, w))

@@ -296,6 +296,33 @@ func TestShareFolderRefuses(t *testing.T) {
 	}
 }
 
+// A share whose holder has no mount point (mountpoint=none or legacy) has no folder either, and a
+// key set by hand may hold a colon: both can be unshared, the kept mode dropped. A share is still
+// not made without its folder.
+func TestShareFolderUnshareWithoutAFolder(t *testing.T) {
+	for _, mode := range []string{tower.ModeRestore, tower.ModeKeep} {
+		root, calls := stubRoot(t)
+		res, err := runShareFolder(t, "smb", "hdd/tank", "a:b", "", tower.DefaultSMBFile, "", "", mode, false, "# t\n")
+		if err != nil || res.Exit != 0 {
+			t.Fatalf("%q: exit %d err %v stderr %s", mode, res.Exit, err, res.Stderr)
+		}
+		inOrder(t, calls(), "zfs inherit towerui:share:a:b hdd/tank\n", "zfs inherit towerui:sharemode:a:b hdd/tank\n")
+		if note := strings.Contains(string(res.Stdout), "NOTE: hdd/tank is not mounted; the kept mode is dropped"); note != (mode == tower.ModeRestore) {
+			t.Errorf("%q: stdout %q", mode, res.Stdout)
+		}
+		if got, _ := readFile(t, filepath.Join(root, tower.DefaultSMBFile)); got != "# t\n" {
+			t.Errorf("%q: file %q", mode, got)
+		}
+	}
+	for _, c := range []struct{ folder, base string }{{"", ""}, {"/mnt/hdd/tank", ""}, {"", "/mnt/hdd/tank"}} {
+		_, calls := stubRoot(t)
+		res, _ := runShareFolder(t, "smb", "hdd/tank", "a", "name=a", tower.DefaultSMBFile, c.folder, c.base, tower.ModeKeep, true, "# t\n")
+		if res.Exit != 2 || strings.Contains(calls(), "zfs ") {
+			t.Errorf("%+v: exit %d calls %q", c, res.Exit, calls())
+		}
+	}
+}
+
 // A holder that is not mounted has an empty directory on Tower's RAM root for a mount point: a
 // share made then is refused with nothing written, while an unshare still goes through and drops
 // the kept mode it cannot restore.

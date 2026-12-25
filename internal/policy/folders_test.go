@@ -128,18 +128,18 @@ func TestCanShareNewRootOfHolder(t *testing.T) {
 
 func TestCanShareEdit(t *testing.T) {
 	st := sceneWithFolders()
-	if err := CanShareEdit(st, "docs", "name=Docs path=Docs smb=guest-rw"); err != nil {
+	if err := CanShareEdit(st, "hdd/tank", "docs", "name=Docs path=Docs smb=guest-rw"); err != nil {
 		t.Fatal(err)
 	}
-	if err := CanShareEdit(st, "DOCS", "name=Docs path=Docs smb=guest-rw"); err != nil {
-		t.Fatalf("name without case: %v", err)
-	}
-	refused(t, CanShareEdit(st, "docs", "name=Docs path=Other smb=guest-rw"), "path")
-	refused(t, CanShareEdit(st, "docs", "name=Other path=Docs smb=guest-rw"), "name")
-	refused(t, CanShareEdit(st, "nope", "name=nope smb=guest-rw"), "no share")
-	refused(t, CanShareEdit(st, "docs", "name=Docs path=Docs smb=users"), "users")
+	// the record is found by where it is and its key, not by the name in it
+	refused(t, CanShareEdit(st, "hdd/tank", "DOCS", "name=Docs path=Docs smb=guest-rw"), "no share")
+	refused(t, CanShareEdit(st, "hdd/studio", "docs", "name=Docs path=Docs smb=guest-rw"), "no share")
+	refused(t, CanShareEdit(st, "hdd/tank", "docs", "name=Docs path=Other smb=guest-rw"), "path")
+	refused(t, CanShareEdit(st, "hdd/tank", "docs", "name=Other path=Docs smb=guest-rw"), "name")
+	refused(t, CanShareEdit(st, "hdd/tank", "nope", "name=nope smb=guest-rw"), "no share")
+	refused(t, CanShareEdit(st, "hdd/tank", "docs", "name=Docs path=Docs smb=users"), "users")
 	st.Shares.Records[0].Value = "junk"
-	refused(t, CanShareEdit(st, "docs", "name=Docs path=Docs smb=guest-rw"), "unreadable")
+	refused(t, CanShareEdit(st, "hdd/tank", "docs", "name=Docs path=Docs smb=guest-rw"), "unreadable")
 }
 
 // A flagged share can be edited only when its folder is missing, which saving recreates (design
@@ -165,7 +165,7 @@ func TestCanShareEditFlagged(t *testing.T) {
 		if got := st.ShareFlag(st.Shares.Records[0]); got != c.flag {
 			t.Fatalf("scene for %q: flag %q", c.flag, got)
 		}
-		err := CanShareEdit(st, "docs", ok)
+		err := CanShareEdit(st, "hdd/tank", "docs", ok)
 		refused(t, err, "flagged "+c.flag)
 		refused(t, err, "it can only be unshared")
 	}
@@ -174,22 +174,23 @@ func TestCanShareEditFlagged(t *testing.T) {
 	if f := st.ShareFlag(st.Shares.Records[0]); f != "folder missing" {
 		t.Fatalf("scene: flag %q", f)
 	}
-	if err := CanShareEdit(st, "docs", ok); err != nil {
+	if err := CanShareEdit(st, "hdd/tank", "docs", ok); err != nil {
 		t.Fatalf("folder missing: %v", err)
 	}
 }
 
 func TestCanUnshareFolder(t *testing.T) {
 	st := sceneWithFolders()
-	if err := CanUnshareFolder(st, "Docs"); err != nil {
+	if err := CanUnshareFolder(st, "hdd/tank", "docs"); err != nil {
 		t.Fatal(err)
 	}
 	st.Shares.Records[0].Value = "junk"
 	st.Shares.Records[0].Folder = ""
-	if err := CanUnshareFolder(st, "docs"); err != nil {
+	if err := CanUnshareFolder(st, "hdd/tank", "docs"); err != nil {
 		t.Fatalf("unreadable: %v", err)
 	}
-	refused(t, CanUnshareFolder(st, "nope"), "no share")
+	refused(t, CanUnshareFolder(st, "hdd/tank", "nope"), "no share")
+	refused(t, CanUnshareFolder(st, "hdd/studio", "docs"), "no share")
 }
 
 // Without the mounts every folder share reads as on another dataset now, and a change would render
@@ -200,8 +201,8 @@ func TestFolderSharesNeedTheMounts(t *testing.T) {
 	_, err := FolderShareable(st, "/mnt/hdd/tank/New")
 	refused(t, err, "mounts could not be read")
 	refused(t, CanShareNew(st, "New", "/mnt/hdd/tank/New", "name=New path=New smb=guest-rw"), "mounts could not be read")
-	refused(t, CanShareEdit(st, "docs", "name=Docs path=Docs smb=guest-rw"), "mounts could not be read")
-	refused(t, CanUnshareFolder(st, "docs"), "mounts could not be read")
+	refused(t, CanShareEdit(st, "hdd/tank", "docs", "name=Docs path=Docs smb=guest-rw"), "mounts could not be read")
+	refused(t, CanUnshareFolder(st, "hdd/tank", "docs"), "mounts could not be read")
 }
 
 func TestHoldsSharesAndShareOver(t *testing.T) {
@@ -244,8 +245,8 @@ func TestDatasetOverTheWayToAShare(t *testing.T) {
 	if f := st.ShareFlag(st.Shares.Records[0]); f != "on another dataset now" {
 		t.Fatalf("flag %q", f)
 	}
-	refused(t, CanShareEdit(st, "music", "name=Music path=Media/Music smb=guest-rw"), "flagged on another dataset now")
-	if err := CanUnshareFolder(st, "music"); err != nil {
+	refused(t, CanShareEdit(st, "hdd/tank", "music", "name=Music path=Media/Music smb=guest-rw"), "flagged on another dataset now")
+	if err := CanUnshareFolder(st, "hdd/tank", "music"); err != nil {
 		t.Fatalf("unshare: %v", err)
 	}
 }
