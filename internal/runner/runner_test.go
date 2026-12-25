@@ -3,6 +3,8 @@ package runner
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -63,7 +65,7 @@ func TestLocalTimeoutIsTransport(t *testing.T) {
 
 func TestLocalTimeoutWithOrphanHoldingPipe(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	ctx, cancel := context.WithTimeout(WithRead(context.Background()), 100*time.Millisecond)
 	defer cancel()
 	start := time.Now()
 	// sh is killed at the deadline, but its background sleep keeps stdout open.
@@ -74,4 +76,73 @@ func TestLocalTimeoutWithOrphanHoldingPipe(t *testing.T) {
 	if d := time.Since(start); d > time.Second {
 		t.Fatalf("Run blocked %v on an orphan holding the pipe, with a 200ms WaitDelay", d)
 	}
+}
+
+// A run whose ctx has ended before it begins starts nothing, whatever it is.
+func TestLocalStartsNothingOnceItsCtxHasEnded(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for name, ctx := range map[string]context.Context{"changing": ctx, "read": WithRead(ctx)} {
+		file := filepath.Join(t.TempDir(), "ran")
+		if _, err := (Local{}).Run(ctx, []string{"touch", file}, nil); !errors.Is(err, ErrTransport) {
+			t.Errorf("%s: got %v, want ErrTransport", name, err)
+		}
+		time.Sleep(50 * time.Millisecond) // had it started, it would not have been waited for
+		if exists(file) {
+			t.Errorf("%s: the command ran", name)
+		}
+	}
+}
+
+// localGivenUp runs script on Local, dir its $1, with a ctx, from parent, that ends once the script has
+// made $1/begun: a deadline that falls while it runs. It returns what Run did.
+func localGivenUp(t *testing.T, parent context.Context, dir, script string) (Result, error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	type ran struct {
+		res Result
+		err error
+	}
+	c := make(chan ran, 1)
+	go func() {
+		res, err := Local{}.Run(ctx, []string{"sh", "-c", script, "sh", dir}, nil)
+		c <- ran{res, err}
+	}()
+	within(t, 10*time.Second, "the script to begin", func() bool { return exists(filepath.Join(dir, "begun")) })
+	cancel()
+	select {
+	case r := <-c:
+		return r.res, r.err
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not return once its ctx had ended")
+		return Result{}, nil
+	}
+}
+
+func exists(path string) bool { _, err := os.Stat(path); return err == nil }
+
+// A command not marked as a read runs on past its deadline, as over SSH: Run reports the deadline and
+// leaves it to end by itself, with what it still prints read (more than a pipe holds, here) and its
+// process reaped. The output is left out of the result, since the command is still writing it.
+func TestLocalChangingCommandRunsOnPastItsDeadline(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	const script = `echo $$ >"$1/pid"; : >"$1/begun"; echo early
+while [ ! -e "$1/go" ]; do sleep 0.05; done
+head -c 200000 /dev/zero && head -c 200000 /dev/zero >&2 && : >"$1/ended"`
+	res, err := localGivenUp(t, context.Background(), dir, script)
+	if !errors.Is(err, ErrTransport) || len(res.Stdout)+len(res.Stderr) != 0 {
+		t.Errorf("got %+v, %v, want ErrTransport and no output", res, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	within(t, 10*time.Second, "the command to run to its end", func() bool { return exists(filepath.Join(dir, "ended")) })
+	pid, err := os.ReadFile(filepath.Join(dir, "pid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	within(t, 10*time.Second, "its process to be reaped", func() bool { return !exists(filepath.Join("/proc", strings.TrimSpace(string(pid)))) })
 }

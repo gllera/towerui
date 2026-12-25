@@ -8,7 +8,10 @@ import (
 	"time"
 )
 
-// Local runs commands on this machine (towerui started on Tower itself).
+// Local runs commands on this machine (towerui started on Tower itself). As over SSH, a read (WithRead)
+// still running when its ctx ends is killed, and any other command runs on, under Tower's lock: Run
+// reports the deadline and leaves it to end by itself, what it still prints read and dropped. It
+// outlives a towerui that is stopped too: supervise-daemon signals towerui alone.
 type Local struct {
 	// WaitDelay bounds how long a run whose command has exited or been killed waits for
 	// grandchildren still holding its pipes; zero means 2 s.
@@ -19,7 +22,14 @@ func (l Local) Run(ctx context.Context, argv []string, stdin []byte) (Result, er
 	if len(argv) == 0 {
 		return Result{}, errors.New("runner: empty argv")
 	}
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	if err := ctx.Err(); err != nil {
+		return Result{}, transport(err)
+	}
+	life := ctx // what kills it
+	if !IsRead(ctx) {
+		life = context.WithoutCancel(ctx)
+	}
+	cmd := exec.CommandContext(life, argv[0], argv[1:]...)
 	cmd.WaitDelay = 2 * time.Second // grandchildren holding the pipes must not block Wait forever
 	if l.WaitDelay > 0 {
 		cmd.WaitDelay = l.WaitDelay
@@ -29,7 +39,17 @@ func (l Local) Run(ctx context.Context, argv []string, stdin []byte) (Result, er
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
-	err := cmd.Run()
+	done := make(chan error, 1)
+	go func() { done <- cmd.Run() }()
+	var err error
+	select {
+	case err = <-done:
+	case <-ctx.Done():
+		if !IsRead(ctx) { // still writing out and errb, so they are not looked at
+			return Result{}, transport(ctx.Err())
+		}
+		err = <-done
+	}
 	res := Result{Stdout: out.Bytes(), Stderr: errb.Bytes()}
 	var ee *exec.ExitError
 	switch {
