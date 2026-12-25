@@ -4,7 +4,8 @@ After=network-online.target
 
 [Service]
 ExecStart=%h/.local/bin/towerui serve --config %h/.config/towerui/config.toml
-EnvironmentFile=%h/.config/towerui/env
+# optional (-): without TOWERUI_COOKIE_SECRET towerui keeps a secret of its own in its state dir
+EnvironmentFile=-%h/.config/towerui/env
 TimeoutStopSec=200
 Restart=on-failure
 RestartSec=5

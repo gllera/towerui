@@ -62,6 +62,7 @@ that host needs systemd, and SSH to Tower as root with a key.
     (umask 077; echo "TOWERUI_COOKIE_SECRET=$(openssl rand -hex 32)" > ~/.config/towerui/env)
     set -a; . ~/.config/towerui/env; set +a; towerui check    # read-only smoke test against Tower
     cp ~/.config/towerui/towerui.service ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now towerui
+    loginctl enable-linger           # it runs from boot, and on once you log out
 
 Without a TAG, `towerui-update` installs the latest release only when it is not older than the
 installed build. It prints both versions and refuses a downgrade. A dev-box build past a tag,

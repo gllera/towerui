@@ -140,7 +140,7 @@ fi
 # as on the build's, so a failure shows its ERROR lines and leaves the build installed.
 ssh -o BatchMode=yes "$host" '
   set -e
-  set -a; . ~/.config/towerui/env; set +a
+  if [ -f ~/.config/towerui/env ]; then set -a; . ~/.config/towerui/env; set +a; fi # optional, as in the unit
   out=$(~/.local/bin/towerui check) || { printf "%s\n" "$out" | grep "^ERROR" >&2; exit 1; }
   echo "deploy: '"$version"' live on $(hostname), login 200, service active, check ok"
 ' || {
