@@ -93,7 +93,7 @@ func TestLocalSaysWhenACommandMayHaveRun(t *testing.T) {
 		argv   []string
 		unseen bool
 	}{"killed": {change, killed, true}, "a read killed": {WithRead(change), killed, false}, "not started": {change, []string{file}, false}} {
-		if _, err := (Local{}).Run(c.ctx, c.argv, nil); !errors.Is(err, ErrTransport) || isUnseen(err) != c.unseen {
+		if _, err := (Local{}).Run(c.ctx, c.argv, nil); !errors.Is(err, ErrTransport) || isUnseen(err) != c.unseen || NotRun(err) == c.unseen {
 			t.Errorf("%s: got %v, want an ErrTransport, Unseen: %v", name, err, c.unseen)
 		}
 	}

@@ -23,6 +23,13 @@ type Unseen struct{ Why string }
 func (e *Unseen) Error() string        { return e.Why + "; its result is not known" }
 func (e *Unseen) Is(target error) bool { return target == ErrTransport }
 
+// NotRun reports whether err is that of a changing command that never ran: an ErrTransport that is no
+// Unseen, since the command was not sent to Tower, or did not start there.
+func NotRun(err error) bool {
+	var unseen *Unseen
+	return errors.Is(err, ErrTransport) && !errors.As(err, &unseen)
+}
+
 // ErrStillRunning is the Unseen of a command that had not ended at its deadline: nothing kills it.
 var ErrStillRunning error = &Unseen{Why: "the command was still running on Tower when towerui stopped waiting for it"}
 

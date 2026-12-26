@@ -689,17 +689,19 @@ func TestSharesWriteTheRecordedExportsFirst(t *testing.T) {
 
 // An unshare ends the share on both protocols: its record may be gone when the SMB run fails, and
 // with it the row to try again from, so the exports are written all the same. Only a run that
-// changed nothing (refused, or Tower busy) stops there.
+// changed nothing (refused, Tower busy, or never sent) stops there.
 func TestSharesUnshareEndsNFSWhenSMBFails(t *testing.T) {
 	for name, c := range map[string]struct {
 		smb, nfs runner.Result
 		runs     int
 		errs     []string
+		lost     error // the SMB run's, when it has no result
 	}{
-		"the SMB file is not written": {runner.Result{Exit: 1, Stderr: []byte("FAILED: cannot write shares.conf.tmp")}, runner.Result{}, 2, []string{"cannot write shares.conf.tmp"}},
-		"neither file is":             {runner.Result{Exit: 1, Stderr: []byte("FAILED: no space on smb")}, runner.Result{Exit: 1, Stderr: []byte("FAILED: no space on nfs")}, 2, []string{"no space on smb", "no space on nfs"}},
-		"the record stays":            {runner.Result{Exit: 2, Stderr: []byte("REFUSED: zfs inherit: pool is suspended")}, runner.Result{}, 1, []string{"pool is suspended"}},
-		"Tower is busy":               {runner.Result{Exit: tower.BusyExit}, runner.Result{}, 1, []string{"another action is running"}},
+		"the SMB file is not written": {runner.Result{Exit: 1, Stderr: []byte("FAILED: cannot write shares.conf.tmp")}, runner.Result{}, 2, []string{"cannot write shares.conf.tmp"}, nil},
+		"neither file is":             {runner.Result{Exit: 1, Stderr: []byte("FAILED: no space on smb")}, runner.Result{Exit: 1, Stderr: []byte("FAILED: no space on nfs")}, 2, []string{"no space on smb", "no space on nfs"}, nil},
+		"the record stays":            {runner.Result{Exit: 2, Stderr: []byte("REFUSED: zfs inherit: pool is suspended")}, runner.Result{}, 1, []string{"pool is suspended"}, nil},
+		"Tower is busy":               {runner.Result{Exit: tower.BusyExit}, runner.Result{}, 1, []string{"another action is running"}, nil},
+		"it is never sent":            {runner.Result{}, runner.Result{}, 1, []string{"no route to host"}, errNotSent},
 	} {
 		ts := newTestServer(t)
 		setProbe(ts, nfsUp)
@@ -707,7 +709,7 @@ func TestSharesUnshareEndsNFSWhenSMBFails(t *testing.T) {
 		prev := ts.fake.Func
 		ts.fake.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
 			if len(argv) > 8 && argv[7] == "towerui-share" && argv[8] == "smb" {
-				return c.smb, true, nil
+				return c.smb, true, c.lost
 			}
 			return prev(ctx, argv)
 		}

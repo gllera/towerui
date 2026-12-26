@@ -530,9 +530,11 @@ func DeleteRefused(err error) bool {
 	return errors.As(err, &ce) && ce.Exit == 2 && len(ce.Argv) > 3 && (ce.Argv[3] == "towerui-delete" || ce.Argv[3] == "towerui-promote")
 }
 
-// didNotRun is true for a command of the delete that did nothing on Tower: it refused, or another
-// action had Tower's lock.
-func didNotRun(err error) bool { return DeleteRefused(err) || errors.Is(err, ErrBusy) }
+// didNotRun is true for a command of the delete that did nothing on Tower: it refused, another
+// action had Tower's lock, or it never got there.
+func didNotRun(err error) bool {
+	return DeleteRefused(err) || errors.Is(err, ErrBusy) || runner.NotRun(err)
+}
 
 // nvramNamedElsewhere reports whether a VM other than name has name's NVRAM path as its <nvram>, or
 // might have: while any other VM could not be read, the path is taken as named. name's own read

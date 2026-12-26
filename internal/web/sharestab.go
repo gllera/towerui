@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gllera/towerui/internal/policy"
+	"github.com/gllera/towerui/internal/runner"
 	"github.com/gllera/towerui/internal/tower"
 )
 
@@ -477,11 +478,11 @@ func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChan
 	return noted(swarn) + noted(warn), err
 }
 
-// nothingRan is true for a share run that changed nothing: another action holds Tower's lock, or
-// the script refused (its exit 2).
+// nothingRan is true for a share run that changed nothing: another action holds Tower's lock, the
+// script refused (its exit 2), or it never got to Tower.
 func nothingRan(err error) bool {
 	var ce *tower.CmdError
-	return errors.Is(err, tower.ErrBusy) || errors.As(err, &ce) && ce.Exit == 2
+	return errors.Is(err, tower.ErrBusy) || runner.NotRun(err) || errors.As(err, &ce) && ce.Exit == 2
 }
 
 // noted is a share run's warning as a message or an audit line adds it, "" for none.

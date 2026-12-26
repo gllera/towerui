@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
@@ -17,6 +18,9 @@ import (
 
 // linkLost is what the runner reports of a changing command whose answer the link lost.
 var linkLost error = &runner.Unseen{Why: "the command was sent to Tower, but its end was not seen (EOF)"}
+
+// errNotSent is what it reports of a command that did not reach Tower.
+var errNotSent = fmt.Errorf("%w: dial tcp: no route to host", runner.ErrTransport)
 
 // unseen makes every run under Tower's lock that match takes, and every job launch it takes, end unseen
 // with err; the others go on to what answered before.

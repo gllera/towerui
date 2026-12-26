@@ -646,9 +646,9 @@ func (s *Server) vmDelete(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case errors.As(err, &unseen): // the last step may still run, so what it leaves is not known
 				return outcome{}, fmt.Errorf("%w; asked of Tower so far: %s; look at what is left there once it has ended (the definition is kept on this box)", err, strings.Join(steps, ", "))
-			case tower.DeleteRefused(err), done != "" && errors.Is(err, tower.ErrBusy): // the VM itself is untouched, and a clone promoted stays so
+			case tower.DeleteRefused(err), done != "" && (errors.Is(err, tower.ErrBusy) || runner.NotRun(err)): // the VM itself is untouched, and a clone promoted stays so
 				return outcome{}, fmt.Errorf("%v%s", err, done)
-			case done == "": // nothing ran: no clone, and Tower's lock was held
+			case done == "": // nothing ran: no clone, and Tower's lock was held or the command never got there
 				return outcome{}, err
 			}
 			return outcome{}, fmt.Errorf("%v%s; what remains must be removed by hand (the definition is kept on this box)", err, done)

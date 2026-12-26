@@ -1592,21 +1592,36 @@ func TestDeleteVMPromoteRefused(t *testing.T) {
 
 // Another action holding Tower's lock refuses the tail as busy before any of it runs, and nothing
 // is retried from Go.
-// Nor is a promote, or a prune after one, that found another action on Tower.
+// Nor is a promote, or a prune after one, that found another action on Tower, or that never reached
+// Tower. One whose end was not seen may have run, and is listed.
 func TestDeleteVMStepsLeaveOutWhatDidNotRun(t *testing.T) {
-	for busy, want := range map[string][]string{"towerui-promote": nil, "nvme/vms/new@p0": {"zfs promote nvme/vms/new"},
-		"nvme/vms/new@cutover": {"zfs promote nvme/vms/new", "zfs destroy nvme/vms/new@p0"}} {
-		f := deleteFake(t)
-		prev := f.Func
-		f.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
-			if slices.Contains(argv, busy) {
-				return runner.Result{Exit: tower.BusyExit}, true, nil
+	const promote, p0, cutover = "zfs promote nvme/vms/new", "zfs destroy nvme/vms/new@p0", "zfs destroy nvme/vms/new@cutover"
+	for at, ran := range map[string][]string{"towerui-promote": {promote}, "nvme/vms/new@p0": {promote, p0}, "nvme/vms/new@cutover": {promote, p0, cutover}} {
+		for name, c := range map[string]struct {
+			res       runner.Result
+			err, want error
+			listed    bool
+		}{
+			"busy":       {runner.Result{Exit: tower.BusyExit}, nil, tower.ErrBusy, false},
+			"never sent": {runner.Result{}, runner.ErrTransport, runner.ErrTransport, false},
+			"unseen":     {runner.Result{}, runner.ErrStillRunning, runner.ErrStillRunning, true},
+		} {
+			f := deleteFake(t)
+			prev := f.Func
+			f.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
+				if slices.Contains(argv, at) {
+					return c.res, true, c.err
+				}
+				return prev(ctx, argv)
 			}
-			return prev(ctx, argv)
-		}
-		steps, err := tower.DeleteVM(context.Background(), f, deleteScene(), "old")
-		if !errors.Is(err, tower.ErrBusy) || !slices.Equal(steps, want) || slices.ContainsFunc(f.Calls(), isTail) {
-			t.Errorf("%s: err %v steps %q, want %q", busy, err, steps, want)
+			want := ran
+			if !c.listed {
+				want = ran[:len(ran)-1]
+			}
+			steps, err := tower.DeleteVM(context.Background(), f, deleteScene(), "old")
+			if !errors.Is(err, c.want) || !slices.Equal(steps, want) || slices.ContainsFunc(f.Calls(), isTail) {
+				t.Errorf("%s %s: err %v steps %q, want %q", at, name, err, steps, want)
+			}
 		}
 	}
 }
