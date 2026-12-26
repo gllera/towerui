@@ -54,7 +54,8 @@ const (
 // previous file is put back and re-exported, or, with none before, the header alone (the exports
 // file is never removed: towerOS links /etc/exports.d/shares.exports to it, and exportfs -r fails
 // on a dangling link). It is rejected only for a complaint of its own: one the previous file has
-// too is another share's, and must not hold up this one. Any other exit of exportfs is a run that
+// too is another share's, and must not hold up this one. A client it cannot resolve is exported to
+// nobody and exportfs exits 0: that is a WARN too, and rejects nothing. Any other exit of exportfs is a run that
 // broke off: the previous file is back whoever asked, so the sweep still sees it differ and retries.
 //
 // A reload changes nothing for a client that has the share open: smbd goes on serving it under the
@@ -237,7 +238,8 @@ else
 		# never no file: towerOS links /etc/exports.d/shares.exports here, and exportfs fails on a dangling link
 		if [ -f "$prev" ]; then mv "$prev" "$FILE"; else printf '%s' '` + fileHeader + `' > "$FILE"; fi
 		# the new file is rejected unless the previous one draws every complaint it does
-		if was=$(exportfs -ra 2>&1) || [ "$rc" -gt 1 ] || printf '%s\n' "$e" | grep -qvxF -e "$was"; then
+		# (a client that does not resolve is no failure to exportfs, so it rejects nothing here either)
+		if was=$(exportfs -ra 2>&1) || [ "$rc" -gt 1 ] || printf '%s\n' "$e" | grep -v '^exportfs: Failed to resolve ' | grep -qvxF -e "$was"; then
 			rm -f "$tmp"
 			fail "exportfs -ra rejected the new exports ($FILE is back as it was, the header alone if it was absent): $e"
 		fi
@@ -245,7 +247,7 @@ else
 		exportfs -ra >/dev/null 2>&1
 	fi
 	rm -f "$prev"
-	[ "$rc" = 0 ] || echo "WARN: exportfs -ra complains of the exports, and took the rest: $e" >&2
+	[ -z "$e" ] || echo "WARN: exportfs -ra complains of the exports, and took the rest: $e" >&2
 fi
 echo "DONE: $PROTO shares written to $FILE"
 `

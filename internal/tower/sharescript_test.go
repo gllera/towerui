@@ -251,6 +251,7 @@ func stubExportfs(t *testing.T, root string, exit int) {
 printf 'exportfs %s\n' "$*" >> "$STUB_LOG"
 if [ ` + strconv.Itoa(exit) + ` != 0 ] && [ ! -e "$STUB_LOG.died" ]; then : > "$STUB_LOG.died"; exit ` + strconv.Itoa(exit) + `; fi
 sed -n 's/^"\(.*\)" .*twice.*/exportfs: duplicated export entries:\nexportfs: \ttwice:\1/p' "$TOWERUI_R` + tower.DefaultNFSFile + `" > "$STUB_LOG.said"
+sed -n 's/^".*" \(nohost\)(.*/exportfs: Failed to resolve \1/p' "$TOWERUI_R` + tower.DefaultNFSFile + `" >&2
 cat "$STUB_LOG.said" >&2
 [ ! -s "$STUB_LOG.said" ]
 `
@@ -264,13 +265,15 @@ cat "$STUB_LOG.said" >&2
 // exportfs takes every export it can before it fails on one. So the previous file comes back only
 // for a new or edited share that adds a complaint: an unshare, or the sweep, keeps the new file, or
 // the share it ends would stay exported because of another's, and a complaint the previous file has
-// too is another share's, which must not hold up this one. An exportfs that died took nothing.
+// too is another share's, which must not hold up this one. An exportfs that died took nothing. A
+// client it cannot resolve is no failure to it, and is said all the same: nothing is exported there.
 func TestShareFolderNFSRejected(t *testing.T) {
 	const (
 		header = "# towerui writes this file from the towerui:share:* properties of the folder shares; do not edit.\n"
 		good   = "\"/mnt/hdd/good\" *(ro)\n"
 		bad    = "\"/mnt/hdd/bad\" twice(ro) twice(ro)\n"
 		worse  = "\"/mnt/hdd/worse\" twice(ro) twice(ro)\n"
+		nohost = "\"/mnt/hdd/nohost\" nohost(ro)\n"
 	)
 	for name, c := range map[string]struct {
 		prev, text string
@@ -282,6 +285,8 @@ func TestShareFolderNFSRejected(t *testing.T) {
 		"a change that adds a complaint":       {header + good, header + bad + good, true, 0, false},
 		"one more, beside another share's":     {header + bad, header + bad + worse, true, 0, false},
 		"a change beside another share's":      {header + bad, header + bad + good, true, 0, true},
+		"a client that does not resolve":       {header + good, header + good + nohost, true, 0, true},
+		"one beside another share's":           {header + bad, header + bad + nohost, true, 0, true},
 		"an unshare beside another share's":    {header + good, header + bad, false, 0, true},
 		"a change under an exportfs that dies": {header + good, header, true, 137, false},
 		"the sweep under one":                  {header + good, header, false, 137, false},
@@ -310,7 +315,7 @@ func TestShareFolderNFSRejected(t *testing.T) {
 			if fail := res.Exit == 1 && strings.Contains(string(res.Stderr), "FAILED: exportfs -ra rejected the new exports"); fail == c.kept {
 				t.Errorf("exit %d stderr %s", res.Exit, res.Stderr)
 			}
-			if warn := strings.Contains(string(res.Stderr), "WARN: exportfs"); warn != (c.kept && strings.Contains(c.text, "twice")) {
+			if warn := strings.Contains(string(res.Stderr), "WARN: exportfs"); warn != (c.kept && (strings.Contains(c.text, "twice") || strings.Contains(c.text, "nohost"))) {
 				t.Errorf("exit %d stderr %s", res.Exit, res.Stderr)
 			}
 			for _, f := range []string{file + ".tmp", file + ".prev"} {
