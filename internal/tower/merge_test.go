@@ -130,10 +130,52 @@ func TestMergeScriptMakesTheDatasetWritableAgain(t *testing.T) {
 func TestMergeScriptLeavesAReadOnlyDatasetReadOnly(t *testing.T) {
 	root, calls := mergeRoot(t)
 	logCp(t, root, true)
-	t.Setenv("STUB_READONLY", "on")
+	t.Setenv("STUB_READONLY", "on local")
 	res, _ := runMerge(t)
 	if res.Exit != 1 || !strings.Contains(string(res.Stderr), "FAILED: copy into ") || strings.Contains(calls(), "remount") {
 		t.Fatalf("exit %d stderr %s calls %s", res.Exit, res.Stderr, calls())
+	}
+}
+
+// A mount that is read-only for now ("temporary" to zfs, as a merge that was killed leaves it) is not
+// the dataset's own setting: a merge that fails makes it writable.
+func TestMergeScriptMakesATemporarilyReadOnlyDatasetWritable(t *testing.T) {
+	root, calls := mergeRoot(t)
+	logCp(t, root, true)
+	t.Setenv("STUB_READONLY", "on temporary")
+	res, _ := runMerge(t)
+	if res.Exit != 1 || !strings.Contains(string(res.Stderr), "FAILED: copy into ") {
+		t.Fatalf("exit %d stderr %s", res.Exit, res.Stderr)
+	}
+	inOrder(t, calls(), "zfs mount -o remount,ro nvme/data\n", "cp -ax ", "zfs mount -o remount,rw nvme/data\n")
+}
+
+// What it cannot read of the dataset's readonly it does not guess: nothing is done.
+func TestMergeScriptRefusesAnUnreadReadOnly(t *testing.T) {
+	_, calls := mergeRoot(t)
+	t.Setenv("STUB_READONLY", "")
+	res, _ := runMerge(t)
+	if res.Exit != 2 || !strings.Contains(string(res.Stderr), "REFUSED: could not read whether nvme/data is read-only") || strings.Contains(calls(), "zfs unmount") {
+		t.Fatalf("exit %d stderr %s calls %s", res.Exit, res.Stderr, calls())
+	}
+}
+
+// A merge of a dataset that is read-only of its own is stopped as any other: the copy goes again, and
+// the mount is not touched.
+func TestMergeScriptInterruptedOnAReadOnlyDataset(t *testing.T) {
+	root, calls := mergeRoot(t)
+	mustWrite(t, filepath.Join(root, "bin/cp"), "#!/bin/sh\nmkdir \""+filepath.Join(root, "mnt/nvme/.towerui-merge-data")+"\"\nkill -TERM $PPID\n")
+	if err := os.Chmod(filepath.Join(root, "bin/cp"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", filepath.Join(root, "bin")+":"+os.Getenv("PATH"))
+	t.Setenv("STUB_READONLY", "on local")
+	res, _ := runMerge(t)
+	if res.Exit != 1 || !strings.Contains(string(res.Stderr), "FAILED: interrupted; nothing deleted") || strings.Contains(calls(), "remount") {
+		t.Fatalf("exit %d stderr %s calls %s", res.Exit, res.Stderr, calls())
+	}
+	if left, _ := filepath.Glob(filepath.Join(root, "mnt/nvme/.towerui-merge-*")); len(left) != 0 {
+		t.Fatalf("temp copy left: %v", left)
 	}
 }
 
@@ -246,7 +288,7 @@ exec "`+stub+`" "$@"
 // there still, and zfs mounts it back only so: it is mounted read-only and then made writable, unless
 // it was read-only of its own.
 func TestMergeScriptMountsBackWhatAnotherNamespaceHolds(t *testing.T) {
-	for _, own := range []string{"off", "on"} {
+	for _, own := range []string{"off default", "on local"} {
 		root, calls := mergeRoot(t)
 		t.Setenv("STUB_READONLY", own)
 		t.Setenv("STUB_FAIL", "zfs:destroy:nvme/data")
@@ -257,7 +299,7 @@ func TestMergeScriptMountsBackWhatAnotherNamespaceHolds(t *testing.T) {
 			t.Fatalf("readonly=%s: exit %d stderr %s", own, res.Exit, res.Stderr)
 		}
 		inOrder(t, calls(), "zfs unmount nvme/data\n", "zfs mount nvme/data\n", "zfs mount -o ro nvme/data\n")
-		if rw := strings.Contains(calls(), "zfs mount -o remount,rw nvme/data\n"); rw != (own == "off") {
+		if rw := strings.Contains(calls(), "zfs mount -o remount,rw nvme/data\n"); rw != (own == "off default") {
 			t.Fatalf("readonly=%s: made writable %v: %s", own, rw, calls())
 		}
 		if a, _ := readFile(t, filepath.Join(root, "mnt/nvme/data/a.txt")); a != "alpha" {
@@ -294,7 +336,7 @@ func TestMergeScriptSaysSnapshotsAreGoneWhenTheDatasetStays(t *testing.T) {
 func TestMergeScriptSaysWhenTheRemountFails(t *testing.T) {
 	_, _ = mergeRoot(t)
 	t.Setenv("STUB_FAIL", "zfs:destroy:nvme/data zfs:mount")
-	t.Setenv("STUB_READONLY", "on") // so that the mount back is the only zfs mount
+	t.Setenv("STUB_READONLY", "on local") // so that the mount back is the only zfs mount
 	t.Setenv("STUB_DESTROY_RM", "")
 	res, _ := runMerge(t)
 	if want := "the copy was removed again; zfs mount nvme/data failed; its snapshots are destroyed; the dataset and its files stay"; res.Exit != 1 || !strings.Contains(string(res.Stderr), want) {

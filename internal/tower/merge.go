@@ -44,13 +44,13 @@ undo_copy() { # MSG: the copy goes again, and the dataset is mounted back or wri
 [ "$SRC" = "$final" ] || [ ! -e "$final" ] || refuse "$final exists already"
 # The mount is made read-only, not the property, which a stopped script would leave set. The kernel
 # refuses it while a file is open for writing, where zfs set readonly=on would cut the writer off.
-ro=$(zfs get -H -o value readonly "$DS")
-case $ro in
-on) ;;
-off)
-	trap 'undo_copy interrupted' HUP INT TERM
+# "on temporary" is a mount left so by a run that was killed, not the dataset's own setting.
+trap 'undo_copy interrupted' HUP INT TERM
+case $(zfs get -H -o value,source readonly "$DS" | tr '\t' ' ') in
+"off "* | "on temporary")
 	frozen=1
 	zfs mount -o remount,ro "$DS" || refuse "$DS could not be made read-only for the copy: close what has a file in it open for writing, and try again" ;;
+"on "*) ;;
 *) refuse "could not read whether $DS is read-only" ;;
 esac
 before=$(measure "$SRC") || undo_copy "could not measure $SRC"
