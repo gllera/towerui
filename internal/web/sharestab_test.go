@@ -761,8 +761,9 @@ func TestSharesHolderAndKeyAreChecked(t *testing.T) {
 }
 
 // A change that takes access away cuts off the clients that have the share open, since smbd goes on
-// serving them under the old rules; one that takes nothing away, and the sweep, leave them alone:
-// it would break off a copy in progress.
+// serving them under the old rules, and so does a change of owner, whose name their new files would
+// not get; one that takes nothing away, and the sweep, leave them alone: it would break off a copy in
+// progress.
 func TestSharesCutOffWhoLosesAccess(t *testing.T) {
 	const value = "name=tank path=. smb=guest-ro users=studio"
 	edit := func(form url.Values) url.Values {
@@ -784,6 +785,7 @@ func TestSharesCutOffWhoLosesAccess(t *testing.T) {
 		"a comment":          {"/shares/edit", edit(url.Values{"access": {"guest-ro"}, "users": {"studio"}, "comment": {"x"}}), ""},
 		"one more user":      {"/shares/edit", edit(url.Values{"access": {"guest-ro"}, "users": {"studio anne"}}), ""},
 		"anyone writes":      {"/shares/edit", edit(url.Values{"access": {"guest-rw"}}), ""},
+		"another owner":      {"/shares/edit", edit(url.Values{"access": {"guest-ro"}, "users": {"studio"}, "owner": {"studio"}}), "tank"},
 		"a new share":        {"/shares/new", edit(url.Values{"path": {"/mnt/hdd/tank/New"}, "access": {"guest-ro"}}), ""},
 	} {
 		ts := newTestServer(t)

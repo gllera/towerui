@@ -384,14 +384,14 @@ func folderMode(prev, next *tower.FolderShare) string {
 }
 
 // losing is the share whose SMB clients a change from prev to next (nil: unshared) cuts off: prev
-// when it takes access from someone, "" when it does not, as cutting them off breaks off a copy in
-// progress.
+// when it takes access from someone, or changes the owner, as smbd writes a connected client's files
+// as the old one; "" when it does neither, as cutting them off breaks off a copy in progress.
 func losing(prev, next *tower.FolderShare) string {
 	var smb *tower.SMBShare
 	if next != nil {
 		smb = next.SMB
 	}
-	if prev.SMB.Narrows(smb) {
+	if prev.SMB.Narrows(smb) || prev.SMB != nil && next.Owner != prev.Owner {
 		return prev.Name
 	}
 	return ""
