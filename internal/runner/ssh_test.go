@@ -387,10 +387,6 @@ func TestSSHUnknownHostKeyIsTransport(t *testing.T) {
 	}
 }
 
-// A connection whose transport has ended is no longer handed out: once the runner has seen the end,
-// the next Run dials a fresh connection. A Run that comes sooner opens on the dead connection, which
-// x/crypto/ssh fails at once, even for an open sent as the transport ends, and then dials a fresh
-// one. Either way the Run takes well under the open timer and dials once.
 // Tower has a host key of each type (RSA, ECDSA and Ed25519), and known_hosts may hold one of them: a
 // single ssh connection leaves it the Ed25519 one alone. Tower is asked for a key of a type the file
 // has for its address, however the line names it, and a key it does not hold is refused all the same.
@@ -467,6 +463,10 @@ func TestSSHAsksForAHostKeyKnownHostsHas(t *testing.T) {
 	}
 }
 
+// A connection whose transport has ended is no longer handed out: once the runner has seen the end,
+// the next Run dials a fresh connection. A Run that comes sooner opens on the dead connection, which
+// x/crypto/ssh fails at once, even for an open sent as the transport ends, and then dials a fresh
+// one. Either way the Run takes well under the open timer and dials once.
 func TestSSHReconnectsAfterDrop(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
