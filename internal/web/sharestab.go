@@ -482,13 +482,44 @@ func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChan
 	if back != nil && errors.As(err, &rejected) {
 		err = s.takeBack(ctx, st, ch, *back, smbWas, smb, err)
 	}
-	switch {
-	case serr != nil && err != nil:
-		err = fmt.Errorf("%w; %w", serr, err)
-	case serr != nil:
-		err = serr
+	if ch.Value == "" && (serr != nil || err != nil) {
+		return "", s.halfUnshared(st, ch, smb, nfs, swarn, serr, err)
 	}
 	return noted(swarn) + noted(warn), err
+}
+
+// halfUnshared is the error of an unshare that serr kept from writing smb, the SMB file, or nerr nfs,
+// the exports: with what each protocol does now, as the row that would show it is gone with the
+// record, and what the SMB run warned of. A protocol the share was not served by is left out.
+func (s *Server) halfUnshared(st *tower.State, ch tower.ShareChange, smb, nfs, swarn string, serr, nerr error) error {
+	name := policy.ShareRecord(st, ch.Holder, ch.Key).Name()
+	var unseen *runner.Unseen
+	err := cmp.Or(serr, nerr)
+	if serr != nil && nerr != nil {
+		err = fmt.Errorf("%w; %w", serr, nerr)
+	}
+	var now []string
+	state := func(served bool, proto, does, may, file string, err error) {
+		switch {
+		case !served:
+			return
+		case err == nil:
+			now = append(now, proto+" has ended")
+			return
+		case errors.As(err, &unseen):
+			does = may
+		}
+		now = append(now, proto+" "+does+" until "+cond(s.opt.ShareRepair, "the repair sweep", "a share change")+" writes the "+file)
+	}
+	state(slices.ContainsFunc(tower.SMBNarrowed(st.Shares.SMBText, smb), func(n string) bool { return strings.EqualFold(n, name) }),
+		"SMB", "still serves it", "may still serve it", "SMB file", serr)
+	exported := func(text string) bool { return strings.Contains("\n"+text, "\n\""+ch.Folder+"\" ") }
+	state(exported(st.Shares.NFSText) && !exported(nfs), "NFS", "still exports "+ch.Folder, "may still export "+ch.Folder, "exports file", nerr)
+	stands := name + cond(errors.As(serr, &unseen), " may be", " is") + " unshared"
+	if len(now) > 0 {
+		stands += ": " + strings.Join(now, "; ")
+	}
+	return fmt.Errorf("%w; %s%s", err, stands, noted(swarn))
 }
 
 // nothingRan is true for a share run that changed nothing: another action holds Tower's lock, the

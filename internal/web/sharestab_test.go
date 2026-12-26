@@ -732,6 +732,69 @@ func TestSharesUnshareEndsNFSWhenSMBFails(t *testing.T) {
 	}
 }
 
+// An unshare that could not write one of the files says what stands: the row that would is gone with
+// the record. What did not get its file still serves the folder, until who writes it; an SMB run
+// that warned of the folder's mode is on the page as well, and once on the audit line.
+func TestSharesUnshareSaysWhatStillServes(t *testing.T) {
+	const (
+		mode     = "/mnt/hdd/tank does not get back its mode from before: chmod 755: Read-only file system"
+		smbStays = "SMB still serves it until the repair sweep writes the SMB file"
+		nfsStays = "NFS still exports /mnt/hdd/tank until the repair sweep writes the exports file"
+	)
+	ok, warned := runner.Result{}, runner.Result{Stderr: []byte("WARN: " + mode + "\n")}
+	noFile := runner.Result{Exit: 1, Stderr: []byte("FAILED: cannot write it")}
+	both := towertest.ShareRecordsOut
+	smbOnly := strings.Replace(both, " nfs=rw clients=192.0.2.0/24", "", 1)
+	nfsOnly := strings.Replace(both, " smb=guest-ro users=studio", "", 1)
+	noNFS := strings.Replace(nfsUp, towertest.NFSFileText, "", 1)
+	noSMB := strings.Replace(nfsUp, towertest.SMBFileText[strings.Index(towertest.SMBFileText, "[tank]"):], "", 1)
+	for name, c := range map[string]struct {
+		records, probe string
+		smb, nfs       runner.Result
+		smbErr, nfsErr error // in the result's place
+		noSweep        bool
+		says           string
+	}{
+		"no exports file":                       {both, nfsUp, ok, noFile, nil, nil, false, "; tank is unshared: SMB has ended; " + nfsStays},
+		"no exports file, no sweep":             {both, nfsUp, ok, noFile, nil, nil, true, "; tank is unshared: SMB has ended; NFS still exports /mnt/hdd/tank until a share change writes the exports file"},
+		"no exports file, nor the mode back":    {both, nfsUp, warned, noFile, nil, nil, false, "; tank is unshared: SMB has ended; " + nfsStays + "; " + mode},
+		"no exports file, never SMB":            {nfsOnly, noSMB, ok, noFile, nil, nil, false, "; tank is unshared: " + nfsStays},
+		"no exports file, which had nothing":    {smbOnly, noNFS, ok, noFile, nil, nil, false, "; tank is unshared: SMB has ended"},
+		"Tower busy for the exports":            {both, nfsUp, ok, runner.Result{Exit: tower.BusyExit}, nil, nil, false, "; tank is unshared: SMB has ended; " + nfsStays},
+		"the end of the exports write not seen": {both, nfsUp, ok, ok, nil, linkLost, false, "; tank is unshared: SMB has ended; NFS may still export /mnt/hdd/tank until the repair sweep writes the exports file"},
+		"no SMB file":                           {both, nfsUp, noFile, ok, nil, nil, false, "; tank is unshared: " + smbStays + "; NFS has ended"},
+		"no SMB file, never NFS":                {smbOnly, noNFS, noFile, ok, nil, nil, false, "; tank is unshared: " + smbStays},
+		"neither file":                          {both, nfsUp, noFile, noFile, nil, nil, false, "; tank is unshared: " + smbStays + "; " + nfsStays},
+		"unreadable, its folder another's too": {"hdd/tank\ttowerui:share:tank\tgarbage\nhdd/tank\ttowerui:share:zz\tname=zz path=. nfs=rw clients=192.0.2.0/24\n", nfsUp, ok, noFile, nil, nil, false,
+			"; tank is unshared: SMB has ended"},
+		"the end of the SMB run not seen": {both, nfsUp, ok, ok, linkLost, nil, false, "; tank may be unshared: SMB may still serve it until the repair sweep writes the SMB file; NFS has ended"},
+	} {
+		ts := newTestServer(t)
+		ts.opt.ShareRepair = !c.noSweep
+		ts.fake.Set(runner.Result{Stdout: []byte(c.records)}, tower.ArgvShareRecords...)
+		setProbe(ts, c.probe)
+		allFoldersThere(ts)
+		prev := ts.fake.Func
+		ts.fake.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
+			switch {
+			case len(argv) < 9 || argv[7] != "towerui-share":
+				return prev(ctx, argv)
+			case argv[8] == "smb":
+				return c.smb, true, c.smbErr
+			}
+			return c.nfs, true, c.nfsErr
+		}
+		e := errOf(t, ts.do("POST", "/shares/unshare", url.Values{"holder": {"hdd/tank"}, "key": {"tank"}}, true))
+		if !strings.HasSuffix(e, c.says) {
+			t.Errorf("%s: the page says\n%q, want at its end\n%q", name, e, c.says)
+		}
+		result := cond(c.smbErr != nil || c.nfsErr != nil, "unknown: ", "failed: ")
+		if audits(ts, "password unshare tank on hdd/tank -> "+result+e) != 1 {
+			t.Errorf("%s: not audited so: %q", name, shownCalls(ts.fake.Calls()))
+		}
+	}
+}
+
 // An edit whose SMB run fails stops there: its record is written, or not, and the sweep writes both
 // files from it. When Tower rejects its exports and the way back cannot put the folder's mode back,
 // that is said, not that the mode is as it was.
