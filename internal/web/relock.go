@@ -181,11 +181,11 @@ func (s *Server) relockFrom(ctx context.Context, st *tower.State) {
 		switch {
 		case err == nil:
 			s.relock.forget(ds)
-			tower.Audit(cctx, s.opt.Runner, "sweep", "lock", ds, "ok")
+			s.auditSweep(ctx, "lock", ds, "ok")
 		case busy:
 			log.Printf("relock %s: %v", ds, err)
 		case s.relock.firstFailure(ds):
-			tower.Audit(cctx, s.opt.Runner, "sweep", "lock", ds, "failed: "+err.Error())
+			s.auditSweep(ctx, "lock", ds, "failed: "+err.Error())
 		default:
 			log.Printf("relock %s: still failing: %v", ds, err)
 		}

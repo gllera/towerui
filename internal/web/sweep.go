@@ -103,14 +103,22 @@ func (s *Server) repairFrom(ctx context.Context, st *tower.State) {
 		switch {
 		case err == nil:
 			s.repair.written(proto)
-			tower.Audit(cctx, s.opt.Runner, "sweep", "share-repair", proto, "ok")
+			s.auditSweep(ctx, "share-repair", proto, "ok")
 		case s.repair.firstFailure(proto, want, now, errors.As(err, &rejected)):
-			tower.Audit(cctx, s.opt.Runner, "sweep", "share-repair", proto, "failed: "+err.Error())
+			s.auditSweep(ctx, "share-repair", proto, "failed: "+err.Error())
 		default:
 			log.Printf("share-repair %s: still failing: %v", proto, err)
 		}
 		cancel()
 	}
+}
+
+// auditSweep is audit for a sweep, its user "sweep", with a context of its own too: the command it
+// reports may have used up the one it ran on.
+func (s *Server) auditSweep(ctx context.Context, action, target, result string) {
+	ctx, cancel := detach(ctx, 10*time.Second)
+	defer cancel()
+	tower.Audit(ctx, s.opt.Runner, "sweep", action, target, result)
 }
 
 // dueRepairs lists the protocols whose file on Tower differs from the render, among those

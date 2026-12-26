@@ -3,11 +3,13 @@ package web
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log"
 	"net/url"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/gllera/towerui/internal/runner"
@@ -235,6 +237,49 @@ func TestRelockAuditsARepeatedFailureOnce(t *testing.T) {
 	ts.fake.Set(runner.Result{}, locked(tower.ArgvUnloadKey(puckDisk)...)...)
 	if !sweep(ts, time.Hour+5*time.Minute) || !audited(ts, "sweep lock "+puckDisk+" -> ok") {
 		t.Fatal("the success after the failures is not audited")
+	}
+}
+
+// A sweep's command that uses up its whole budget still has its outcome logged on Tower: the audit has a
+// context of its own, as an action's has. The bubble's clock makes the budget's minute pass at once.
+func TestSweepsAuditACommandThatUsedUpItsTime(t *testing.T) {
+	parallel(t)
+	for name, c := range map[string]struct {
+		argv  []string
+		sweep func(ts *testServer)
+		line  string
+	}{
+		"relock": {locked(tower.ArgvUnloadKey(puckDisk)...), func(ts *testServer) {
+			setKey(ts, "available")
+			setJob(ts, noJob)
+			sweep(ts, 0)
+			sweep(ts, time.Hour)
+		}, "sweep lock " + puckDisk + " -> "},
+		"share repair": {folderArgv("smb", "", "", "", "", "", tower.ModeKeep, false, ""), func(ts *testServer) {
+			setProbe(ts, staleSMB)
+			ts.repairOnce(context.Background())
+		}, "sweep share-repair smb -> "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ts := newTestServer(t)
+				var told []string // what logger was given a live context for
+				ts.fake.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
+					switch {
+					case slices.Equal(argv, c.argv):
+						<-ctx.Done()
+						return runner.Result{}, true, fmt.Errorf("%w: %v", runner.ErrTransport, ctx.Err())
+					case argv[0] == "logger" && ctx.Err() == nil:
+						told = append(told, argv[3])
+					}
+					return runner.Result{}, argv[0] == "logger", nil
+				}
+				c.sweep(ts)
+				if len(told) != 1 || !strings.HasPrefix(told[0], c.line) {
+					t.Fatalf("logged on Tower: %q, want one line %q…", told, c.line)
+				}
+			})
+		})
 	}
 }
 
