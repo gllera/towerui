@@ -420,12 +420,12 @@ func ownerID(st *tower.State, owner string) string {
 // and folder, the holder's base (st.MountBase), the mode action, create, the owner and the share
 // whose clients are cut off), then for NFS with the file alone, each file rendered from st with ch
 // applied and written where st's probe read it (an exports file behind the records twice: as
-// recorded, then with ch). A failed SMB run stops there, and the NFS file is
-// left to the sweep; an unshare goes on, as its record may be gone, and the row to try it again
-// from. back undoes the change when Tower rejects its exports (takeBack); nil for an
-// unshare, which nothing undoes. While Tower serves no SMB the first run is the record alone
-// (smbFile): the sweep writes the file once it does. note is what the message and the audit line
-// add: what the runs warn of, "" for nothing.
+// recorded, then with ch). A failed SMB run stops there, and the NFS file is left to the sweep; an
+// unshare goes on, as its record may be gone, and the row to try it again from. back undoes the
+// change when Tower rejects its exports (takeBack), and is not used when ch leaves them as they
+// are; nil for an unshare, which nothing undoes. While Tower serves no SMB the first run is the
+// record alone (smbFile): the sweep writes the file once it does. note is what the message and the
+// audit line add: what the runs warn of, "" for nothing.
 func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChange, mode string, create bool, owner, cutOff string, back *shareBack) (note string, err error) {
 	base := st.MountBase(ch.Holder)
 	smb, err := tower.RenderFolderShares(st, "smb", &ch)
@@ -440,6 +440,13 @@ func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChan
 	if err != nil {
 		return "", err
 	}
+	nfsWas, err := tower.RenderFolderShares(st, "nfs", nil)
+	if err != nil {
+		return "", err
+	}
+	if nfs == nfsWas {
+		back = nil // the exports have nothing of ch: whatever Tower says of them is not its fault
+	}
 	ctx, cancel := detached(r, 120*time.Second)
 	defer cancel()
 	swarn, serr := tower.ShareFolder(ctx, s.opt.Runner, "smb", ch.Holder, ch.Key, ch.Value, smbFile(st), ch.Folder, base, mode, create, owner, ownClients(st, cutOff, smbWas, smb), false, smb)
@@ -452,8 +459,8 @@ func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChan
 	// The script tells this change's bad export from another share's by what the file before it
 	// draws: one that is behind the records (a bad export it lacks) is brought up to them first, as
 	// the sweep would.
-	if was, werr := tower.RenderFolderShares(st, "nfs", nil); back != nil && werr == nil && was != st.Shares.NFSText {
-		if _, werr := writeNFS(false, was); werr != nil {
+	if back != nil && nfsWas != st.Shares.NFSText {
+		if _, werr := writeNFS(false, nfsWas); werr != nil {
 			log.Printf("share exports as recorded: %v", werr)
 		}
 	}

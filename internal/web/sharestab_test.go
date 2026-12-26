@@ -282,19 +282,19 @@ func TestSharesNew(t *testing.T) {
 	value := "name=New path=New smb=guest-rw"
 	smb := folderArgv("smb", "hdd/tank", "new", value, "/mnt/hdd/tank/New", "/mnt/hdd/tank", tower.ModeWritable, true, "65534:100")
 	ts.fake.Set(runner.Result{}, smb...)
-	ts.fake.Set(runner.Result{}, takingBack(nfsFileOnly)...)
+	ts.fake.Set(runner.Result{}, nfsFileOnly...)
 	w := ts.do("POST", "/shares/new", url.Values{"name": {"New"}, "path": {"/mnt/hdd/tank/New"}, "smb_on": {"1"}, "access": {"guest-rw"}, "browseable": {"1"}}, true)
 	if errOf(t, w) != "" {
 		t.Fatalf("err %q calls %q", errOf(t, w), ts.fake.Calls())
 	}
-	if got := shareScripts(ts); len(got) != 2 || !slices.Equal(got[0], smb) || !slices.Equal(got[1], takingBack(nfsFileOnly)) {
+	if got := shareScripts(ts); len(got) != 2 || !slices.Equal(got[0], smb) || !slices.Equal(got[1], nfsFileOnly) {
 		t.Fatalf("share scripts %q, want the SMB run with the record then the NFS file alone", got)
 	}
 	if text := string(ts.fake.Stdin(smb...)); !strings.Contains(text, "[Frames]\n") || !strings.Contains(text, "[tank]\n") ||
 		!strings.Contains(text, "[New]\n\tpath = /mnt/hdd/tank/New\n\tforce user = nobody\n\tforce group = users\n\tguest ok = yes\n\tread only = no\n") {
 		t.Fatalf("smb text:\n%s", text)
 	}
-	if text := string(ts.fake.Stdin(takingBack(nfsFileOnly)...)); text != towertest.NFSFileText {
+	if text := string(ts.fake.Stdin(nfsFileOnly...)); text != towertest.NFSFileText {
 		t.Fatalf("nfs text:\n%s", text)
 	}
 	if u, _ := url.Parse(location(w)); u.Path != "/shares" || u.Query().Get("msg") != "New shared: /mnt/hdd/tank/New" {
@@ -309,6 +309,7 @@ func TestSharesNew(t *testing.T) {
 	value = "name=Music path=Music owner=anne smb=guest-ro nfs=ro clients=*"
 	smb = folderArgv("smb", "hdd/tank", "music", value, "/mnt/hdd/tank/Music", "/mnt/hdd/tank", tower.ModeKeep, true, "1004:100")
 	ts.fake.Set(runner.Result{}, smb...)
+	ts.fake.Set(runner.Result{}, takingBack(nfsFileOnly)...)
 	w = ts.do("POST", "/shares/new", url.Values{"name": {"Music"}, "path": {"/mnt/hdd/tank/Music/"}, "owner": {"anne"}, "smb_on": {"1"}, "access": {"guest-ro"},
 		"browseable": {"1"}, "nfs_on": {"1"}, "clients": {"*"}, "nfs_access": {"ro"}}, true)
 	if errOf(t, w) != "" || runs(ts, smb) == 0 {
@@ -389,13 +390,13 @@ func TestSharesEdit(t *testing.T) {
 	value := "name=Frames path=Gallery%20Frames smb=guest-rw comment=Family+photos"
 	smb := folderArgv("smb", "hdd/studio", "frames", value, "/mnt/hdd/studio/Gallery Frames", "/mnt/hdd/studio", tower.ModeWritable, true, "65534:100")
 	ts.fake.Set(runner.Result{}, smb...)
-	ts.fake.Set(runner.Result{}, takingBack(nfsFileOnly)...)
+	ts.fake.Set(runner.Result{}, nfsFileOnly...)
 	// The name is the share's as recorded.
 	w := ts.do("POST", "/shares/edit", url.Values{"holder": {"hdd/studio"}, "key": {"frames"}, "smb_on": {"1"}, "access": {"guest-rw"}, "comment": {" Family photos "}, "browseable": {"1"}}, true)
 	if errOf(t, w) != "" {
 		t.Fatalf("err %q calls %q", errOf(t, w), ts.fake.Calls())
 	}
-	if got := shareScripts(ts); len(got) != 2 || !slices.Equal(got[0], smb) || !slices.Equal(got[1], takingBack(nfsFileOnly)) {
+	if got := shareScripts(ts); len(got) != 2 || !slices.Equal(got[0], smb) || !slices.Equal(got[1], nfsFileOnly) {
 		t.Fatalf("share scripts %q", got)
 	}
 	if text := string(ts.fake.Stdin(smb...)); !strings.Contains(text, "[Frames]\n\tpath = /mnt/hdd/studio/Gallery Frames\n\tcomment = Family photos\n") {
@@ -984,6 +985,30 @@ func TestSharesRejectedExportsTakeTheChangeBack(t *testing.T) {
 	want := folderArgv("smb", "hdd/tank", "tank", "name=tank path=. nfs=ro clients=192.0.2.0/24", dir, dir, tower.ModeRestore, false, "")
 	if got := shareScripts(ts); len(got) != 3 || !slices.Equal(got[2], want) {
 		t.Errorf("runs %q", shownCalls(got))
+	}
+}
+
+// A change that leaves the exports as they are is not undone when they cannot be written: nothing
+// in them is its own. The failure is still said, and nobody is told the share is taken back.
+func TestSharesKeepAChangeTheExportsDoNotHave(t *testing.T) {
+	for name, c := range map[string]struct {
+		path string
+		form url.Values
+	}{
+		"a new SMB share": {"/shares/new", url.Values{"name": {"New"}, "path": {"/mnt/hdd/tank/New"}, "smb_on": {"1"}, "access": {"guest-ro"}, "browseable": {"1"}}},
+		"a comment on a share with both": {"/shares/edit", url.Values{"holder": {"hdd/tank"}, "key": {"tank"}, "smb_on": {"1"}, "access": {"guest-ro"}, "users": {"studio"}, "comment": {"x"}, "browseable": {"1"},
+			"nfs_on": {"1"}, "nfs_access": {"rw"}, "clients": {"192.0.2.0/24"}}},
+	} {
+		ts := newTestServer(t)
+		setProbe(ts, nfsUp)
+		answerExports(ts, runner.Result{Exit: 1, Stderr: []byte("FAILED: cannot write /var/lib/nfs/shares.exports.tmp")})
+		w := ts.do("POST", c.path, c.form, true)
+		if got := shareScripts(ts); len(got) != 2 || !slices.Equal(got[1], nfsFileOnly) {
+			t.Errorf("%s: runs %q", name, shownCalls(got))
+		}
+		if e := errShown(t, w); !strings.Contains(e, "cannot write /var/lib/nfs/shares.exports.tmp") || strings.Contains(e, "taken back") || strings.Contains(e, "as it was") {
+			t.Errorf("%s: %q", name, e)
+		}
 	}
 }
 
