@@ -47,10 +47,13 @@ only_mounts_of() { # DS DIR: nothing is mounted at DIR or below it but DS, what 
 	# as the kernel writes them there: no symlink in a path, and a space as \040
 	_dir=$(printf '%s/%s' "${_dir%/}" "${2##*/}" | sed 's/ /\\040/g')
 	_ds=$(printf '%s' "$1" | sed 's/ /\\040/g')
+	only_mounts_in "$_dir"
+}
+only_mounts_in() { # DIR, as the kernel writes it: only_mounts_of's search, for the dataset $_ds
 	_n=0
 	while read -r _ _ _ _root _at _rest; do
 		_n=1
-		case $_at in "$_dir" | "$_dir"/*) ;; *) continue ;; esac
+		case $_at in "$1" | "$1"/*) ;; *) continue ;; esac
 		_src=${_rest#* - * } _src=${_src%% *}
 		# a folder of DS mounted somewhere (its root is not /) is no mount zfs undoes
 		[ -z "$_ds" ] || [ "$_root" != / ] || case $_src in "$_ds" | "$_ds"/* | "$_ds"@*) continue ;; esac
@@ -59,6 +62,13 @@ only_mounts_of() { # DS DIR: nothing is mounted at DIR or below it but DS, what 
 	done < "$R/proc/self/mountinfo"
 	[ "$_n" = 1 ] || return 1
 	mnt=
+}
+only_own_mounts() { # after only_mounts_of DS DIR, the same wherever DS and what is below it are mounted: zfs destroys neither with another mount in it
+	while read -r _ _ _ _root _own _rest; do
+		[ "$_root" = / ] || continue
+		_src=${_rest#* - * } _src=${_src%% *}
+		case $_src in "$_ds" | "$_ds"/*) only_mounts_in "$_own" || return 1 ;; esac
+	done < "$R/proc/self/mountinfo"
 }
 rm_tree() { # DIR: rm -rf, never into what is mounted at DIR or below it, whose files are not the VM's; $e says why not
 	only_mounts_of "" "$1" || { e=$mnt; return 1; }
@@ -430,13 +440,14 @@ func DefineVM(ctx context.Context, r runner.Runner, name, stamp, xml string) (ba
 // that on a fresh read, but towerui's in-process lock does not keep out a VM started by hand or by
 // another towerui instance meanwhile, and undefining a running domain only makes it transient. It
 // refuses while anything that is not the VM's is mounted in its directory or its TPM state's, whose
-// files the removal would take, and when the TPM state's is a link, since virsh undefine --tpm empties
-// what it points to. It refuses too while the nightly backup runs, and keeps it from
-// starting until the script ends: zfs destroys no snapshot being sent, so the domain would go and its
-// disk stay, and promotes no clone of a dataset with one.
+// files the removal would take, or in a dataset of its own mounted elsewhere, which zfs would then not
+// destroy, and when the TPM state's is a link, since virsh undefine --tpm empties what it points to. It
+// refuses too while the nightly backup runs, and keeps it from starting until the script ends: zfs
+// destroys no snapshot being sent, so the domain would go and its disk stay, and promotes no clone of
+// a dataset with one.
 const deleteChecks = `state=$(virsh domstate "$VM")
 [ "$state" = "shut off" ] || refuse "$VM is not shut off${state:+ ($state)}; shut it off and delete it again"
-only_mounts_of "$DS" "$R$DIR" || refuse "$mnt"
+only_mounts_of "$DS" "$R$DIR" && only_own_mounts || refuse "$mnt"
 [ -z "$TPM" ] || [ ! -L "$R$TPM" ] || refuse "$TPM is a link, and virsh undefine would empty the directory it points to; replace it with that directory, or remove it, first"
 [ -z "$TPM" ] || only_mounts_of "" "$R$TPM" || refuse "$mnt"
 ` + notDuringBackup
@@ -580,12 +591,13 @@ func listSnapTxg(ctx context.Context, r runner.Runner, ds string) ([]SnapTxg, er
 // deleteChecks, so that a delete that is refused leaves the VM its snapshots) and the snapshots that
 // the promote moved onto the clone (older than the clone's origin: the deleted VM's own history,
 // protected ones included) are destroyed there, each command under Tower's lock on its own; then
-// deleteScript, under the lock once, makes the checks again and removes the domain with its NVRAM and TPM state, its datasets and its directory; its NVRAM path
-// is kept when another VM names it, which the delete's policy checks only for the VM's own <nvram>,
-// so a VM with none would otherwise take another's UEFI variables with it. steps names
-// what ran, in words, for the failure message, the script's steps as it printed them, so the
-// failed one is last; none when nothing ran (the script refused, another action held Tower's lock, or
-// Tower could not be reached, and there was no clone). A failure stops the sequence.
+// deleteScript, under the lock once, makes the checks again and removes the domain with its NVRAM and
+// TPM state, its datasets and its directory; its NVRAM path is kept when another VM names it, which
+// the delete's policy checks only for the VM's own <nvram>, so a VM with none would otherwise take
+// another's UEFI variables with it. steps names what ran, in words, for the failure message, the
+// script's steps as it printed them, so the failed one is last; none when nothing ran (a script
+// refused, another action held Tower's lock, or Tower could not be reached, before anything was
+// done). A failure stops the sequence.
 func DeleteVM(ctx context.Context, r runner.Runner, st *State, name string) (steps []string, err error) {
 	ds := VMDataset(name)
 	uuid := ""

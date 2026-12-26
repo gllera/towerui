@@ -321,8 +321,8 @@ func isDisk(p tower.HostPath) bool { return p.Kind == "disk" }
 //
 // SAFETY: [VM-7, VM-8] Delete needs the VM shut off, every disk in its own tree (nvme/vms/<name>),
 // no other VM using that tree, none with a disk or path towerui cannot place and no other dataset
-// mounted in the VM's directory, and removes the definition, NVRAM, TPM state and everything under
-// nvme/vms/<name>; [vms] protected names VMs that are never deleted from the UI. (The typed name and
+// mounted in the VM's directory or in its own datasets, and removes the definition, NVRAM, TPM state
+// and everything under nvme/vms/<name>; [vms] protected names VMs that are never deleted from the UI. (The typed name and
 // that no snapshot under nvme/vms/<name> is held are the handler's, the re-check on Tower that the VM
 // is shut off and nothing else is mounted there is tower.ArgvDeleteTail's script; that its <nvram>
 // and any <varstore> are its own is this function's own, which docs/SAFETY.md does not spell out.)
@@ -341,10 +341,19 @@ func CanDelete(st *tower.State, name string, protected []string) error {
 		return refuse("%s is %s; shut it off before deleting it", name, vm.State)
 	}
 	home, dir := tower.VMDataset(name), tower.VMDir(name)
+	goes := []string{dir} // and where its own datasets are mounted, if elsewhere: zfs destroys none with another mounted in it
 	for _, d := range st.Datasets {
+		if tower.Within(d.Name, home) && d.MountedOn != "" {
+			goes = append(goes, d.MountedOn)
+		}
+	}
+	for _, d := range st.Datasets {
+		if tower.Within(d.Name, home) {
+			continue
+		}
 		for _, p := range []string{d.MountedOn, d.Mountpoint} { // one not mounted now may be by then
-			if tower.Within(p, dir) && !tower.Within(d.Name, home) {
-				return refuse("%s mounts at %s, in %s, which goes with %s; give it another mountpoint first", d.Name, p, dir, name)
+			if i := slices.IndexFunc(goes, func(g string) bool { return tower.Within(p, g) }); i >= 0 {
+				return refuse("%s mounts at %s, in %s, which goes with %s; give it another mountpoint first", d.Name, p, goes[i], name)
 			}
 		}
 	}

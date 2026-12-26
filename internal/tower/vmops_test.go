@@ -1058,6 +1058,43 @@ func TestDeleteTailRefusesAForeignMount(t *testing.T) {
 
 // The VM's own mounts, its datasets' and their snapshots', stand in no delete's way: the destroy
 // takes them. Nor does what is mounted beside its directory.
+// The VM's own dataset may be mounted elsewhere, and zfs does not destroy it while another one is
+// mounted in there: the delete is refused before the undefine, at a promote too.
+func TestDeleteRefusesAForeignMountInItsOwnDataset(t *testing.T) {
+	const own = "mnt/nvme/else where"
+	for name, c := range map[string]struct{ ownDS, source, dir, at, want string }{
+		"a dataset":                  {"nvme/vms/old", "nvme/films", "/", own + "/films", "nvme/films is mounted at /" + own + "/films"},
+		"a dataset over it":          {"nvme/vms/old", "nvme/films", "/", own, "nvme/films is mounted at /" + own},
+		"in a dataset below its":     {"nvme/vms/old/data", "nvme/my films", "/", own + "/a/b", "nvme/my films is mounted at /" + own + "/a/b"},
+		"a folder bound in it":       {"nvme/vms/old", "nvme", "/data", own + "/data", "nvme is mounted at /" + own + "/data"},
+		"its own, below":             {"nvme/vms/old", "nvme/vms/old/data", "/", own + "/data", ""},
+		"beside it, the name longer": {"nvme/vms/old", "nvme/films", "/", own + ".v2/films", ""},
+		"in another VM's":            {"nvme/vms/old.v2", "nvme/films", "/", own + "/films", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, calls := deleteTailRoot(t)
+			addMount(t, root, c.ownDS, "/", own)
+			addMount(t, root, c.source, c.dir, c.at)
+			for script, argv := range map[string][]string{"promote": tower.ArgvPromote("nvme/vms/new", "old", oldUUID), "tail": tower.ArgvDeleteTail("old", oldUUID, false)} {
+				if script == "tail" && c.want == "" {
+					continue
+				}
+				res, err := runner.Local{}.Run(context.Background(), argv, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := strings.ReplaceAll(string(res.Stderr), root, "")
+				if c.want == "" && (res.Exit != 0 || got != "") || c.want != "" && (res.Exit != 2 || !strings.HasPrefix(got, "REFUSED: "+c.want+":")) {
+					t.Errorf("%s: exit %d stderr %q", script, res.Exit, got)
+				}
+			}
+			if c.want != "" && (strings.Contains(calls(), "zfs promote") || strings.Contains(calls(), "undefine")) {
+				t.Errorf("calls:\n%s", calls())
+			}
+		})
+	}
+}
+
 func TestDeleteTailWithItsOwnMounts(t *testing.T) {
 	root, _ := deleteTailRoot(t)
 	for at, source := range map[string]string{oldDir: "nvme/vms/old", oldDir + "/data": "nvme/vms/old/data", oldDir + "/.zfs/snapshot/ui-1": "nvme/vms/old@ui-1",

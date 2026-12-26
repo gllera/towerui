@@ -374,6 +374,29 @@ func TestCanDeleteSparesAnotherVMsISO(t *testing.T) {
 	}
 }
 
+// The VM's own dataset may be mounted elsewhere: one mounted in there keeps zfs from destroying it,
+// once the definition is gone.
+func TestCanDeleteSparesADatasetMountedInTheVMsOwn(t *testing.T) {
+	const own, at = "nvme/vms/Desktop 11/data", "/mnt/nvme/elsewhere"
+	for name, c := range map[string]struct {
+		own, other tower.Dataset
+		want       string
+	}{
+		"mounted in it":                {tower.Dataset{Name: own, Mountpoint: at, MountedOn: at}, tower.Dataset{Name: "nvme/films", Mountpoint: at + "/films", MountedOn: at + "/films"}, "nvme/films mounts at " + at + "/films, in " + at + ", which goes with Desktop 11; give it another mountpoint first"},
+		"would be, by its mountpoint":  {tower.Dataset{Name: own, Mountpoint: at, MountedOn: at}, tower.Dataset{Name: "nvme/films", Mountpoint: at + "/films"}, "nvme/films mounts at " + at + "/films, in " + at},
+		"its own mounted by hand":      {tower.Dataset{Name: own, Mountpoint: "legacy", MountedOn: at}, tower.Dataset{Name: "nvme/films", Mountpoint: at + "/films", MountedOn: at + "/films"}, "nvme/films mounts at " + at + "/films, in " + at},
+		"its own not mounted":          {tower.Dataset{Name: own, Mountpoint: at}, tower.Dataset{Name: "nvme/films", Mountpoint: at + "/films", MountedOn: at + "/films"}, ""},
+		"its own":                      {tower.Dataset{Name: own, Mountpoint: at, MountedOn: at}, tower.Dataset{Name: own + "/x", Mountpoint: at + "/x", MountedOn: at + "/x"}, ""},
+		"beside it, the name longer":   {tower.Dataset{Name: own, Mountpoint: at, MountedOn: at}, tower.Dataset{Name: "nvme/films", Mountpoint: at + ".v2/films", MountedOn: at + ".v2/films"}, ""},
+		"neither has a mountpoint":     {tower.Dataset{Name: own, Mountpoint: "none"}, tower.Dataset{Name: "nvme/films", Mountpoint: "none"}, ""},
+		"it is in the other, not over": {tower.Dataset{Name: own, Mountpoint: "/mnt/nvme/films/x", MountedOn: "/mnt/nvme/films/x"}, tower.Dataset{Name: "nvme/films", Mountpoint: "/mnt/nvme/films", MountedOn: "/mnt/nvme/films"}, ""},
+	} {
+		st := scene()
+		st.Datasets = append(st.Datasets, c.own, c.other)
+		t.Run(name, func(t *testing.T) { allowed(t, CanDelete(st, "Desktop 11", protectedVMs), c.want) })
+	}
+}
+
 // A dataset outside the VM's tree that is mounted in the VM's directory, or would be once it is mounted,
 // would lose its files with the directory: it stops the delete, whatever dataset the VM has.
 func TestCanDeleteSparesADatasetMountedInTheVMsDirectory(t *testing.T) {
