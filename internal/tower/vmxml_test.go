@@ -658,7 +658,7 @@ func TestParseDomainXMLCleansDiskSources(t *testing.T) {
 		{Device: "disk", Source: "/dev/zvol/nvme/vms/puck/disk0", Target: "hdc"},
 		{Device: "disk", Source: "/mnt/nvme/data/small.img", Target: "vdb"},
 		{Device: "disk", Source: "/mnt/hdd/tank/x.img", Target: "vdc"},
-		{Device: "cdrom", Source: "", Target: "hda"},
+		{Device: "cdrom", Source: "", Target: "hda", Empty: true},
 	}
 	if !slices.Equal(vm.Disks, want) {
 		t.Fatalf("disks %+v, want %+v", vm.Disks, want)

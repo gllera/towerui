@@ -114,7 +114,7 @@ func TestRestartOfAVMThatABootWouldNotFindWhole(t *testing.T) {
 		t.Errorf("err %q calls %q", errOf(t, w), ts.fake.Calls())
 	}
 	holds(t, hostPanel(t, ts), []string{
-		"Restart: puck.v2 is running and does not start with Tower; shut it off first (it cannot be started again after the boot: puck.v2&#39;s CD-ROM /root/a.iso is not on a known dataset",
+		"Restart: puck.v2 is running and does not start with Tower; shut it off first (it cannot be started again after the boot: puck.v2&#39;s CD-ROM /root/a.iso is not on a known dataset, so towerui cannot tell whether it is there when Tower starts its VMs)",
 	}, []string{`action="/tower/restart"`, `name="start"`})
 }
 

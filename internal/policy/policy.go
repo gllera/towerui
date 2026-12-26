@@ -160,9 +160,10 @@ func CanStart(st *tower.State, name string) error {
 //
 // SAFETY: [VM-2] Autostart can be switched on only for a VM whose disk is not encrypted (the key is
 // never loaded at boot) and which opens nothing on hdd, on an encrypted dataset or on no dataset
-// towerui knows (notThereAtBoot), and, for a VM that passes through a PCI device, only while no
-// other VM that passes through the same device (or another function of its card) autostarts and
-// every other VM could be read (one that could not may autostart with it).
+// towerui knows, where it cannot tell whether that is there when Tower starts its VMs
+// (notThereAtBoot), and, for a VM that passes through a PCI device, only while no other VM that
+// passes through the same device (or another function of its card) autostarts and every other VM
+// could be read (one that could not may autostart with it).
 func CanAutostart(st *tower.State, name string, on bool) error {
 	vm, err := vmOrRefuse(st, name)
 	if err != nil {
@@ -192,21 +193,22 @@ func CanAutostart(st *tower.State, name string, on bool) error {
 // notThereAtBoot refuses a VM that opens something libvirt cannot find when it starts the VMs of a
 // boot: a file, CD-ROMs included, or a shared folder on the pool hdd, which towerOS imports in the
 // background once libvirtd is up, or on an encrypted dataset, whose key no boot loads. A path
-// towerui cannot place (tower.State.Place) may be either under another name, or on Tower's root,
-// which is in memory and new at every boot; only /var/lib/libvirt is there, which towerOS mounts
-// from nvme before libvirtd. A disk on an encrypted dataset is the caller's to refuse, in its own
-// words.
+// towerui cannot place (tower.State.Place) it refuses too, since it cannot tell whether that is
+// there: a /dev/zdN may be an encrypted zvol, a file may be on Tower's root, which is in memory and
+// new at every boot, and a whole disk, Tower's CD drive or a network image may well be there. Only
+// /var/lib/libvirt is known to be, which towerOS mounts from nvme before libvirtd. An empty drive
+// opens nothing. A disk on an encrypted dataset is the caller's to refuse, in its own words.
 func notThereAtBoot(st *tower.State, vm *tower.VM) error {
 	paths := vm.HostPaths()
 	for _, d := range vm.Disks {
-		if d.Device == "cdrom" && d.Source != "" {
-			paths = append(paths, tower.HostPath{Kind: "CD-ROM", Path: d.Source})
+		if d.Device == "cdrom" && !d.Empty {
+			paths = append(paths, tower.HostPath{Kind: "CD-ROM", Target: d.Target, Path: d.Source})
 		}
 	}
 	for _, p := range paths {
 		on, ok := st.Place(p)
 		if !ok && !tower.Within(p.Path, "/var/lib/libvirt") {
-			return refuse("%s's %s is not on a known dataset, so it may be missing at boot and %s would not start then", vm.Name, p, vm.Name)
+			return refuse("%s's %s is not on a known dataset, so towerui cannot tell whether it is there when Tower starts its VMs", vm.Name, p)
 		}
 		for _, ds := range on {
 			if tower.Within(ds, "hdd") {

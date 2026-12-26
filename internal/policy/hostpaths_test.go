@@ -326,9 +326,17 @@ func TestCanDeleteAndRollbackRefuseBesideUnplacedPaths(t *testing.T) {
 			}
 		})
 	}
+	// an empty floppy drive has no path to place: it opens nothing
+	st := scene()
+	lost := domain(t, "lost", "", "", "<disk type='file' device='floppy'><target dev='fda' bus='fdc'/></disk>")
+	lost.State = "running"
+	st.VMs = append(st.VMs, lost)
+	if err := CanDelete(st, "Desktop 11", protectedVMs); err != nil {
+		t.Fatalf("delete beside an empty floppy drive: %v", err)
+	}
 	// the VM's own: its disk off its tree is CanDelete's own refusal, and a rollback of its
 	// dataset is not stopped by a path of its own
-	st := scene()
+	st = scene()
 	st.VM("Desktop 11").Kernel = "/dev/zd32"
 	if err := CanDelete(st, "Desktop 11", protectedVMs); err != nil {
 		t.Fatalf("delete with its own kernel unplaceable: %v", err)

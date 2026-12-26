@@ -163,7 +163,7 @@ func cdrom(src string) func(*tower.State) {
 	return func(st *tower.State) {
 		addAtBoot(st)
 		vm := st.VM("puck.v2")
-		vm.Disks = append(slices.Clone(vm.Disks), tower.Disk{Device: "cdrom", Target: "sda", Source: src})
+		vm.Disks = append(slices.Clone(vm.Disks), tower.Disk{Device: "cdrom", Target: "sda", Source: src, Empty: src == ""})
 	}
 }
 
@@ -199,8 +199,8 @@ func TestStartsAtBootWithWhatIsThere(t *testing.T) {
 }
 
 // A path towerui cannot place may be on hdd or encrypted under another name, or on Tower's root,
-// which is in memory and new at every boot: such a VM is not started at boot, and its autostart can
-// still be switched off.
+// which is in memory and new at every boot, or there after all, as a whole disk is: towerui cannot
+// tell, so such a VM is not started at boot, and its autostart can still be switched off.
 func TestNotStartedAtBootWithAPathOnNoDataset(t *testing.T) {
 	disk := func(src string) func(*tower.State) {
 		return func(st *tower.State) {
@@ -217,17 +217,55 @@ func TestNotStartedAtBootWithAPathOnNoDataset(t *testing.T) {
 		"a disk by its id":              {"small", disk("/dev/disk/by-id/ata-X"), "disk /dev/disk/by-id/ata-X"},
 		"an image on hdd, not imported": {"small", disk("/mnt/hdd/x.img"), "disk /mnt/hdd/x.img"},
 		"a CD-ROM on Tower's root":      {"puck.v2", cdrom("/root/a.iso"), "CD-ROM /root/a.iso"},
+		"Tower's own CD drive":          {"puck.v2", cdrom("/dev/sr0"), "CD-ROM /dev/sr0"},
 		"a folder of Tower's root":      {"puck.v2", sharing("/srv/share"), "filesystem /srv/share"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			st := bootScene()
 			st.Datasets = slices.DeleteFunc(slices.Clone(st.Datasets), func(d tower.Dataset) bool { return tower.Within(d.Name, "hdd") })
 			c.set(st)
-			want := c.vm + "'s " + c.what + " is not on a known dataset, so it may be missing at boot and " + c.vm + " would not start then"
+			want := c.vm + "'s " + c.what + " is not on a known dataset, so towerui cannot tell whether it is there when Tower starts its VMs"
 			refused(t, CanAutostart(st, c.vm, true), want)
 			refused(t, CanStartOnce(st, c.vm), want)
 			if err := CanAutostart(st, c.vm, false); err != nil {
 				t.Errorf("off: %v", err)
+			}
+		})
+	}
+}
+
+// diskOf gives small, whose own disk it leaves out, the <disk> x.
+func diskOf(t *testing.T, x string) func(*tower.State) {
+	return func(st *tower.State) { st.VM("small").Disks = domain(t, "small", "", "", x).Disks }
+}
+
+// A drive with nothing in it opens nothing, and a partition of a zvol is there when the zvol is. A
+// disk or a CD-ROM on the network, or in a libvirt pool, has no path either, but it is not empty.
+func TestStartsAtBootByWhatTheDefinitionOpens(t *testing.T) {
+	floppy, cd := "<target dev='fda' bus='fdc'/></disk>", "<target dev='hda' bus='ide'/><readonly/></disk>"
+	remote := "<source protocol='https' name='/a.iso'><host name='192.0.2.4' port='443'/></source>"
+	unknown := " is not on a known dataset, so towerui cannot tell whether it is there when Tower starts its VMs"
+	for name, c := range map[string]struct{ xml, want string }{
+		"an empty floppy drive":       {"<disk type='file' device='floppy'>" + floppy, ""},
+		"an empty block floppy drive": {"<disk type='block' device='floppy'>" + floppy, ""},
+		"an empty CD-ROM":             {"<disk type='file' device='cdrom'>" + cd, ""},
+		"a partition of a zvol":       {"<disk type='block' device='disk'><source dev='/dev/zvol/nvme/boot/vol-part1'/><target dev='vda'/></disk>", ""},
+		"one of an encrypted zvol":    {"<disk type='block' device='disk'><source dev='/dev/zvol/nvme/vms/puck/disk0-part1'/><target dev='vda'/></disk>", "small's disk /dev/zvol/nvme/vms/puck/disk0-part1 is on nvme/vms/puck/disk0, which is encrypted"},
+		"a floppy of a pool":          {"<disk type='volume' device='floppy'><source pool='p' volume='f.img'/>" + floppy, "small's floppy fda" + unknown},
+		"a CD-ROM on the network":     {"<disk type='network' device='cdrom'>" + remote + cd, "small's CD-ROM hda" + unknown},
+		"a disk on the network":       {"<disk type='network' device='disk'><source protocol='nbd' name='x'><host name='192.0.2.4'/></source><target dev='vdb'/></disk>", "small's disk vdb" + unknown},
+		"a disk without the source":   {"<disk type='block' device='disk'><target dev='vdb'/></disk>", "small's disk vdb" + unknown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := bootScene()
+			st.Datasets = append(slices.Clone(st.Datasets), tower.Dataset{Name: "nvme/boot/vol", Volume: true})
+			diskOf(t, c.xml)(st)
+			for _, err := range []error{CanAutostart(st, "small", true), CanStartOnce(st, "small")} {
+				if c.want != "" {
+					refused(t, err, c.want)
+				} else if err != nil {
+					t.Error(err)
+				}
 			}
 		})
 	}

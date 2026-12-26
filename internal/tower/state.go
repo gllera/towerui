@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -144,14 +145,18 @@ func (s *State) FolderDataset(dir string) string {
 	return best
 }
 
+// zvolPartRe is a partition of a zvol, as udev's zvol_id names it.
+var zvolPartRe = regexp.MustCompile(`^(/dev/zvol/.+)-part[0-9]+$`)
+
 // Place lists the datasets p is on, the one holding it first (DiskDataset, or FolderDataset for a
 // folder), then for a folder every filesystem whose mountpoint lies at or below it, whose files a
-// share of it reaches too. ok is false when towerui cannot place p: a disk or a filesystem on no
-// dataset it knows (a /dev/zdN or /dev/disk/by-id alias, a relative path, one with no path at
-// all), or a boot file on none that is relative, under /mnt or /dev, where it could be the replica
-// under another name, or under /proc or /sys, whose links lead anywhere (/proc/self/root/mnt/…). A
-// boot file elsewhere is outside every dataset's mountpoint (Tower's root, or towerOS's own
-// legacy-mounted state such as /var/lib/libvirt/boot): placed, on no dataset.
+// share of it reaches too. A partition of a zvol is on the zvol. ok is false when towerui cannot
+// place p: a disk or a filesystem on no dataset it knows (a /dev/zdN or /dev/disk/by-id alias, a
+// relative path, one with no path at all), or a boot file on none that is relative, under /mnt or
+// /dev, where it could be the replica under another name, or under /proc or /sys, whose links lead
+// anywhere (/proc/self/root/mnt/…). A boot file elsewhere is outside every dataset's mountpoint
+// (Tower's root, or towerOS's own legacy-mounted state such as /var/lib/libvirt/boot): placed, on
+// no dataset.
 func (s *State) Place(p HostPath) (datasets []string, ok bool) {
 	var holder string
 	switch {
@@ -159,7 +164,9 @@ func (s *State) Place(p HostPath) (datasets []string, ok bool) {
 	case p.Folder:
 		holder = s.FolderDataset(p.Path)
 	default:
-		holder = s.DiskDataset(p.Path)
+		if holder = s.DiskDataset(p.Path); holder == "" {
+			holder = s.DiskDataset(zvolPartRe.ReplaceAllString(p.Path, "$1"))
+		}
 	}
 	if holder == "" {
 		return nil, p.boot() && strings.HasPrefix(p.Path, "/") && !slices.ContainsFunc([]string{"/mnt", "/dev", "/proc", "/sys"}, func(dir string) bool {

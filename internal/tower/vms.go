@@ -16,6 +16,7 @@ type Disk struct {
 	Device string // "disk", "cdrom"
 	Source string // the path libvirt opens (a file disk's file, a block disk's dev), cleaned; "" for none
 	Target string // "hdc"
+	Empty  bool   // a drive (CD-ROM, floppy) with nothing in it; false for one whose source has no path
 }
 
 // Filesystem is a <filesystem>: a host folder the VM sees (virtiofs or 9p), or for libvirt's other
@@ -95,12 +96,12 @@ func (v VM) DiskSources() []string {
 
 // HostPaths lists the paths the VM's definition opens on Tower that the dataset rules place: each
 // device='disk', and a hand-defined VM's lun and floppy (CheckDomainXML refuses both; a CD-ROM is
-// not a disk), each filesystem but a ram one (whose source is memory), then the kernel, initrd and
-// dtb it boots.
+// not a disk) but an empty floppy drive, which opens nothing, each filesystem but a ram one (whose
+// source is memory), then the kernel, initrd and dtb it boots.
 func (v VM) HostPaths() []HostPath {
 	var ps []HostPath
 	for _, d := range v.Disks {
-		if d.Device == "disk" || d.Device == "lun" || d.Device == "floppy" {
+		if d.Device == "disk" || d.Device == "lun" || d.Device == "floppy" && !d.Empty {
 			ps = append(ps, HostPath{Kind: d.Device, Target: d.Target, Path: d.Source})
 		}
 	}
@@ -305,6 +306,13 @@ func (x domDisk) source() string {
 	return ""
 }
 
+// empty is true for a drive with nothing in it: only a CD-ROM or a floppy may have no source, and
+// only a file or block one has none when it has no path (a pool volume or a network image has a
+// source, which is no path).
+func (x domDisk) empty() bool {
+	return (x.Device == "cdrom" || x.Device == "floppy") && (x.Type == "" || x.Type == "file" || x.Type == "block") && x.source() == ""
+}
+
 // domNVRAM is an <nvram> as written: its text, or with a type its <source>s.
 type domNVRAM struct {
 	Type     string `xml:"type,attr"`
@@ -430,7 +438,7 @@ func parseDomain(b []byte) (VM, *domXML, error) {
 	// where it leads (/mnt/nvme/vms/../data/x.img is on nvme/data); an empty CD-ROM keeps "". A
 	// boot file is kept as written, spaces included, as libvirt reads its text.
 	for _, x := range d.Disks {
-		vm.Disks = append(vm.Disks, Disk{Device: x.Device, Source: clean(x.source()), Target: x.Target.Dev})
+		vm.Disks = append(vm.Disks, Disk{Device: x.Device, Source: clean(x.source()), Target: x.Target.Dev, Empty: x.empty()})
 	}
 	for _, x := range d.Filesystems {
 		vm.Filesystems = append(vm.Filesystems, Filesystem{Type: x.Type, Source: clean(x.source()), Target: x.Target.Dir})
