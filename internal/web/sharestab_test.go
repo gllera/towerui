@@ -620,6 +620,114 @@ func TestSharesNFSWithoutSamba(t *testing.T) {
 	}
 }
 
+// An unshare ends the share on both protocols: its record may be gone when the SMB run fails, and
+// with it the row to try again from, so the exports are written all the same. Only a run that
+// changed nothing (refused, or Tower busy) stops there.
+func TestSharesUnshareEndsNFSWhenSMBFails(t *testing.T) {
+	for name, c := range map[string]struct {
+		smb, nfs runner.Result
+		runs     int
+		errs     []string
+	}{
+		"the SMB file is not written": {runner.Result{Exit: 1, Stderr: []byte("FAILED: cannot write shares.conf.tmp")}, runner.Result{}, 2, []string{"cannot write shares.conf.tmp"}},
+		"neither file is":             {runner.Result{Exit: 1, Stderr: []byte("FAILED: no space on smb")}, runner.Result{Exit: 1, Stderr: []byte("FAILED: no space on nfs")}, 2, []string{"no space on smb", "no space on nfs"}},
+		"the record stays":            {runner.Result{Exit: 2, Stderr: []byte("REFUSED: zfs inherit: pool is suspended")}, runner.Result{}, 1, []string{"pool is suspended"}},
+		"Tower is busy":               {runner.Result{Exit: tower.BusyExit}, runner.Result{}, 1, []string{"another action is running"}},
+	} {
+		ts := newTestServer(t)
+		setProbe(ts, nfsUp)
+		answerExports(ts, c.nfs)
+		prev := ts.fake.Func
+		ts.fake.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
+			if len(argv) > 8 && argv[7] == "towerui-share" && argv[8] == "smb" {
+				return c.smb, true, nil
+			}
+			return prev(ctx, argv)
+		}
+		w := ts.do("POST", "/shares/unshare", url.Values{"holder": {"hdd/tank"}, "key": {"tank"}}, true)
+		got := shareScripts(ts)
+		if len(got) != c.runs || c.runs == 2 && !slices.Equal(got[1], nfsFileOnly) {
+			t.Errorf("%s: runs %q", name, shownCalls(got))
+		}
+		if text := string(ts.fake.Stdin(nfsFileOnly...)); c.runs == 2 && strings.Contains(text, "tank") {
+			t.Errorf("%s: the exports still have the share:\n%s", name, text)
+		}
+		for _, want := range c.errs {
+			if e := errOf(t, w); !strings.Contains(e, want) {
+				t.Errorf("%s: %q, want %q in it", name, e, want)
+			}
+		}
+		if audits(ts, "password unshare tank on hdd/tank -> failed: ") != 1 {
+			t.Errorf("%s: not audited as failed", name)
+		}
+	}
+}
+
+// An edit whose SMB run fails stops there: its record is written, or not, and the sweep writes both
+// files from it. When Tower rejects its exports and the way back cannot put the folder's mode back,
+// that is said, not that the mode is as it was.
+func TestSharesEditWhoseSMBRunHasTrouble(t *testing.T) {
+	edit := url.Values{"holder": {"hdd/tank"}, "key": {"tank"}, "nfs_on": {"1"}, "clients": {"192.0.2.4"}}
+	const warn = "/mnt/hdd/tank does not get back its mode from before: chmod 755: Read-only file system"
+	for name, c := range map[string]struct {
+		form   url.Values
+		path   string
+		smb    runner.Result
+		runs   int
+		has    string
+		hasNot string
+	}{
+		"the SMB run fails": {edit, "/shares/edit", runner.Result{Exit: 1, Stderr: []byte("FAILED: no space")}, 1, "no space", "as it was"},
+		"taken back, with a warning": {edit, "/shares/edit", runner.Result{Stderr: []byte("WARN: " + warn)}, 3,
+			"; tank is as it was before; " + warn, "mode too"},
+		"a new one taken back, with a warning": {url.Values{"name": {"New"}, "path": {"/mnt/hdd/tank/New"}, "nfs_on": {"1"}, "clients": {"192.0.2.4"}}, "/shares/new",
+			runner.Result{Stderr: []byte("WARN: " + warn)}, 3, "; New is not shared: its record is taken back, and /mnt/hdd/tank/New stays; " + warn, "mode it had"},
+	} {
+		ts := newTestServer(t)
+		setProbe(ts, nfsUp)
+		answerExports(ts, runner.Result{Exit: 1, Stderr: []byte("FAILED: exportfs -ra rejected the new exports")})
+		prev := ts.fake.Func
+		ts.fake.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
+			if len(argv) > 8 && argv[7] == "towerui-share" && argv[8] == "smb" {
+				return c.smb, true, nil
+			}
+			return prev(ctx, argv)
+		}
+		e := errShown(t, ts.do("POST", c.path, c.form, true))
+		if got := shareScripts(ts); len(got) != c.runs {
+			t.Errorf("%s: runs %q", name, shownCalls(got))
+		}
+		if !strings.Contains(e, c.has) || strings.Contains(e, c.hasNot) {
+			t.Errorf("%s: %q", name, e)
+		}
+	}
+}
+
+// What a share script warns of goes on the page and on the audit line, for each of its runs.
+func TestSharesWarningsAreShownAndAudited(t *testing.T) {
+	const (
+		mode = "/mnt/hdd/tank does not get back its mode from before: chmod 755: Read-only file system"
+		note = "; " + mode + "; the clients of tank are not cut off (smbd not running?)"
+	)
+	ts := newTestServer(t)
+	setProbe(ts, nfsUp)
+	answerExports(ts, runner.Result{Stderr: []byte("WARN: exportfs said this\n")})
+	prev := ts.fake.Func
+	ts.fake.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
+		if len(argv) > 8 && argv[7] == "towerui-share" && argv[8] == "smb" {
+			return runner.Result{Stderr: []byte("WARN: " + mode + "\nWARN: the clients of tank are not cut off (smbd not running?)\n")}, true, nil
+		}
+		return prev(ctx, argv)
+	}
+	w := ts.do("POST", "/shares/unshare", url.Values{"holder": {"hdd/tank"}, "key": {"tank"}}, true)
+	if u, _ := url.Parse(location(w)); u.Query().Get("msg") != "tank unshared; /mnt/hdd/tank and its files stay"+note+"; exportfs said this" {
+		t.Errorf("page: %q", u.Query().Get("msg"))
+	}
+	if !audited(ts, "password unshare tank on hdd/tank"+note+"; exportfs said this -> ok") {
+		t.Errorf("not audited: %q", shownCalls(ts.fake.Calls()))
+	}
+}
+
 // The holder and the key a form posts are checked for their shape before anything is decided on
 // them, and must name a share.
 func TestSharesHolderAndKeyAreChecked(t *testing.T) {

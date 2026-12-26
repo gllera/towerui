@@ -409,10 +409,11 @@ func ownerID(st *tower.State, owner string) string {
 // and folder, the holder's base (st.MountBase), the mode action, create, the owner and the share
 // whose clients are cut off), then for NFS with the file alone, each file rendered from st with ch
 // applied and written where st's probe read it. A failed SMB run stops there, and the NFS file is
-// left to the sweep. back undoes the change when Tower rejects its exports (takeBack); nil for an
+// left to the sweep; an unshare goes on, as its record may be gone, and the row to try it again
+// from. back undoes the change when Tower rejects its exports (takeBack); nil for an
 // unshare, which nothing undoes. While Tower serves no SMB the first run is the record alone
-// (smbFile): the sweep writes the file once it does. note is what the message adds: what exportfs
-// says of the exports, "" for nothing.
+// (smbFile): the sweep writes the file once it does. note is what the message and the audit line
+// add: what the runs warn of, "" for nothing.
 func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChange, mode string, create bool, owner, cutOff string, back *shareBack) (note string, err error) {
 	base := st.MountBase(ch.Holder)
 	smb, err := tower.RenderFolderShares(st, "smb", &ch)
@@ -425,15 +426,29 @@ func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChan
 	}
 	ctx, cancel := detached(r, 120*time.Second)
 	defer cancel()
-	if _, err := tower.ShareFolder(ctx, s.opt.Runner, "smb", ch.Holder, ch.Key, ch.Value, smbFile(st), ch.Folder, base, mode, create, owner, cutOff, false, smb); err != nil {
-		return "", err
+	swarn, serr := tower.ShareFolder(ctx, s.opt.Runner, "smb", ch.Holder, ch.Key, ch.Value, smbFile(st), ch.Folder, base, mode, create, owner, cutOff, false, smb)
+	if serr != nil && (ch.Value != "" || nothingRan(serr)) {
+		return "", serr
 	}
 	warn, err := tower.ShareFolder(ctx, s.opt.Runner, "nfs", "", "", "", st.Shares.Paths.NFS, "", "", tower.ModeKeep, false, "", "", back != nil, nfs)
 	var rejected *tower.CmdError // the script's own exit; a busy lock or a lost link is none, and the sweep writes the file
 	if back != nil && errors.As(err, &rejected) {
 		err = s.takeBack(ctx, st, ch, *back, err)
 	}
-	return noted(warn), err
+	switch {
+	case serr != nil && err != nil:
+		err = fmt.Errorf("%w; %w", serr, err)
+	case serr != nil:
+		err = serr
+	}
+	return noted(swarn) + noted(warn), err
+}
+
+// nothingRan is true for a share run that changed nothing: another action holds Tower's lock, or
+// the script refused (its exit 2).
+func nothingRan(err error) bool {
+	var ce *tower.CmdError
+	return errors.Is(err, tower.ErrBusy) || errors.As(err, &ce) && ce.Exit == 2
 }
 
 // smbFile is the SMB file a share's record is written with, "" while Tower does not serve it: one
@@ -461,17 +476,18 @@ type shareBack struct{ Name, Value, Mode, CutOff string }
 // after it would carry the same exports, whatever share it is for. The share script puts the
 // exports file back itself; its SMB run, as it was before ch, does the rest.
 func (s *Server) takeBack(ctx context.Context, st *tower.State, ch tower.ShareChange, back shareBack, err error) error {
+	warn := ""
 	smb, rerr := tower.RenderFolderShares(st, "smb", nil)
 	if rerr == nil {
-		_, rerr = tower.ShareFolder(ctx, s.opt.Runner, "smb", ch.Holder, ch.Key, back.Value, smbFile(st), ch.Folder, st.MountBase(ch.Holder), back.Mode, false, "", back.CutOff, false, smb)
+		warn, rerr = tower.ShareFolder(ctx, s.opt.Runner, "smb", ch.Holder, ch.Key, back.Value, smbFile(st), ch.Folder, st.MountBase(ch.Holder), back.Mode, false, "", back.CutOff, false, smb)
 	}
 	switch {
 	case rerr != nil:
 		return fmt.Errorf("%w; putting %s back as it was failed too: %w", err, back.Name, rerr)
 	case back.Value == "":
-		return fmt.Errorf("%w; %s is not shared: its record is taken back, and %s stays, with the mode it had", err, back.Name, ch.Folder)
+		return fmt.Errorf("%w; %s is not shared: its record is taken back, and %s stays%s", err, back.Name, ch.Folder, cmp.Or(noted(warn), ", with the mode it had"))
 	}
-	return fmt.Errorf("%w; %s is as it was before, its folder's mode too", err, back.Name)
+	return fmt.Errorf("%w; %s is as it was before%s", err, back.Name, cmp.Or(noted(warn), ", its folder's mode too"))
 }
 
 // shareNew shares a folder under a new name; the folder is made, as the owner, when it is missing.
@@ -503,6 +519,7 @@ func (s *Server) shareNew(w http.ResponseWriter, r *http.Request) {
 		}
 		note, err := s.writeShare(r, st, tower.ShareChange{Holder: h.Name, Key: tower.ShareKey(name), Value: value, Folder: folder},
 			folderMode(nil, &share), true, ownerID(st, share.Owner), "", &shareBack{name, "", folderMode(&share, nil), losing(&share, nil)})
+		m.Target += note
 		return outcome{Msg: name + " shared: " + folder + note}, err
 	})
 }
@@ -539,6 +556,7 @@ func (s *Server) shareEdit(w http.ResponseWriter, r *http.Request) {
 		}
 		note, err := s.writeShare(r, st, tower.ShareChange{Holder: rec.Holder, Key: rec.Key, Value: value, Folder: rec.Folder},
 			folderMode(&cur, &share), true, ownerID(st, share.Owner), losing(&cur, &share), &shareBack{cur.Name, rec.Value, folderMode(&share, &cur), losing(&share, &cur)})
+		m.Target += note
 		return outcome{Msg: cur.Name + " saved" + note}, err
 	})
 }
@@ -573,6 +591,7 @@ func (s *Server) shareUnshare(w http.ResponseWriter, r *http.Request) {
 			okMsg += "; its mode from before (" + rec.Mode + ") is not put back: " + why
 		}
 		note, err := s.writeShare(r, st, tower.ShareChange{Holder: rec.Holder, Key: rec.Key, Folder: folder}, mode, false, "", cutOff, nil)
+		m.Target += note
 		return outcome{Msg: okMsg + note}, err
 	})
 }

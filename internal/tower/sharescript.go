@@ -30,8 +30,9 @@ const (
 // unless $9 says create; the whole run is refused unless the mount point is a mountpoint, so
 // nothing lands on the RAM root under an unmounted holder), the record (towerui:share:<key> on the
 // holder), the mode (the folder's mode kept in towerui:sharemode:<key> the first time, then 0777;
-// restore puts it back and drops the property; a kept mode must be octal, and a failing zfs get
-// fails the run rather than reading as "none kept"), then, for NFS only while nfsd is up (threads
+// restore puts it back and drops the property, or warns why it cannot and goes on, so that access
+// taken away ends whatever happens to the mode; a kept mode must be octal, and a failing zfs get
+// never reads as "none kept"), then, for NFS only while nfsd is up (threads
 // above 0; towerOS mounts /var/lib/nfs only then; with it down the run ends there and the sweep
 // writes the file once it is up), the file, checked by testparm for SMB, and the daemon told.
 //
@@ -170,10 +171,10 @@ if [ -n "$HOLDER" ]; then
 	if [ -n "$VALUE" ]; then
 		e=$(zfs set "$PROP=$VALUE" "$HOLDER" 2>&1 >/dev/null) || fail "zfs set $PROP on $HOLDER: $e"
 	else
-		e=$(zfs inherit "$PROP" "$HOLDER" 2>&1 >/dev/null) || fail "zfs inherit $PROP on $HOLDER: $e"
+		e=$(zfs inherit "$PROP" "$HOLDER" 2>&1 >/dev/null) || refuse "zfs inherit $PROP on $HOLDER: $e"
 		if [ -z "$there" ]; then
 			# no restore asked, or nothing to restore the mode on: the kept mode goes with the share
-			e=$(zfs inherit "$MPROP" "$HOLDER" 2>&1 >/dev/null) || fail "zfs inherit $MPROP on $HOLDER (the share is unset): $e"
+			e=$(zfs inherit "$MPROP" "$HOLDER" 2>&1 >/dev/null) || echo "WARN: zfs inherit $MPROP on $HOLDER: $e" >&2
 			[ "$MODE" != restore ] || echo "NOTE: $why; the kept mode is dropped"
 			MODE=
 		fi
@@ -189,14 +190,19 @@ if [ "$MODE" = writable ]; then
 	fi
 	chmod 0777 . || fail "chmod 0777 $FOLDER (the property is written)"
 elif [ "$MODE" = restore ]; then
-	kept=$(zfs get -H -o value -s local "$MPROP" "$HOLDER") || fail "zfs get $MPROP on $HOLDER (the property is written, the mode is unchanged)"
-	case "$kept" in
-	""|[0-7][0-7][0-7]|[0-7][0-7][0-7][0-7]) ;;
-	*) fail "$MPROP on $HOLDER is not a mode: $kept (the property is written, the mode is unchanged)" ;;
+	# trouble here is a WARN: the record is written, or gone, and a run that stopped would leave the
+	# file as it was, and whoever has the share open in it
+	why=
+	kept=$(zfs get -H -o value -s local "$MPROP" "$HOLDER") || why="zfs get $MPROP on $HOLDER failed"
+	case "$why$kept" in
+	"") ;;
+	[0-7][0-7][0-7]|[0-7][0-7][0-7][0-7]) e=$(chmod "$kept" . 2>&1) || why="chmod $kept: $e" ;;
+	*) why=${why:-$MPROP on $HOLDER is not a mode: $kept} ;;
 	esac
-	if [ -n "$kept" ]; then
-		chmod "$kept" . || fail "chmod $kept $FOLDER (the property is written)"
-		zfs inherit "$MPROP" "$HOLDER" || fail "zfs inherit $MPROP on $HOLDER (the property is written, the mode is back)"
+	[ -z "$why" ] || echo "WARN: $FOLDER does not get back its mode from before: $why" >&2
+	# an edit that could not put the mode back keeps it for the next one; after an unshare there is none
+	if [ -n "$why$kept" ] && { [ -z "$why" ] || [ -z "$VALUE" ]; }; then
+		e=$(zfs inherit "$MPROP" "$HOLDER" 2>&1 >/dev/null) || echo "WARN: zfs inherit $MPROP on $HOLDER: $e" >&2
 	fi
 fi
 if [ -z "$5" ]; then
@@ -261,12 +267,13 @@ func ArgvShareFolder(proto, holder, key, value, file, folder, base, mode string,
 }
 
 // ShareFolder sets (or unsets) a share's record, creates its folder when asked, and installs the
-// rendered file, under Tower's lock. warn is what a run that passed warns of, on one line, "" for
-// nothing.
+// rendered file, under Tower's lock. warn is what a run that passed warns of (its WARN lines), on
+// one line, "" for nothing.
 func ShareFolder(ctx context.Context, r runner.Runner, proto, holder, key, value, file, folder, base, mode string, create bool, owner, cutOff string, back bool, text string) (warn string, err error) {
 	res, err := mutate(ctx, r, ArgvShareFolder(proto, holder, key, value, file, folder, base, mode, create, owner, cutOff, back), []byte(text))
 	if err == nil {
 		_, warn, _ = strings.Cut(string(res.Stderr), "WARN: ")
+		warn = strings.ReplaceAll(warn, "\nWARN: ", "; ")
 	}
 	return strings.Join(strings.Fields(warn), " "), err
 }

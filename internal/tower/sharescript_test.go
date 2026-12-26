@@ -133,13 +133,69 @@ func TestShareFolderMode(t *testing.T) {
 	if _, err := os.Stat(keptFile); err == nil {
 		t.Fatal("the kept mode survived the restore")
 	}
-	// a kept value that is no mode is refused with the folder untouched
-	os.Chmod(folder, 0o777)
-	mustWrite(t, keptFile, "u+s\n")
-	res, _ := runShareFolder(t, "smb", "hdd/tank", "m", "", tower.DefaultSMBFile, "/mnt/hdd/tank/M", "/mnt/hdd/tank", tower.ModeRestore, false, "# t\n")
-	if res.Exit != 1 || !strings.Contains(string(res.Stderr), "towerui:sharemode:m on hdd/tank is not a mode: u+s") || permOf(t, folder) != 0o777 {
-		t.Fatalf("bad kept: exit %d stderr %s", res.Exit, res.Stderr)
+}
+
+// A mode that cannot be put back does not stop the run: the record is written, or gone, so the file
+// goes in and the clients are cut off, and the run warns of the mode. An unshare drops the kept
+// mode, which nothing would read again but a later share of the same key; an edit keeps it.
+func TestShareFolderModeTroubleEndsTheShare(t *testing.T) {
+	const why = "WARN: /mnt/hdd/tank/M does not get back its mode from before: "
+	for name, c := range map[string]struct {
+		value, kept, fail string
+		warn              string
+		keeps             bool
+	}{
+		"unshare, not a mode":           {"", "u+s", "", why + "towerui:sharemode:m on hdd/tank is not a mode: u+s\n", false},
+		"unshare, zfs get fails":        {"", "755", "zfs:get", why + "zfs get towerui:sharemode:m on hdd/tank failed\n", false},
+		"unshare, chmod fails":          {"", "755", "chmod:755", why + "chmod 755: stub: chmod 755 failed\n", false},
+		"unshare, the kept mode stays":  {"", "755", "zfs:inherit:mode", "WARN: zfs inherit towerui:sharemode:m on hdd/tank: ", true},
+		"made read-only, chmod fails":   {"name=m path=M smb=guest-ro", "755", "chmod:755", why + "chmod 755: stub: chmod 755 failed\n", true},
+		"made read-only, not a mode":    {"name=m path=M smb=guest-ro", "u+s", "", why + "towerui:sharemode:m on hdd/tank is not a mode: u+s\n", true},
+		"the holder's mount point gone": {"", "755", "mountpoint:-q zfs:inherit:mode", "WARN: zfs inherit towerui:sharemode:m on hdd/tank: ", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, calls := stubRoot(t)
+			folder := filepath.Join(root, "mnt/hdd/tank/M")
+			mustMkdir(t, folder, 0o777)
+			keptFile := root + "/calls.log.sharemode.m.hdd_tank"
+			mustWrite(t, keptFile, c.kept+"\n")
+			stubFirst(t, "chmod", `case "$1" in 755) case " $STUB_FAIL " in *" chmod:755 "*) echo "stub: chmod 755 failed" >&2; exit 1 ;; esac ;; esac`)
+			stubFirst(t, "zfs", `case "$1 $2 $STUB_FAIL" in "inherit towerui:sharemode:"*zfs:inherit:mode*) echo "stub: pool is suspended" >&2; exit 1 ;; esac`)
+			t.Setenv("STUB_FAIL", c.fail)
+			argv := tower.ArgvShareFolder("smb", "hdd/tank", "m", c.value, tower.DefaultSMBFile, "/mnt/hdd/tank/M", "/mnt/hdd/tank", tower.ModeRestore, false, "65534:100", "m", false)
+			res, err := runner.Local{}.Run(context.Background(), argv, []byte("# t\n"))
+			if err != nil || res.Exit != 0 || !strings.Contains(string(res.Stderr), c.warn) {
+				t.Fatalf("exit %d err %v stderr %s", res.Exit, err, res.Stderr)
+			}
+			if got, _ := readFile(t, filepath.Join(root, tower.DefaultSMBFile)); got != "# t\n" {
+				t.Errorf("the file is %q", got)
+			}
+			inOrder(t, calls(), "smbcontrol smbd reload-config\n", "smbcontrol smbd close-share m\n")
+			if fileExists(keptFile) != c.keeps {
+				t.Errorf("the kept mode is there: %v, want %v", !c.keeps, c.keeps)
+			}
+		})
 	}
+	// a record that cannot be removed leaves everything as it was
+	root, calls := stubRoot(t)
+	mustMkdir(t, filepath.Join(root, "mnt/hdd/tank/M"), 0o777)
+	t.Setenv("STUB_FAIL", "zfs:inherit")
+	res, _ := runShareFolder(t, "smb", "hdd/tank", "m", "", tower.DefaultSMBFile, "/mnt/hdd/tank/M", "/mnt/hdd/tank", tower.ModeRestore, false, "# t\n")
+	if res.Exit != 2 || !strings.Contains(string(res.Stderr), "REFUSED: zfs inherit towerui:share:m on hdd/tank: stub: zfs inherit failed") || strings.Contains(calls(), "testparm") {
+		t.Errorf("the record stays: exit %d stderr %s", res.Exit, res.Stderr)
+	}
+}
+
+// stubFirst puts first on PATH a tool that runs body, which may exit, then the real one or the stub.
+func stubFirst(t *testing.T, tool, body string) {
+	t.Helper()
+	bin := t.TempDir()
+	rest := os.Getenv("PATH")
+	mustWrite(t, filepath.Join(bin, tool), "#!/bin/sh\n"+body+"\nPATH="+runner.Quote(rest)+"\nexec "+tool+" \"$@\"\n")
+	if err := os.Chmod(filepath.Join(bin, tool), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+rest)
 }
 
 func TestShareFolderUnshareUnmounted(t *testing.T) {
