@@ -14,6 +14,7 @@ import (
 
 	"github.com/gllera/towerui/internal/runner"
 	"github.com/gllera/towerui/internal/tower"
+	"github.com/gllera/towerui/internal/towertest"
 )
 
 // linkLost is what the runner reports of a changing command whose answer the link lost.
@@ -164,13 +165,15 @@ func TestASecondCommandWhoseEndWasNotSeen(t *testing.T) {
 // nothing more is run, since it may still be running, and the page and the audit line say what the ones
 // before it did without calling it a failure.
 func TestAShareRunAfterTheFirstWhoseEndWasNotSeen(t *testing.T) {
+	const saved = "tank is saved and the SMB file written, but not its exports; the exports file did not match the shares, and putting that right came first: "
 	rejected := runner.Result{Exit: 1, Stderr: []byte("FAILED: exportfs -ra rejected the new exports: boom")}
 	for name, c := range map[string]struct {
 		probe   string
 		answers []runner.Result // the share runs' before the unseen one
 		msg     string          // how the page's message ends before that one's error
 	}{
-		"taking the change back": {nfsUp, []runner.Result{{}, rejected}, "rejected the new exports: boom; putting tank back as it was: "},
+		"bringing the exports up to the records": {strings.Replace(nfsUp, towertest.NFSFileText, "", 1), []runner.Result{{}}, saved},
+		"taking the change back":                 {nfsUp, []runner.Result{{}, rejected}, "rejected the new exports: boom; putting tank back as it was: "},
 	} {
 		for _, open := range []error{runner.ErrStillRunning, linkLost} {
 			ts := newTestServer(t)

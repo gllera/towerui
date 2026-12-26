@@ -458,9 +458,15 @@ func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChan
 	}
 	// The script tells this change's bad export from another share's by what the file before it
 	// draws: one that is behind the records (a bad export it lacks) is brought up to them first, as
-	// the sweep would.
+	// the sweep would. When the end of that write is not seen, the change stops there: it may still be
+	// running, and the sweep writes the file.
 	if back != nil && nfsWas != st.Shares.NFSText {
-		if _, werr := writeNFS(false, nfsWas); werr != nil {
+		_, werr := writeNFS(false, nfsWas)
+		var unseen *runner.Unseen
+		if errors.As(werr, &unseen) {
+			return noted(swarn), fmt.Errorf("%s is saved and the SMB file written, but not its exports; the exports file did not match the shares, and putting that right came first: %w", back.Name, werr)
+		}
+		if werr != nil {
 			log.Printf("share exports as recorded: %v", werr)
 		}
 	}
