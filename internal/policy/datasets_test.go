@@ -97,6 +97,32 @@ func TestCanDatasetDelete(t *testing.T) {
 	refused(t, CanDatasetDelete(st, "nvme/old"), "nvme/old@cutover")
 }
 
+// zfs does not unmount a dataset while another is mounted in it, and finds that out once it has
+// destroyed the snapshots: the delete is refused, with the files kept or not, and names the other.
+func TestCanDatasetDeleteSparesADatasetMountedInIt(t *testing.T) {
+	const ds, at = "nvme/data/sub", "/mnt/nvme/data/sub"
+	for name, c := range map[string]struct {
+		own   string // where ds is mounted
+		other tower.Dataset
+		want  string
+	}{
+		"mounted in it":                    {at, tower.Dataset{Name: "nvme/films", Mountpoint: at + "/films", MountedOn: at + "/films"}, "nvme/films mounts at " + at + "/films, in " + at + ", which goes with " + ds + "; give it another mountpoint first"},
+		"mounted over it":                  {at, tower.Dataset{Name: "hdd/my films", Mountpoint: at, MountedOn: at}, "hdd/my films mounts at " + at + ", in " + at},
+		"mounted there by hand":            {at, tower.Dataset{Name: "nvme/films", Mountpoint: "legacy", MountedOn: at + "/a/films"}, "nvme/films mounts at " + at + "/a/films, in " + at},
+		"would be, by its mountpoint":      {at, tower.Dataset{Name: "nvme/films", Mountpoint: at + "/films"}, "nvme/films mounts at " + at + "/films, in " + at},
+		"in it, mounted elsewhere by hand": {"/srv/sub", tower.Dataset{Name: "nvme/films", Mountpoint: "/srv/sub/films", MountedOn: "/srv/sub/films"}, "nvme/films mounts at /srv/sub/films, in /srv/sub"},
+		"it is not mounted":                {"", tower.Dataset{Name: "nvme/films", Mountpoint: at + "/films", MountedOn: at + "/films"}, ""},
+		"beside it, the name longer":       {at, tower.Dataset{Name: "nvme/films", Mountpoint: at + ".v2/films", MountedOn: at + ".v2/films"}, ""},
+		"no mountpoint":                    {at, tower.Dataset{Name: "nvme/films", Mountpoint: "none"}, ""},
+	} {
+		st := mergeable()
+		st.Dataset(ds).MountedOn = c.own
+		st.Datasets = append(st.Datasets, c.other)
+		t.Run(name, func(t *testing.T) { allowed(t, CanDatasetDelete(st, ds), c.want) })
+		t.Run(name+", its files kept", func(t *testing.T) { allowed(t, errOnly(CanDatasetMerge(st, ds)), c.want) })
+	}
+}
+
 func TestCanDatasetMerge(t *testing.T) {
 	st := sceneWithData()
 	st.Dataset("nvme/data/sub").Refer = 1 << 30

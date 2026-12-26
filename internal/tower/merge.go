@@ -36,6 +36,7 @@ undo_copy() { # MSG: the copy goes again, and the dataset is mounted back or wri
 	exit 1
 }
 [ "$(zfs get -H -o value mounted "$DS")" = yes ] || refuse "$DS is not mounted"
+mounted_once "$DS"
 [ "$(zfs get -H -o value mounted "$PDS")" = yes ] || refuse "$PDS is not mounted"
 [ "$(zfs get -H -o value snapdir "$DS")" = hidden ] || refuse "$DS shows its snapshots under .zfs; set snapdir=hidden first"
 [ -d "$SRC" ] || refuse "no directory $SRC"

@@ -786,9 +786,6 @@ func TestDeleteArgvs(t *testing.T) {
 		tower.VMDataset("Desktop 11"), tower.VMDir("Desktop 11"), "/var/lib/libvirt/swtpm/" + oldUUID}) {
 		t.Errorf("promote %q", argv)
 	}
-	if argv := tower.ArgvDestroyRecursive("nvme/vms/old"); !slices.Equal(argv, []string{"zfs", "destroy", "-r", "nvme/vms/old"}) {
-		t.Errorf("destroy %q", argv)
-	}
 	// the layout comes from names.go, the TPM state's directory from a UUID in libvirt's form only
 	argv := tower.ArgvDeleteTail("Desktop 11", oldUUID, false)
 	if argv[0] != "sh" || argv[1] != "-c" || argv[3] != "towerui-delete" || !slices.Equal(argv[4:], []string{"Desktop 11", tower.VMDataset("Desktop 11"),

@@ -1,0 +1,114 @@
+package tower_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/gllera/towerui/internal/runner"
+	"github.com/gllera/towerui/internal/tower"
+)
+
+// zfs destroy -r destroys the snapshots before it finds the dataset busy, so a mounted one is
+// unmounted first: a busy one stops there, with everything it had, and one that zfs will not
+// destroy even so is mounted back.
+func TestDestroyUnmountsFirst(t *testing.T) {
+	const (
+		read, unmount, destroy = "zfs get -H -o value mountpoint,mounted,canmount nvme/data\n", "zfs unmount nvme/data\n", "zfs destroy -r nvme/data\n"
+		list, mount, mountRO   = "zfs list -H -o name -t snapshot -d 1 nvme/data\n", "zfs mount nvme/data\n", "zfs mount -o ro nvme/data\n"
+	)
+	for name, c := range map[string]struct {
+		env   map[string]string
+		calls string
+		exit  int
+		want  string // on stderr
+	}{
+		"mounted":               {nil, read + list + unmount + destroy, 0, ""},
+		"not mounted":           {map[string]string{"STUB_MOUNTED": "no"}, read + list + destroy, 0, ""},
+		"a volume":              {map[string]string{"STUB_MOUNTED": "-", "STUB_MOUNTPOINT": "-"}, read + list + destroy, 0, ""},
+		"a legacy mount":        {map[string]string{"STUB_MOUNTPOINT": "legacy"}, read + list + destroy, 0, ""}, // zfs unmounts none by itself, but for a destroy
+		"busy":                  {map[string]string{"STUB_FAIL": "zfs:unmount"}, read + list + unmount, 1, "FAILED: zfs unmount nvme/data: stub: zfs unmount failed; nothing deleted"},
+		"the destroy fails":     {map[string]string{"STUB_FAIL": "zfs:destroy"}, read + list + unmount + destroy + list + mount, 1, "FAILED: zfs destroy -r nvme/data: stub: zfs destroy failed; nothing deleted"},
+		"held elsewhere":        {map[string]string{"STUB_FAIL": "zfs:destroy", "STUB_HELD": "nvme/data"}, read + list + unmount + destroy + list + mount + mountRO, 1, "FAILED: zfs destroy -r nvme/data: stub: zfs destroy failed; nothing deleted"},
+		"nor mounts back":       {map[string]string{"STUB_FAIL": "zfs:destroy zfs:mount"}, read + list + unmount + destroy + list + mount + mountRO, 1, "FAILED: zfs destroy -r nvme/data: stub: zfs destroy failed; nothing deleted; zfs mount nvme/data failed"},
+		"a volume, busy":        {map[string]string{"STUB_MOUNTED": "-", "STUB_MOUNTPOINT": "-", "STUB_FAIL": "zfs:destroy"}, read + list + destroy + list, 1, "FAILED: zfs destroy -r nvme/data: stub: zfs destroy failed; nothing deleted"},
+		"its snapshots unknown": {map[string]string{"STUB_FAIL": "zfs:list"}, read + list, 2, "stub: zfs list failed\nREFUSED: could not list the snapshots of nvme/data"},
+		"its mounts unknown":    {map[string]string{"STUB_FAIL": "zfs:get"}, read, 2, "stub: zfs get failed\nREFUSED: could not read where nvme/data mounts"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, calls := stubRoot(t)
+			t.Setenv("STUB_DATASETS", "nvme/data")
+			for k, v := range c.env {
+				t.Setenv(k, v)
+			}
+			addMount(t, root, "nvme/data", "/", "mnt/nvme/data")
+			addMount(t, root, "nvme/data.v2", "/", "mnt/nvme/data.v2")
+			res, err := runner.Local{}.Run(context.Background(), tower.ArgvDestroyRecursive("nvme/data"), nil)
+			if err != nil || res.Exit != c.exit || strings.TrimSpace(string(res.Stderr)) != c.want {
+				t.Errorf("exit %d err %v stderr %q, want %d %q", res.Exit, err, res.Stderr, c.exit, c.want)
+			}
+			if got := calls(); got != c.calls {
+				t.Errorf("calls:\n%swant:\n%s", got, c.calls)
+			}
+		})
+	}
+}
+
+// zfs destroys the snapshots it can and then fails: the message does not say that nothing went.
+func TestDestroySaysWhenSnapshotsAreGone(t *testing.T) {
+	root, calls := stubRoot(t)
+	// zfs in front of the stub: a snapshot goes with the destroy that fails
+	list := filepath.Join(root, "snapshots")
+	stub, err := filepath.Abs("testdata/stubs/zfs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, list, "nvme/data@s1\nnvme/data@s2\n")
+	mustWrite(t, filepath.Join(root, "bin/zfs"), `#!/bin/sh
+case "$*" in
+"list "*" snapshot "*) cat "`+list+`"; exit ;;
+"destroy -r nvme/data") echo nvme/data@s2 > "`+list+`" ;;
+esac
+exec "`+stub+`" "$@"
+`)
+	if err := os.Chmod(filepath.Join(root, "bin/zfs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", filepath.Join(root, "bin")+":"+os.Getenv("PATH"))
+	t.Setenv("STUB_FAIL", "zfs:destroy")
+	res, err := runner.Local{}.Run(context.Background(), tower.ArgvDestroyRecursive("nvme/data"), nil)
+	const want = "FAILED: zfs destroy -r nvme/data: stub: zfs destroy failed; snapshots of it are destroyed; the dataset and its files stay"
+	if err != nil || res.Exit != 1 || strings.TrimSpace(string(res.Stderr)) != want {
+		t.Fatalf("exit %d err %v stderr %q, want %q", res.Exit, err, res.Stderr, want)
+	}
+	inOrder(t, calls(), "zfs unmount nvme/data\n", "zfs destroy -r nvme/data\n", "zfs mount nvme/data\n")
+}
+
+// One mounted in a second place too (a folder of it bound elsewhere) stays mounted there after the
+// unmount: zfs would destroy the snapshots and may then find it busy, and mounts none back that is
+// still mounted. Both deletes refuse it before they change anything.
+func TestDatasetMountedTwiceIsNotDeleted(t *testing.T) {
+	for name, argv := range map[string][]string{
+		"destroy":        tower.ArgvDestroyRecursive("nvme/data"),
+		"keep its files": tower.ArgvDatasetMerge("nvme/data", "/mnt/nvme/data", "/mnt/nvme"),
+	} {
+		for what, dir := range map[string]string{"a folder of it": "/sub", "all of it": "/"} {
+			t.Run(name+", "+what, func(t *testing.T) {
+				root, calls := mergeRoot(t)
+				addMount(t, root, "nvme/data", "/", "mnt/nvme/data")
+				addMount(t, root, "nvme/data", dir, "srv/my films")
+				res, err := runner.Local{}.Run(context.Background(), argv, nil)
+				real, _ := filepath.EvalSymlinks(root)
+				want := "REFUSED: nvme/data is mounted at " + real + "/mnt/nvme/data and at " + real + "/srv/my films: unmount one of them first"
+				if err != nil || res.Exit != 2 || strings.TrimSpace(string(res.Stderr)) != want {
+					t.Errorf("exit %d err %v stderr %q, want %q", res.Exit, err, res.Stderr, want)
+				}
+				if c := calls(); strings.Contains(c, "zfs unmount") || strings.Contains(c, "zfs destroy") || strings.Contains(c, "zfs mount") {
+					t.Errorf("a refusal changed something:\n%s", c)
+				}
+			})
+		}
+	}
+}

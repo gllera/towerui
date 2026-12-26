@@ -98,17 +98,19 @@ func newMountpoint(st *tower.State, parent, name string) string {
 
 // CanDatasetDelete: a dataset goes only when nothing else stands on it. Its own snapshots go with
 // it (zfs destroy -r), so none may be protected; child datasets are refused rather than taken
-// along, since the user named one dataset, not a subtree. A VM's disk, or anything above it or
-// keying it, is the VM lifecycle's to remove; a folder a VM shares from it (or one holding where
-// it mounts) or a file a VM boots from it is the VM's definition's to drop first. While any VM has
-// a path towerui cannot place (tower.State.Unplaced), no VM can be ruled out, so nothing goes.
-// Clones and holds are checked against zfs by the caller.
+// along, since the user named one dataset, not a subtree, and so is one of another name that mounts
+// inside it: zfs would destroy the snapshots and then find the dataset busy. A VM's disk, or
+// anything above it or keying it, is the VM lifecycle's to remove; a folder a VM shares from it (or
+// one holding where it mounts) or a file a VM boots from it is the VM's definition's to drop first.
+// While any VM has a path towerui cannot place (tower.State.Unplaced), no VM can be ruled out, so
+// nothing goes. Clones and holds are checked against zfs by the caller.
 //
 // SAFETY: [DS-4] A dataset is deleted only when it is not a pool, not under
 // hdd/backups, nvme/vms or nvme/sys, no VM boots from it or uses it through a lun or floppy, shares
 // a folder from it or boots a file from it, or keys one of those on it, no VM has a disk or path
-// towerui cannot place, it has no child datasets and none of its snapshots is protected. (None has
-// a clone or a hold, and the full name typed back: the handler's.)
+// towerui cannot place, it has no child datasets, no other dataset mounts inside it and none of its
+// snapshots is protected. (None has a clone or a hold, and the full name typed back: the handler's.
+// That it is unmounted first, and mounted in one place only: tower.ArgvDestroyRecursive's script.)
 // SAFETY: [SH-6] a dataset holding a share is not deleted until it is unshared.
 func CanDatasetDelete(st *tower.State, ds string) error {
 	if err := tower.ValidDataset(ds); err != nil {
@@ -127,7 +129,7 @@ func CanDatasetDelete(st *tower.State, ds string) error {
 	if UnderSys(ds) {
 		return refuseSys(st, ds)
 	}
-	if err := partial(st, true, "datasets", "vms", "shares"); err != nil {
+	if err := partial(st, true, "datasets", "vms", "shares", "mounts"); err != nil {
 		return err
 	}
 	if HoldsShares(st, ds) {
@@ -150,6 +152,18 @@ func CanDatasetDelete(st *tower.State, ds string) error {
 	}
 	if len(children) > 0 {
 		return refuse("%s has %d child dataset(s) (%s); delete those first", ds, len(children), strings.Join(children, ", "))
+	}
+	if d.MountedOn != "" { // zfs unmounts it for the destroy, which another dataset mounted in it stops
+		for _, o := range st.Datasets {
+			if o.Name == ds {
+				continue
+			}
+			for _, p := range []string{o.MountedOn, o.Mountpoint} { // one not mounted now may be by then
+				if tower.Within(p, d.MountedOn) {
+					return refuse("%s mounts at %s, in %s, which goes with %s; give it another mountpoint first", o.Name, p, d.MountedOn, ds)
+				}
+			}
+		}
 	}
 	for _, s := range d.Snapshots {
 		if IsProtected(ds, s.Name) {

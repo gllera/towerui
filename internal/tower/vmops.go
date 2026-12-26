@@ -70,6 +70,16 @@ only_own_mounts() { # after only_mounts_of DS DIR, the same wherever DS and what
 		case $_src in "$_ds" | "$_ds"/*) only_mounts_in "$_own" || return 1 ;; esac
 	done < "$R/proc/self/mountinfo"
 }
+mounted_once() { # DS: refuses one mounted in two places, a folder of it bound elsewhere included: zfs unmount leaves the other, which may be busy, and zfs mounts nothing back that is still mounted
+	_ds=$(printf '%s' "$1" | sed 's/ /\\040/g') _n=0 _own=
+	while read -r _ _ _ _ _at _rest; do
+		_n=1 _src=${_rest#* - * } _src=${_src%% *}
+		[ "$_src" = "$_ds" ] || continue
+		[ -z "$_own" ] || refuse "$(printf '%s is mounted at %s and at %s' "$1" "$_own" "$_at" | sed 's/\\040/ /g'): unmount one of them first"
+		_own=$_at
+	done < "$R/proc/self/mountinfo"
+	[ "$_n" = 1 ] || refuse "cannot read Tower's mounts (/proc/self/mountinfo)"
+}
 rm_tree() { # DIR: rm -rf, never into what is mounted at DIR or below it, whose files are not the VM's; $e says why not
 	only_mounts_of "" "$1" || { e=$mnt; return 1; }
 	e=$(rm -rf --one-file-system --preserve-root=all "$1" 2>&1)
@@ -488,9 +498,34 @@ func ArgvPromote(clone, name, uuid string) []string {
 ` + deleteChecks + `exec zfs promote "$CLONE"
 `, "towerui-promote", clone, name, VMDataset(name), VMDir(name), TPMStateDir(uuid)}
 }
+
+// destroyScript deletes the dataset $1 with its snapshots. zfs destroy -r destroys those before it
+// finds the dataset busy (a file open in it, something mounted in it), so a mounted one is unmounted
+// first: a busy one stops there and keeps all it had. One that zfs does not destroy even so is
+// mounted back, as mergeScript does. zfs unmount takes no legacy mount, which goes straight to the
+// destroy. Exit 2 = refused, 1 = failed.
+const destroyScript = scriptPrelude + `DS=$1 unmounted= kept="nothing deleted"
+trap '' HUP PIPE
+failed() { echo "FAILED: $*; $kept" >&2; exit 1; }
+snaps() { zfs list -H -o name -t snapshot -d 1 "$DS"; }
+read_mount "$DS"
+[ "$mounted" != yes ] || mounted_once "$DS"
+had=$(snaps) || refuse "could not list the snapshots of $DS"
+if [ "$mounted" = yes ] && [ "$mp" != legacy ]; then
+	e=$(zfs unmount "$DS" 2>&1) || failed "zfs unmount $DS: $e"
+	unmounted=1
+fi
+e=$(zfs destroy -r "$DS" 2>&1) && exit 0
+[ "$(snaps)" = "$had" ] || kept="snapshots of it are destroyed; the dataset and its files stay"
+[ -z "$unmounted" ] || zfs mount "$DS" 2>/dev/null || zfs mount -o ro "$DS" 2>/dev/null || kept="$kept; zfs mount $DS failed"
+failed "zfs destroy -r $DS: $e"
+`
+
+// ArgvDestroyRecursive deletes a dataset with its snapshots.
 func ArgvDestroyRecursive(ds string) []string {
-	return []string{"zfs", "destroy", "-r", ds}
+	return []string{"sh", "-c", destroyScript, "towerui-destroy", ds}
 }
+
 func ArgvListSnapTxg(ds string) []string {
 	return []string{"zfs", "list", "-Hp", "-t", "snapshot", "-d", "1", "-o", "name,createtxg", ds}
 }
