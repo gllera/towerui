@@ -1069,8 +1069,8 @@ func TestDeleteTailRetriesTheDestroy(t *testing.T) {
 }
 
 // A VM with no dataset of its own (one with no disk, made elsewhere) has none to destroy, which zfs
-// says at once: the delete goes on to the end. A list that fails without saying so proves nothing,
-// and the destroy's failure stands.
+// says at once: the delete goes on to the end. A list that fails without saying so proves nothing:
+// the delete refuses, and an undo's destroy has failed.
 func TestDeleteTailWithoutADataset(t *testing.T) {
 	root, calls := deleteTailRoot(t)
 	t.Setenv("STUB_DATASETS", "nvme/vms/other")
@@ -1090,8 +1090,13 @@ func TestDeleteTailWithoutADataset(t *testing.T) {
 	root, _ = deleteTailRoot(t)
 	t.Setenv("STUB_DATASETS", "nvme/vms/other")
 	t.Setenv("STUB_FAIL", "zfs:destroy zfs:list")
-	if res := runDeleteTail(t); res.Exit != 1 || !strings.Contains(string(res.Stderr), "FAILED at zfs destroy -r nvme/vms/old") {
+	if res := runDeleteTail(t); res.Exit != 2 || string(res.Stderr) != "REFUSED: could not list the disks in nvme/vms/old\n" {
 		t.Fatalf("the list failed too: exit %d stderr %s", res.Exit, res.Stderr)
+	}
+	still(t, root, oldNV, oldTPM, oldDir)
+	res, err := runner.Local{}.Run(context.Background(), tower.ArgvUndoCreate("old", false), nil)
+	if err != nil || res.Exit != 1 || !strings.Contains(string(res.Stderr), "zfs destroy -r nvme/vms/old") {
+		t.Fatalf("the undo: exit %d err %v stderr %s", res.Exit, err, res.Stderr)
 	}
 	still(t, root, oldDir)
 }
@@ -1386,6 +1391,76 @@ func TestPromoteRefusesWhatTheTailWould(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A shell or an open file in one of the VM's own mounts, or an open disk, makes zfs destroy fail as
+// busy, once the domain is undefined and its NVRAM and TPM state are gone: the promote and the tail
+// refuse it first. Only the VM's own mounts are asked about: fuser -m answers for the whole
+// filesystem a path is on, which for a folder that is no mount is the pool's.
+func TestDeleteRefusesAVMInUse(t *testing.T) {
+	const inUse, isOpen = " is in use (process 812 945): close what is open there first", " is open (process 812 945): close it there first"
+	for name, c := range map[string]struct {
+		source, at string // what is mounted, and where
+		volumes    string
+		open       string // where fuser finds the processes
+		want       string
+	}{
+		"in its dataset":              {"nvme/vms/old", oldDir, "", oldDir, "/" + oldDir + inUse},
+		"in one mounted elsewhere":    {"nvme/vms/old/data", "mnt/nvme/my data", "", "mnt/nvme/my data", "/mnt/nvme/my data" + inUse},
+		"in a snapshot":               {"nvme/vms/old@ui-1", oldDir + "/.zfs/snapshot/ui-1", "", oldDir + "/.zfs/snapshot/ui-1", "/" + oldDir + "/.zfs/snapshot/ui-1" + inUse},
+		"its disk":                    {"nvme/vms/old", oldDir, "nvme/vms/old/disk0", "dev/zvol/nvme/vms/old/disk0", "nvme/vms/old/disk0" + isOpen},
+		"its second disk, with space": {"", "", "nvme/vms/old/disk0|nvme/vms/old/my disk", "dev/zvol/nvme/vms/old/my+disk", "nvme/vms/old/my disk" + isOpen},
+		"in the pool, it not mounted": {"nvme", "mnt/nvme", "nvme/vms/old/disk0", oldDir, ""},
+		"in another VM's":             {"nvme/vms/old.v2", "mnt/nvme/vms/old.v2", "nvme/vms/old/disk0", "mnt/nvme/vms/old.v2", ""},
+	} {
+		for script, argv := range map[string][]string{"promote": tower.ArgvPromote("nvme/vms/new", "old", oldUUID), "tail": tower.ArgvDeleteTail("old", oldUUID, false)} {
+			t.Run(name+", "+script, func(t *testing.T) {
+				root, calls := deleteTailRoot(t)
+				real, err := filepath.EvalSymlinks(root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if c.source != "" {
+					addMount(t, root, c.source, "/", c.at)
+				}
+				t.Setenv("STUB_VOLUMES", c.volumes)
+				t.Setenv("STUB_OPEN", "812 945")
+				t.Setenv("STUB_OPEN_AT", filepath.Join(real, c.open))
+				if c.source == "nvme/vms/old" {
+					t.Setenv("STUB_HOOK", "zfs:destroy") // which unmounts it
+					t.Setenv("STUB_HOOK_CMD", "sed -i '/vms.old /d' '"+filepath.Join(root, "proc/self/mountinfo")+"'")
+				}
+				res, err := runner.Local{}.Run(context.Background(), argv, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := strings.ReplaceAll(string(res.Stderr), real, "")
+				if c.want == "" {
+					if res.Exit != 0 || got != "" {
+						t.Errorf("exit %d stderr %q", res.Exit, got)
+					}
+					return
+				}
+				if res.Exit != 2 || got != "REFUSED: "+c.want+"\n" {
+					t.Errorf("exit %d stderr %q, want %q", res.Exit, got, c.want)
+				}
+				if cl := calls(); strings.Contains(cl, "zfs promote") || strings.Contains(cl, "undefine") || strings.Contains(cl, "destroy") {
+					t.Errorf("a refusal changed something:\n%s", cl)
+				}
+				still(t, root, oldNV, oldTPM, oldDir)
+			})
+		}
+	}
+}
+
+// udev reads a zvol that was just written, as by a VM that stops: it is let finish before the look.
+func TestDeleteLetsUdevFinish(t *testing.T) {
+	_, calls := deleteTailRoot(t)
+	t.Setenv("STUB_VOLUMES", "nvme/vms/old/disk0")
+	if res := runDeleteTail(t); res.Exit != 0 {
+		t.Fatalf("exit %d stderr %s", res.Exit, res.Stderr)
+	}
+	inOrder(t, calls(), "udevadm settle -t 5\n", "fuser ", "/dev/zvol/nvme/vms/old/disk0\n", "virsh undefine")
 }
 
 // virsh undefines no domain with a managed save image or a snapshot of libvirt's: found

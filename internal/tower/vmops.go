@@ -80,6 +80,24 @@ mounted_once() { # DS: refuses one mounted in two places, a folder of it bound e
 	done < "$R/proc/self/mountinfo"
 	[ "$_n" = 1 ] || refuse "cannot read Tower's mounts (/proc/self/mountinfo)"
 }
+open_volume() { # DS: refuses a volume that a process has open, but for udev, which reads one just written, as by a VM that stops, and is let finish
+	udevadm settle -t 5 >/dev/null 2>&1
+	_p=$(fuser "$(zdev "$1")" 2>/dev/null) && refuse "$1 is open (process $(echo $_p)): close it there first"
+}
+not_in_use() { # DS: refuses while a process has a volume of DS's open, or a file or its working directory where DS, what is below it or a snapshot of theirs is mounted
+	_ds=$(printf '%s' "$1" | sed 's/ /\\040/g')
+	while read -r _ _ _ _ _at _rest; do
+		_src=${_rest#* - * } _src=${_src%% *}
+		case $_src in "$_ds" | "$_ds"/* | "$_ds"@*) ;; *) continue ;; esac
+		# of these mounts only: for a folder that is no mount, fuser -m answers for the pool it is on
+		_at=$(printf '%s' "$_at" | sed 's/\\040/ /g')
+		_p=$(fuser -m "$_at" 2>/dev/null) && refuse "$_at is in use (process $(echo $_p)): close what is open there first"
+	done < "$R/proc/self/mountinfo"
+	_v=$(zfs list -H -o name -t volume -r "$1" 2>/dev/null) || no_ds "$1" || refuse "could not list the disks in $1"
+	[ -z "$_v" ] || while IFS= read -r _z; do open_volume "$_z"; done <<EOF
+$_v
+EOF
+}
 rm_tree() { # DIR: rm -rf, never into what is mounted at DIR or below it, whose files are not the VM's; $e says why not
 	only_mounts_of "" "$1" || { e=$mnt; return 1; }
 	e=$(rm -rf --one-file-system --preserve-root=all "$1" 2>&1)
@@ -480,7 +498,9 @@ func DefineVM(ctx context.Context, r runner.Runner, name, stamp, xml string) (ba
 // elsewhere, which zfs would then not destroy, and when the TPM state's is a link, since virsh
 // undefine --tpm empties what it points to. It refuses too while the nightly backup runs, and keeps
 // it from starting until the script ends: zfs destroys no snapshot being sent, so the domain would
-// go and its disk stay, and promotes no clone of a dataset with one.
+// go and its disk stay, and promotes no clone of a dataset with one. Last, it refuses while a
+// process has a file, its working directory or a disk of the VM's datasets open: zfs would find
+// them busy once the domain is gone.
 const deleteChecks = `state=$(virsh domstate "$VM")
 [ "$state" = "shut off" ] || refuse "$VM is not shut off${state:+ ($state)}; shut it off and delete it again"
 virsh dominfo "$VM" 2>/dev/null | grep -q '^Managed save: *yes' && refuse "$VM has a managed save image, with which virsh does not undefine it; start and shut down $VM, or remove the image (virsh managedsave-remove), first"
@@ -488,7 +508,8 @@ virsh dominfo "$VM" 2>/dev/null | grep -q '^Managed save: *yes' && refuse "$VM h
 only_mounts_of "$DS" "$R$DIR" && only_own_mounts || refuse "$mnt"
 [ -z "$TPM" ] || [ ! -L "$R$TPM" ] || refuse "$TPM is a link, and virsh undefine would empty the directory it points to; replace it with that directory, or remove it, first"
 [ -z "$TPM" ] || only_mounts_of "" "$R$TPM" || refuse "$mnt"
-` + notDuringBackup
+` + notDuringBackup + `not_in_use "$DS"
+`
 
 // ArgvPromote promotes clone, made from a snapshot of the VM name that is being deleted (uuid as in
 // ArgvDeleteTail). It makes the tail's checks first: the prune after a promote destroys the VM's
@@ -514,7 +535,7 @@ read_mount "$DS"
 [ "$mounted" != yes ] || mounted_once "$DS"
 had=$(snaps) || refuse "could not list the snapshots of $DS"
 case $mounted:$mp in
--:*) e=$(fuser "$(zdev "$DS")" 2>/dev/null) && refuse "$DS is open (process $(echo $e)): close it there first" ;;
+-:*) open_volume "$DS" ;;
 yes:legacy | yes:none)
 	while read -r _src _at _ _opts _; do
 		[ "$_src" != "$_ds" ] || at=$(printf '%s' "$_at" | sed 's/\\040/ /g') opts=$_opts # $_ds is mounted_once's

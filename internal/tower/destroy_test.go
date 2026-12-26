@@ -18,7 +18,7 @@ func TestDestroyUnmountsFirst(t *testing.T) {
 	const (
 		read, unmount, destroy = "zfs get -H -o value mountpoint,mounted,canmount nvme/data\n", "zfs unmount nvme/data\n", "zfs destroy -r nvme/data\n"
 		list, mount, mountRO   = "zfs list -H -o name -t snapshot -d 1 nvme/data\n", "zfs mount nvme/data\n", "zfs mount -o ro nvme/data\n"
-		fuser                  = "fuser /dev/zvol/nvme/data\n"
+		fuser                  = "udevadm settle -t 5\nfuser /dev/zvol/nvme/data\n"
 	)
 	for name, c := range map[string]struct {
 		env   map[string]string

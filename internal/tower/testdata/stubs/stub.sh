@@ -25,7 +25,8 @@
 # the empty files STUB_UNDER names ("|"-separated); zfs mount brings them back, and zfs destroy of the dataset, not of
 # its snapshots, removes them and the folder if it is empty. A dataset zfs create or zfs clone made exists for
 # zfs list ($STUB_LOG.made). STUB_ORIGIN is what zfs get origin prints (- unless set). STUB_LIBVIRT_HAS is what
-# keeps virsh from undefining a domain: managed-save or snapshot. STUB_OPEN is the processes fuser finds (none unless set).
+# keeps virsh from undefining a domain: managed-save or snapshot. STUB_OPEN is the processes fuser finds (none unless set), at
+# STUB_OPEN_AT only when that is set. STUB_VOLUMES is the "|"-separated volumes zfs list -t volume prints for a dataset that exists.
 tool=$(basename "$0")
 sub=${1:-}
 for a; do last=$a; done
@@ -94,13 +95,14 @@ case "$tool $sub" in
 "zfs mount") if [ -e "$STUB_LOG.mnt" ]; then rm -r "$STUB_MNT"; mv "$STUB_LOG.mnt" "$STUB_MNT"; fi ;;
 "zfs destroy") case "$last" in *@*) ;; *) if [ -n "${STUB_MNT:-}" ]; then rm -rf "$STUB_LOG.mnt"; rmdir "$STUB_MNT" 2>/dev/null; fi ;; esac
 	[ -z "${STUB_DESTROY_RM:-}" ] || rm -rf "$STUB_DESTROY_RM" ;;
-"fuser "*) [ -n "${STUB_OPEN:-}" ] || exit 1; printf '%s ' "$STUB_OPEN" ;;
+"fuser "*) [ -n "${STUB_OPEN:-}" ] && [ "${STUB_OPEN_AT:-$last}" = "$last" ] || exit 1; printf '%s ' "$STUB_OPEN" ;;
 "pdbedit "*) printf '%s\n' "${STUB_USERS:-studio:1002:studio}" ;;
 "mountpoint -q") if [ -n "${STUB_MOUNTPOINTS+x}" ]; then
 	r=; [ -z "${TOWERUI_R:-}" ] || r=$(cd "$TOWERUI_R" && pwd -P)
 	case "|$STUB_MOUNTPOINTS|" in *"|${2#"$r"}|"*) exit 0 ;; *) exit 1 ;; esac
 fi ;;
-"zfs list") case " $* " in *" -r "*) if [ -n "${STUB_TREE+x}" ]; then printf '%s' "$STUB_TREE"; exit 0; fi ;; esac
+"zfs list") case " $* |${STUB_DATASETS:-}|" in *" -t volume "*"|$last|"*) [ -z "${STUB_VOLUMES:-}" ] || printf '%s\n' "$STUB_VOLUMES" | tr '|' '\n'; exit 0 ;; esac
+	case " $* " in *" -r "*) if [ -n "${STUB_TREE+x}" ]; then printf '%s' "$STUB_TREE"; exit 0; fi ;; esac
 	[ -z "${STUB_LOG:-}" ] || ! grep -qxF "$last" "$STUB_LOG.made" 2>/dev/null || { echo "$last"; exit 0; }
 	case "|${STUB_DATASETS:-}|" in *"|$last|"*) echo "$last" ;; *) echo "cannot open '$last': dataset does not exist" >&2; exit 1 ;; esac ;;
 esac
