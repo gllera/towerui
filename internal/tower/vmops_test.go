@@ -1213,7 +1213,7 @@ func TestDeleteRefusedDuringTheNightlyBackup(t *testing.T) {
 	if err != nil || res.Exit != 2 || string(res.Stderr) != refusal {
 		t.Fatalf("promote: exit %d err %v stderr %q", res.Exit, err, res.Stderr)
 	}
-	if c := calls(); c != "virsh domstate old\nvirsh domstate old\n" {
+	if c := calls(); strings.Contains(c, "virsh undefine") || strings.Contains(c, "zfs ") {
 		t.Fatalf("calls:\n%s", c)
 	}
 }
@@ -1273,6 +1273,28 @@ func TestPromoteRefusesWhatTheTailWould(t *testing.T) {
 	}
 }
 
+// virsh undefines no domain with a managed save image or a snapshot of libvirt's: found
+// out only at the undefine, it left the VM there without the snapshots its copies' promotes pruned.
+func TestDeleteRefusesWhatVirshWouldNotUndefine(t *testing.T) {
+	for held, want := range map[string]string{
+		"managed-save": "old has a managed save image, with which virsh does not undefine it; start and shut down old, or remove the image (virsh managedsave-remove), first",
+		"snapshot":     "old has libvirt snapshots, with which virsh does not undefine it; delete them (virsh snapshot-delete) first",
+	} {
+		root, calls := deleteTailRoot(t)
+		t.Setenv("STUB_LIBVIRT_HAS", held)
+		for script, argv := range map[string][]string{"promote": tower.ArgvPromote("nvme/vms/new", "old", oldUUID), "tail": tower.ArgvDeleteTail("old", oldUUID, false)} {
+			res, err := runner.Local{}.Run(context.Background(), argv, nil)
+			if err != nil || res.Exit != 2 || string(res.Stderr) != "REFUSED: "+want+"\n" {
+				t.Errorf("%s, %s: exit %d err %v stderr %q", held, script, res.Exit, err, res.Stderr)
+			}
+		}
+		if c := calls(); strings.Contains(c, "virsh undefine") || strings.Contains(c, "zfs promote") {
+			t.Errorf("%s: calls:\n%s", held, c)
+		}
+		still(t, root, oldNV, oldTPM, oldDir)
+	}
+}
+
 // virsh undefine --tpm empties what a linked TPM state directory points to, past any check of the
 // removal's own: a link there refuses the delete, at a promote as at the tail.
 func TestDeleteRefusesALinkedTPMState(t *testing.T) {
@@ -1300,7 +1322,7 @@ func TestDeleteRefusesALinkedTPMState(t *testing.T) {
 // With no backup running the promote is zfs's, its failure too.
 func TestPromoteScript(t *testing.T) {
 	_, calls := deleteTailRoot(t)
-	if res, err := (runner.Local{}).Run(context.Background(), tower.ArgvPromote("nvme/vms/a b", "old", oldUUID), nil); err != nil || res.Exit != 0 || calls() != "virsh domstate old\nzfs promote nvme/vms/a b\n" {
+	if res, err := (runner.Local{}).Run(context.Background(), tower.ArgvPromote("nvme/vms/a b", "old", oldUUID), nil); err != nil || res.Exit != 0 || !strings.HasSuffix(calls(), "\nzfs promote nvme/vms/a b\n") {
 		t.Fatalf("exit %d err %v stderr %q calls %q", res.Exit, err, res.Stderr, calls())
 	}
 	t.Setenv("STUB_FAIL", "zfs:promote")

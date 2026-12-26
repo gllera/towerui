@@ -15,7 +15,8 @@
 # (name, encryptionroot, keystatus, mounted, tab-separated): zfs get keystatus answers from it, unavailable once
 # zfs unload-key unloaded the dataset or zfs unmount -u unmounted it, an encryption root mounted at or below its
 # argument (recorded in $STUB_LOG.unloaded). A dataset zfs create or zfs clone made exists for zfs list ($STUB_LOG.made).
-# STUB_ORIGIN is what zfs get origin prints (- unless set).
+# STUB_ORIGIN is what zfs get origin prints (- unless set). STUB_LIBVIRT_HAS is what keeps virsh from undefining a
+# domain: managed-save or snapshot.
 tool=$(basename "$0")
 sub=${1:-}
 for a; do last=$a; done
@@ -48,6 +49,11 @@ case "$tool $sub" in
 "zfs unmount") case " $* " in *" -u "*) [ -z "${STUB_LOG:-}" ] || printf '%s' "${STUB_TREE:-}" |
 	awk -F "$(printf '\t')" -v d="$last" '($1 == d || index($1, d "/") == 1) && $2 == $1 && $4 == "yes" { print $1 }' >> "$STUB_LOG.unloaded" ;; esac ;;
 "zfs get") case " $* " in *" towerui:sharemode:"*) for a; do case "$a" in towerui:sharemode:*) k=${a#towerui:sharemode:} ;; esac; done; [ -z "${STUB_LOG:-}" ] || [ ! -f "$(sharemodefile "$k" "$last")" ] || cat "$(sharemodefile "$k" "$last")"; exit 0 ;; esac ;;
+esac
+case "$tool $sub ${STUB_LIBVIRT_HAS:-}" in
+"virsh dominfo managed-save") printf 'State:          shut off\nPersistent:     yes\nManaged save:   yes\n' ;;
+"virsh snapshot-list snapshot") printf 's1\n\n' ;;
+"virsh undefine "?*) echo "error: Requested operation is not valid" >&2; exit 1 ;;
 esac
 case "$tool $sub" in
 "virsh dominfo") defined "$2" && exit 0; case "|${STUB_DOMAINS:-}|" in *"|$2|"*) exit 0 ;; *) echo "error: failed to get domain '$2'" >&2; exit 1 ;; esac ;;
