@@ -27,7 +27,9 @@ const BackupLock = "/run/toweros/vm-backup.lock"
 
 // notDuringBackup is the part of a script (after scriptPrelude) that takes BackupLock for the rest of
 // it, or refuses while the nightly backup has it. A Tower without that backup gets the file.
-const notDuringBackup = `mkdir -p "$R/run/toweros" && exec 8> "$R` + BackupLock + `" || refuse "cannot open ` + BackupLock + `"
+// A shell exits at an exec whose redirection fails, before any ||: the file is opened in a subshell first.
+const notDuringBackup = `mkdir -p "$R/run/toweros" 2>/dev/null && (exec 8> "$R` + BackupLock + `") 2>/dev/null || refuse "cannot open ` + BackupLock + `"
+exec 8> "$R` + BackupLock + `"
 flock -n 8 || refuse "the nightly VM backup (tower-vm-backup) is running; try again when it ends"
 `
 

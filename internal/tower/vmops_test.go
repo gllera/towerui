@@ -1142,6 +1142,25 @@ func TestDeleteRefusedDuringTheNightlyBackup(t *testing.T) {
 	}
 }
 
+// A lock file that cannot be opened is refused in words, before anything runs: the shell itself would
+// stop at the redirection, with its own message and exit code, which read as a step that failed.
+func TestRefusedWhenTheBackupsLockCannotBeOpened(t *testing.T) {
+	for name, argv := range map[string][]string{"delete": tower.ArgvDeleteTail("old", oldUUID, false), "promote": tower.ArgvPromote("nvme/vms/new"), "restore": tower.ArgvRestoreDisk(replica, bk, "gw")} {
+		root, calls := deleteTailRoot(t)
+		t.Setenv("STUB_DATASETS", "nvme/vms|nvme/vms/old|"+replica+"@"+bk)
+		if err := os.MkdirAll(filepath.Join(root, tower.BackupLock), 0o755); err != nil { // a directory in its place
+			t.Fatal(err)
+		}
+		res, err := runner.Local{}.Run(context.Background(), argv, nil)
+		if err != nil || res.Exit != 2 || string(res.Stderr) != "REFUSED: cannot open "+tower.BackupLock+"\n" || len(res.Stdout) != 0 {
+			t.Errorf("%s: exit %d err %v stderr %q stdout %q", name, res.Exit, err, res.Stderr, res.Stdout)
+		}
+		if c := calls(); strings.Contains(c, "undefine") || strings.Contains(c, "promote") || strings.Contains(c, "create") {
+			t.Errorf("%s ran:\n%s", name, c)
+		}
+	}
+}
+
 // With no backup running the promote is zfs's, its failure too.
 func TestPromoteScript(t *testing.T) {
 	_, calls := stubRoot(t)
@@ -1415,6 +1434,25 @@ func TestDeleteVMPromoteRefused(t *testing.T) {
 
 // Another action holding Tower's lock refuses the tail as busy before any of it runs, and nothing
 // is retried from Go.
+// Nor is a promote, or a prune after one, that found another action on Tower.
+func TestDeleteVMStepsLeaveOutWhatDidNotRun(t *testing.T) {
+	for busy, want := range map[string][]string{"towerui-promote": nil, "nvme/vms/new@p0": {"zfs promote nvme/vms/new"},
+		"nvme/vms/new@cutover": {"zfs promote nvme/vms/new", "zfs destroy nvme/vms/new@p0"}} {
+		f := deleteFake(t)
+		prev := f.Func
+		f.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
+			if slices.Contains(argv, busy) {
+				return runner.Result{Exit: tower.BusyExit}, true, nil
+			}
+			return prev(ctx, argv)
+		}
+		steps, err := tower.DeleteVM(context.Background(), f, deleteScene(), "old")
+		if !errors.Is(err, tower.ErrBusy) || !slices.Equal(steps, want) || slices.ContainsFunc(f.Calls(), isTail) {
+			t.Errorf("%s: err %v steps %q, want %q", busy, err, steps, want)
+		}
+	}
+}
+
 func TestDeleteVMTailBusy(t *testing.T) {
 	f := deleteFake(t)
 	prev := f.Func

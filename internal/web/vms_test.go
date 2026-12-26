@@ -816,6 +816,22 @@ func TestDeleteRefusedOnTower(t *testing.T) {
 	}
 }
 
+// Another action on Tower stops the delete before its next command: what the clones took is said, and
+// nothing of the VM is gone, to be removed by hand.
+func TestDeleteBusyOnTower(t *testing.T) {
+	for busy, done := range map[string]string{"towerui-promote": "", "towerui-delete": "; done so far: zfs promote nvme/vms/win-copy"} {
+		ts := newTestServer(t)
+		deleteReady(ts, t)
+		ts.fake.Set(runner.Result{Stdout: []byte("nvme/vms/win-copy\n0\n")}, tower.ArgvSnapInfo("nvme/vms/Desktop 11", "ui-20261010-1200")...)
+		ts.fake.Set(runner.Result{Stdout: []byte("nvme/vms/win-copy@ui-20261010-1200\t100\n")}, tower.ArgvListSnapTxg("nvme/vms/win-copy")...)
+		answerScript(ts, busy, runner.Result{Exit: tower.BusyExit})
+		w := ts.do("POST", "/vm/Desktop%2011/delete", url.Values{"confirm": {"Desktop 11"}}, true)
+		if e, want := errShown(t, w), tower.ErrBusy.Error()+done; e != want {
+			t.Errorf("%s: err %q, want %q", busy, e, want)
+		}
+	}
+}
+
 func TestDeleteSavesXMLBeforeTouchingTower(t *testing.T) {
 	ts := newTestServer(t)
 	deleteReady(ts, t)

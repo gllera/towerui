@@ -501,6 +501,10 @@ func DeleteRefused(err error) bool {
 	return errors.As(err, &ce) && ce.Exit == 2 && len(ce.Argv) > 3 && (ce.Argv[3] == "towerui-delete" || ce.Argv[3] == "towerui-promote")
 }
 
+// didNotRun is true for a command of the delete that did nothing on Tower: it refused, or another
+// action had Tower's lock.
+func didNotRun(err error) bool { return DeleteRefused(err) || errors.Is(err, ErrBusy) }
+
 // nvramNamedElsewhere reports whether a VM other than name has name's NVRAM path as its <nvram>, or
 // might have: while any other VM could not be read, the path is taken as named. name's own read
 // does not count: a definition towerui cannot parse is what a create's undo deletes.
@@ -586,7 +590,7 @@ func DeleteVM(ctx context.Context, r runner.Runner, st *State, name string) (ste
 				}
 				step("zfs promote %s", clone)
 				if _, err := Mutate(ctx, r, ArgvPromote(clone)); err != nil {
-					if DeleteRefused(err) { // it did not run
+					if didNotRun(err) {
 						steps = steps[:len(steps)-1]
 					}
 					return steps, err
@@ -609,6 +613,9 @@ func DeleteVM(ctx context.Context, r runner.Runner, st *State, name string) (ste
 					}
 					step("zfs destroy %s@%s", clone, m.Name)
 					if _, err := Mutate(ctx, r, ArgvDestroySnapshot(clone, m.Name)); err != nil {
+						if didNotRun(err) {
+							steps = steps[:len(steps)-1]
+						}
 						return steps, err
 					}
 				}
