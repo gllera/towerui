@@ -7,12 +7,13 @@
 <meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#171d24" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
-
 <title>Shares · Tower</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/static/VERSION/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/VERSION/icon-180.png">
 <link rel="stylesheet" href="/static/VERSION/style.css">
+<script src="/static/VERSION/busy.js" defer></script>
+<script src="/static/VERSION/refresh.js" defer></script>
 </head>
 <body>
 <header>
@@ -127,7 +128,7 @@
 <div class="modal narrow" id="share-new" popover>
   <div class="head"><h3>New share</h3><button class="link" popovertarget="share-new" popovertargetaction="hide">Close</button></div>
   <form method="post" action="/shares/new" class="form">
-    <label><span>Name</span><input name="name" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,79}" required autofocus></label>
+    <label><span>Name</span><input name="name" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,79}" required autofocus></label>
     <label><span>Folder</span><input name="path" list="share-folders" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="/mnt/hdd/…" required><small>under /mnt/hdd or /mnt/nvme; created if it does not exist</small></label>
     <datalist id="share-folders"><option value="/mnt/hdd/studio"></datalist>
     

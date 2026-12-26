@@ -1,8 +1,7 @@
 {{define "content"}}
 <h2>Logs</h2>
 <form method="get" action="/logs" class="logform">
-  <select name="src" aria-label="Log">{{range .Data.Sources}}<option value="{{.}}"{{if eq . $.Data.Src}} selected{{end}}>{{.}}</option>{{end}}</select>
-  {{if or (eq .Data.Src "qemu") .Data.VM}}<input name="vm" value="{{.Data.VM}}" placeholder="VM" aria-label="VM" autocapitalize="off">{{end}}
+  <select name="src" aria-label="Log">{{range .Data.Options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
   <label class="lines"><span>Lines</span><input name="n" value="{{.Data.N}}" inputmode="numeric" size="4"></label>
   <button>Show</button>
 </form>

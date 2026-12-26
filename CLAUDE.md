@@ -52,9 +52,16 @@ Deploying changes what runs against Tower: do it only when asked.
   section; an ID is never used again.
 - **The shell sent to Tower runs in BusyBox ash with GNU coreutils**, not in this box's dash and GNU
   tools. `scripts/test-toweros.sh` runs the tests there; `check.sh` includes it when docker answers.
-- **The pages have no JavaScript**: forms, popovers and a meta refresh. The CSP allows only
-  same-origin assets, and a POST from another origin is refused (`http.CrossOriginProtection`), so
-  no GET route may change anything.
+- **The pages work without JavaScript**: forms, popovers and, on a page with neither, a meta refresh
+  in a `<noscript>` (it would empty a field and close a panel). Two scripts add to them and nothing
+  may depend on either: `static/busy.js` (a tap shows at once that it was taken, and a form is sent
+  once) and `static/refresh.js` (a page that refreshes itself does it without a reload). The CSP allows only same-origin assets, so no inline script or handler, and a
+  POST from another origin is refused (`http.CrossOriginProtection`), so no GET route may change
+  anything.
+- **When Tower goes down it stops the towerui that runs on it at once**, so what the user must read
+  after a Restart or Power off is the POST's own answer (`mutation.Done`), not a redirect's page.
+- **What a VM was asked is towerui's own memory** (`internal/web/progress.go`): libvirt reports a VM
+  as running until its guest is off. It is lost with the process, and nothing is decided on it.
 - **Static files are served under a versioned path** (`{{asset "style.css"}}`), because Cloudflare
   caches them at its edge: never link one by a bare path.
 

@@ -1,6 +1,8 @@
 package web
 
 import (
+	"maps"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -87,8 +89,8 @@ func TestDatasetCreate(t *testing.T) {
 		{url.Values{"parent": {"nvme"}, "name": {"bad name"}}, "invalid dataset name"},
 	} {
 		w := ts.do("POST", "/dataset/create", c.form, true)
-		if !strings.Contains(errOf(t, w), c.want) {
-			t.Errorf("%v: err %q, want %q", c.form, errOf(t, w), c.want)
+		if !strings.Contains(errShown(t, w), c.want) {
+			t.Errorf("%v: err %q, want %q", c.form, errShown(t, w), c.want)
 		}
 	}
 	for _, c := range ts.fake.Calls()[before:] {
@@ -104,8 +106,59 @@ func TestDatasetCreateRefusedWithoutTheMounts(t *testing.T) {
 	ts := newTestServer(t)
 	ts.fake.Set(runner.Result{Exit: 1, Stderr: []byte("no mounts")}, tower.ArgvMounts...)
 	w := ts.do("POST", "/dataset/create", url.Values{"parent": {"nvme"}, "name": {"media"}}, true)
-	if !strings.Contains(errOf(t, w), "Tower's mounts could not be read completely") || ranUnderLock(ts) {
-		t.Fatalf("err %q calls %q", errOf(t, w), ts.fake.Calls())
+	if !strings.Contains(errShown(t, w), "Tower's mounts could not be read completely") || ranUnderLock(ts) {
+		t.Fatalf("err %q calls %q", errShown(t, w), ts.fake.Calls())
+	}
+}
+
+// A New dataset form that Tower's state or zfs refused comes back filled in at the top of Storage,
+// but for its passphrase, which is asked for again.
+func TestDatasetCreateRefusedKeepsTheForm(t *testing.T) {
+	const pass = "correct horse"
+	form := func(extra url.Values) url.Values {
+		f := url.Values{"parent": {"hdd"}, "name": {"films"}, "compression": {"zstd"}, "recordsize": {"1M"}}
+		maps.Copy(f, extra)
+		return f
+	}
+	card := func(t *testing.T, ts *testServer, f url.Values, wantErr string) string {
+		t.Helper()
+		w := ts.do("POST", "/dataset/create", f, true)
+		body := w.Body.String()
+		if w.Code != http.StatusOK || !strings.Contains(errShown(t, w), wantErr) || !strings.Contains(body, `<a class="refresh" href="/storage">`) {
+			t.Fatalf("%d %q", w.Code, errShown(t, w))
+		}
+		if strings.Contains(body, pass) {
+			t.Error("the passphrase is on the page")
+		}
+		_, c, ok := strings.Cut(body, `<section class="card retry">`)
+		if c, _, _ = strings.Cut(c, "</section>"); !ok {
+			t.Fatalf("no form again:\n%s", body)
+		}
+		for _, want := range []string{`<option selected>hdd</option>`, `value="films"`, `<option value="zstd" selected>`, `<option value="1M" selected>`} {
+			if !strings.Contains(c, want) {
+				t.Errorf("the form lost %q:\n%s", want, c)
+			}
+		}
+		return c
+	}
+	ts := newTestServer(t)
+	c := card(t, ts, form(url.Values{"passphrase": {pass}, "passphrase2": {"correct hose"}}), "differ")
+	if strings.Count(c, " required>") != 2 || !strings.Contains(c, "Passphrase (type it again)") || ranUnderLock(ts) {
+		t.Errorf("the passphrase is not asked for again:\n%s", c)
+	}
+	argv := locked(tower.ArgvCreateDataset("hdd/films", false, tower.DatasetProps{Compression: "zstd", RecordSize: "1M"})...)
+	ts.fake.Set(runner.Result{Exit: 1, Stderr: []byte("cannot create 'hdd/films': out of space")}, argv...)
+	if c := card(t, ts, form(nil), "out of space"); !strings.Contains(c, "Passphrase (optional)") {
+		t.Errorf("a plain dataset now needs a passphrase:\n%s", c)
+	}
+	// A parent that is not offered any more stays chosen, so that the form does not turn to another.
+	f := form(nil)
+	f.Set("parent", "hdd/gone")
+	if body := ts.do("POST", "/dataset/create", f, true).Body.String(); !strings.Contains(body, `<option selected>hdd/gone</option>`) {
+		t.Errorf("the form lost its parent:\n%s", body)
+	}
+	if body := pageOf(t, ts, "/storage"); strings.Contains(body, `class="card retry"`) || strings.Contains(body, " selected>") {
+		t.Error("Storage itself shows the refused form")
 	}
 }
 

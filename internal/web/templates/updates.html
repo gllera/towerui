@@ -1,11 +1,79 @@
 {{define "content"}}
-<h2>Staged towerOS versions</h2>
-{{range .Data}}
+{{- with .Data.Trial}}
+<section class="card trial">
+  <h3><span class="led {{if .Late}}bad{{else}}stopping{{end}}"></span>{{.ID}} is on trial</h3>
+  {{- if not .Running}}
+  <p>The next restart boots it. towerOS then checks it for ten minutes, and keeps it, or restarts by itself: into {{with .Fallback}}{{.}}{{else}}the version before{{end}} once the trial has failed.</p>
+  {{- else if .Late}}
+  <p>towerOS should have kept it or gone back by now, and has done neither. Its checks say why in the <a href="/logs?src=bless">bless log</a>.</p>
+  {{- else}}
+  <p>towerOS is checking it, the VMs that start with Tower included{{with .Left}}: about {{.}} left{{end}}. Then it keeps it, or restarts by itself: into {{with .Fallback}}{{.}}{{else}}the version before{{end}} once the trial has failed.</p>
+  {{- end}}
+  {{- if .Fallback}}{{if .Refusal}}
+  <p class="lockline">{{icon "warn"}}<span>Restart into {{.Fallback}}: {{.Refusal}}</span></p>
+  {{- else}}
+  <div class="actions small"><details class="danger"><summary>{{if .Running}}Go back now{{else}}Restart into {{.Fallback}} instead{{end}}</summary>
+      <p class="muted">{{if .LastTry}}It was the last try of {{.ID}}: it is not tried again.
+      {{- else}}{{.ID}} stays on trial: the restart after this one tries it again{{if .Running}}, and nothing else can be installed until towerOS has kept it or given it up{{end}}.{{if and .Running (not .Late)}} To have towerOS give up a version that fails its checks, let them finish instead.{{end}}{{end}}</p>
+{{template "restartform" (dict "Power" .Power "Boot" .Fallback)}}
+  </details></div>
+  {{- end}}{{else}}
+  <p class="muted">No proven version is on the boot stick to go back to.</p>
+  {{- end}}
+</section>
+{{- end}}
+<h2>On the boot stick</h2>
+{{- if .Data.Switch}}
+<p class="lockline">{{icon "warn"}}<span>A settings switch waits to be confirmed (tower-config confirm), or a restart undoes it. Until then nothing can be installed or gone back to.</span></p>
+{{- end}}
+{{- range .Data.Stick}}
 <section class="card dense update">
+  <h3><span class="led {{.Led}}"></span>{{.ID}}{{if ne .ID .Base}} <small>settings changed on {{.Base}}</small>{{end}}</h3>
+  <div class="dshead">
+  <p class="readout"><span>{{.Words}}</span></p>
+  {{- if .Back}}
+  <div class="actions small"><details class="danger"><summary>Go back to this</summary>
+    <form method="post" action="/updates/back">
+      <input type="hidden" name="id" value="{{.Base}}">
+      <p>Makes {{.Base}}, with today's settings, the next boot, on trial. Nothing restarts now: once it is done, restart Tower from the power button on the Overview.</p>
+      {{template "confirm" (dict "Word" .Base)}}
+      <button class="red">Go back</button></form>
+  </details></div>
+  {{- end}}
+  </div>
+</section>
+{{- else}}
+<p class="muted">Could not be read{{with .Data.StickErr}}: {{.}}{{end}}</p>
+{{- end}}
+<h2>Staged towerOS versions</h2>
+{{- with .Data.Trial}}
+<p class="muted">{{if .Running}}Nothing can be installed until towerOS has kept {{.ID}} or given it up.
+{{- else}}A newer version takes the place of {{.ID}} only while that has never booted; tower-update refuses it otherwise.{{end}}</p>
+{{- end}}
+{{- range .Data.Staged}}
+{{template "staged" .}}
+{{- else}}
+<p class="muted">{{if .Data.Older}}Nothing newer than what runs{{else}}Nothing staged in /mnt/hdd/backups/toweros.{{end}}</p>
+{{- end}}
+{{- with .Data.Older}}
+<details class="card"><summary>Older versions ({{len .}})</summary>
+{{- range .}}
+{{template "staged" .}}
+{{- end}}
+</details>
+{{- end}}
+{{end}}
+
+
+{{/* staged: a version staged on the pool, with Install unless tower-update would refuse it. */}}
+{{define "staged"}}<section class="card dense update">
   <h3>{{.ID}}</h3>
   <div class="dshead">
-  {{if .Booted}}<p class="readout"><span>booted</span></p>{{end}}
-  {{if not .Booted}}
+  {{- if .Runs}}
+  <p class="readout"><span>running</span></p>
+  {{- else if .OnStick}}
+  <p class="readout"><span>on the boot stick</span></p>
+  {{- else if .Install}}
   <div class="actions small"><details class="danger"><summary>Install</summary>
     <form method="post" action="/updates/install">
       <input type="hidden" name="id" value="{{.ID}}">
@@ -13,8 +81,6 @@
       {{template "confirm" (dict "Word" .ID)}}
       <button class="red">Install</button></form>
   </details></div>
-  {{end}}
+  {{- end}}
   </div>
-</section>
-{{else}}<p class="muted">Nothing staged in /mnt/hdd/backups/toweros.</p>{{end}}
-{{end}}
+</section>{{end}}

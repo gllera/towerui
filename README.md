@@ -2,7 +2,8 @@
 
 A small, mobile-friendly web UI for **Tower** (towerOS): VM power, making, copying, editing and
 deleting VMs, ZFS pools and scrubs, snapshots and rollback, making, unlocking and deleting
-datasets, sharing folders over SMB and NFS from the Shares tab, staged towerOS updates, restarting or powering off Tower, and logs. One Go binary; it drives Tower by
+datasets, sharing folders over SMB and NFS from the Shares tab, installing towerOS updates and going
+back from one, restarting or powering off Tower, and logs. One Go binary; it drives Tower by
 running existing commands (`virsh`, `zfs`, `zpool`, `tower-update`…) over SSH, or locally
 when started on Tower itself (towerui's towerOS module, for a site with no other host: see
 [On a towerOS host](#on-a-toweros-host)). Its actions install nothing on Tower.

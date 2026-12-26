@@ -7,12 +7,14 @@
 <meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#171d24" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta http-equiv="refresh" content="3; url=/job">
+<noscript><meta http-equiv="refresh" content="3; url=/job"></noscript>
 <title>Job · Tower</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/static/VERSION/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/VERSION/icon-180.png">
 <link rel="stylesheet" href="/static/VERSION/style.css">
+<script src="/static/VERSION/busy.js" defer></script>
+<script src="/static/VERSION/refresh.js" defer></script>
 </head>
 <body>
 <header>
@@ -26,7 +28,7 @@
   </nav>
   <a class="refresh" href="/job">Refresh</a>
 </header>
-<main>
+<main data-refresh="3" data-url="/job">
 
 
 <p class="banner err">sh -c rc=$(cat /run/towerui/job.rc 2&gt;/dev/null); cat /run/towerui/job.cmd 2&gt;/dev/null; echo &#39;--towerui--&#39;; tail -n 200 /run/towerui/job.log 2&gt;/dev/null; echo &#39;--towerui--&#39;; echo &#34;$rc&#34;; true: exit 127: fake: no response for &#39;sh&#39; &#39;-c&#39; &#39;rc=$(cat /run/towerui/job.rc 2&gt;/dev/null); cat /run/towerui/job.cmd 2&gt;/dev/null; echo &#39;\&#39;&#39;--towerui--&#39;\&#39;&#39;; tail -n 200 /run/towerui/job.log 2&gt;/dev/null; echo &#39;\&#39;&#39;--towerui--&#39;\&#39;&#39;; echo &#34;$rc&#34;; true&#39;</p>

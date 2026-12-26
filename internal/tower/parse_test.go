@@ -161,21 +161,31 @@ func TestParseZfsListNeedsKeyColumns(t *testing.T) {
 	}
 }
 
-func TestParseVirshListAndDominfo(t *testing.T) {
+func TestParseVirshList(t *testing.T) {
 	names := tower.ParseVirshList([]byte(towertest.VirshListOut))
 	if !slices.Equal(names, []string{"gateway", "puck.v2", "Desktop 11", "puck"}) {
 		t.Fatalf("names %q", names)
 	}
-	state, auto, err := tower.ParseDominfo([]byte(towertest.Dominfo["gateway"]))
-	if err != nil || state != "running" || !auto {
-		t.Fatalf("gateway dominfo: %q %v %v", state, auto, err)
+}
+
+func TestParseDominfo(t *testing.T) {
+	const mark = "Autostart Once: "
+	for name, c := range map[string]struct {
+		out  string
+		want tower.Dominfo
+	}{
+		"running, starts with Tower":        {towertest.Dominfo["gateway"], tower.Dominfo{State: "running", Autostart: true, HasOnce: true}},
+		"shut off":                          {towertest.Dominfo["Desktop 11"], tower.Dominfo{State: "shut off", HasOnce: true}},
+		"a libvirt without one-time starts": {"State:          running\nAutostart:      disable\n", tower.Dominfo{State: "running"}},
+		"marked to start once":              {"State:          shut off\nAutostart:      disable\n" + mark + "enable\n", tower.Dominfo{State: "shut off", Once: true, HasOnce: true}},
+		"both":                              {"State:          shut off\nAutostart:      enable\n" + mark + "enable\n", tower.Dominfo{State: "shut off", Autostart: true, Once: true, HasOnce: true}},
+	} {
+		if got, err := tower.ParseDominfo([]byte(c.out)); err != nil || got != c.want {
+			t.Errorf("%s: got %+v %v, want %+v", name, got, err, c.want)
+		}
 	}
-	state, auto, err = tower.ParseDominfo([]byte(towertest.Dominfo["Desktop 11"]))
-	if err != nil || state != "shut off" || auto {
-		t.Fatalf("win dominfo: %q %v %v", state, auto, err)
-	}
-	if _, _, err := tower.ParseDominfo([]byte("garbage\n")); err == nil {
-		t.Fatal("want error")
+	if _, err := tower.ParseDominfo([]byte("garbage\n")); err == nil {
+		t.Error("garbage accepted")
 	}
 }
 

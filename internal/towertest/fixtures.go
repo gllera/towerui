@@ -151,13 +151,13 @@ const UpdatesOut = "toweros-20261007.2/\ntoweros-20261012.1/\ntoweros-20261015.1
 // Dominfo is `virsh dominfo <vm>`.
 var Dominfo = map[string]string{
 	"gateway": "Id:             1\nName:           gateway\nOS Type:        hvm\nState:          running\nCPU(s):         30\n" +
-		"Max memory:     20971520 KiB\nPersistent:     yes\nAutostart:      enable\nMessages:       tainted: running with undesirable elevated privileges\n\n",
+		"Max memory:     20971520 KiB\nPersistent:     yes\nAutostart:      enable\nAutostart Once: disable\nMessages:       tainted: running with undesirable elevated privileges\n\n",
 	"puck.v2": "Id:             2\nName:           puck.v2\nState:          running\nCPU(s):         14\n" +
-		"Max memory:     31457280 KiB\nPersistent:     yes\nAutostart:      disable\n\n",
+		"Max memory:     31457280 KiB\nPersistent:     yes\nAutostart:      disable\nAutostart Once: disable\n\n",
 	"Desktop 11": "Id:             -\nName:           Desktop 11\nState:          shut off\nCPU(s):         8\n" +
-		"Max memory:     16777216 KiB\nPersistent:     yes\nAutostart:      disable\n\n",
+		"Max memory:     16777216 KiB\nPersistent:     yes\nAutostart:      disable\nAutostart Once: disable\n\n",
 	"puck": "Id:             -\nName:           puck\nState:          shut off\nCPU(s):         4\n" +
-		"Max memory:     4194304 KiB\nPersistent:     yes\nAutostart:      disable\n\n",
+		"Max memory:     4194304 KiB\nPersistent:     yes\nAutostart:      disable\nAutostart Once: disable\n\n",
 }
 
 const trioXML = `
@@ -249,6 +249,34 @@ var DumpXML = map[string]string{
 `,
 }
 
+// The boot stick, as tower-config status prints it: StickOut is the scene's, the booted version and
+// the one before it, both proven. In StickTrialOut toweros-20261012.1 has been installed and runs on
+// trial (HostOut's booted version set to it); in StickWaitingOut it waits for the next restart.
+const (
+	StickOut = "toweros-20261007.2 base toweros-20261007.2 blessed running\n" +
+		"toweros-20261001.1 base toweros-20261001.1 blessed\n" +
+		"site: as live\n"
+	StickTrialOut = "toweros-20261012.1 base toweros-20261012.1 trial running\n" +
+		"toweros-20261007.2 base toweros-20261007.2 blessed\n" +
+		"site: as live\n"
+	StickWaitingOut = "toweros-20261012.1 base toweros-20261012.1 trial\n" +
+		"toweros-20261007.2 base toweros-20261007.2 blessed running\n" +
+		"site: as live\n"
+)
+
+// MessagesOut is the end of Tower's system log, as the Logs tab reads it.
+const MessagesOut = `Oct 10 10:00:12 tower syslog.info syslogd started: BusyBox v1.37.0
+Oct 10 10:40:03 tower user.notice towerui: op@example.org start gateway -> ok
+`
+
+var syslogArgv = func() []string {
+	argv, err := tower.ArgvLog(tower.LogMessages, "", 0)
+	if err != nil {
+		panic(err)
+	}
+	return argv
+}()
+
 // NewFake returns a Fake that answers every status command tower.Gather runs, plus the
 // updates listing, with the fixtures above. Anything else exits 127.
 func NewFake() *runnertest.Fake {
@@ -264,6 +292,8 @@ func NewFake() *runnertest.Fake {
 		ok(DumpXML[vm], "virsh", "dumpxml", "--inactive", vm)
 	}
 	ok(UpdatesOut, tower.ArgvUpdates...)
+	ok(StickOut, tower.ArgvStick...)
+	ok(MessagesOut, syslogArgv...)
 	ok(MountsOut, tower.ArgvMounts...)
 	ok(ShareRecordsOut, tower.ArgvShareRecords...)
 	ok(FoldersOut, tower.ArgvFolders(ShareFolders)...)

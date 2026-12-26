@@ -7,12 +7,13 @@
 <meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#171d24" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
-
 <title>Logs · Tower</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/static/VERSION/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/VERSION/icon-180.png">
 <link rel="stylesheet" href="/static/VERSION/style.css">
+<script src="/static/VERSION/busy.js" defer></script>
+<script src="/static/VERSION/refresh.js" defer></script>
 </head>
 <body>
 <header>
@@ -33,13 +34,16 @@
 
 <h2>Logs</h2>
 <form method="get" action="/logs" class="logform">
-  <select name="src" aria-label="Log"><option value="messages" selected>messages</option><option value="qemu">qemu</option><option value="zpool-events">zpool-events</option><option value="boots">boots</option><option value="bless">bless</option><option value="stick-check">stick-check</option></select>
-  
+  <select name="src" aria-label="Log"><option value="messages" selected>System log</option><option value="messages-all">System log, with cron&#39;s lines</option><option value="zpool-events">ZFS pool events</option><option value="boots">Boots</option><option value="bless">Checks of a new towerOS</option><option value="stick-check">Boot stick checks</option><option value="qemu:gateway">QEMU: gateway</option><option value="qemu:puck.v2">QEMU: puck.v2</option><option value="qemu:Desktop 11">QEMU: Desktop 11</option><option value="qemu:puck">QEMU: puck</option></select>
   <label class="lines"><span>Lines</span><input name="n" value="200" inputmode="numeric" size="4"></label>
   <button>Show</button>
 </form>
-<p class="banner err">tail -n 200 /var/log/messages: exit 127: fake: no response for &#39;tail&#39; &#39;-n&#39; &#39;200&#39; &#39;/var/log/messages&#39;</p>
 
+<p class="muted"><a href="#latest">Jump to the latest line</a></p>
+<pre>Oct 10 10:00:12 tower syslog.info syslogd started: BusyBox v1.37.0
+Oct 10 10:40:03 tower user.notice towerui: op@example.org start gateway -&gt; ok
+</pre>
+<p id="latest" class="muted">End of the last 200 lines. <a href="#top">Back to top</a></p>
 
 </main>
 <footer>

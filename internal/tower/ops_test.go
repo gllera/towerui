@@ -144,6 +144,45 @@ func TestArgvLog(t *testing.T) {
 	}
 }
 
+// The system log is shown without the line cron writes for each job it runs; the lines about it are
+// any other line, and the count is of the lines shown.
+func TestMessagesLogLeavesCronOut(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "messages")
+	text := "Dec 14 10:00:00 tower syslog.info syslogd started: BusyBox v1.37.0\n" +
+		"Dec 14 10:01:00 tower cron.info crond[2114]: USER root pid 3021 cmd /usr/libexec/towerui/health\n" +
+		"Dec 14 10:01:05 tower user.notice towerui: x@example.org start puck -> ok\n" +
+		"Dec 14 10:02:00 tower cron.info crond[2114]: USER root pid 3044 cmd /usr/libexec/towerui/health\n" +
+		"Dec 14 10:02:01 tower cron.err crond[2114]: can't change directory to '/root'\n" +
+		"Dec 14 10:02:02 tower user.notice towerui: edited the line cron.info crond\n"
+	if err := os.WriteFile(log, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	argv, err := ArgvLog(LogMessages, "", 3)
+	if err != nil || argv[len(argv)-1] != "/var/log/messages" {
+		t.Fatalf("%q %v", argv, err)
+	}
+	run := func(path string) runner.Result {
+		t.Helper()
+		argv[len(argv)-1] = path
+		res, err := runner.Local{}.Run(context.Background(), argv, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	want := strings.Split(text, "\n")
+	if res := run(log); res.Exit != 0 || string(res.Stdout) != want[2]+"\n"+want[4]+"\n"+want[5]+"\n" {
+		t.Errorf("exit %d:\n%s%s", res.Exit, res.Stdout, res.Stderr)
+	}
+	if res := run(log + "-gone"); res.Exit == 0 || !strings.Contains(string(res.Stderr), "messages-gone") {
+		t.Errorf("no such file: exit %d %q", res.Exit, res.Stderr)
+	}
+	all, _ := ArgvLog(LogMessagesAll, "", 3)
+	if !slices.Equal(all, []string{"tail", "-n", "3", "/var/log/messages"}) {
+		t.Errorf("every line: %q", all)
+	}
+}
+
 func TestParseJob(t *testing.T) {
 	if j := ParseJob([]byte("--towerui--\n--towerui--\n")); !j.None {
 		t.Fatalf("no job: %+v", j)

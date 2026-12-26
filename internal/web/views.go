@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -112,41 +113,135 @@ type vmRow struct {
 	Editable   bool     // the XML editor would save it (shut off, not protected); otherwise it only shows the XML
 	Deletable  bool     // shut off and not protected: the panel offers Delete
 	AutoLock   bool     // its disk locks again on its own once it has stopped
+	Startable  bool     // policy.CanStart: Start on its row and in its panel
+	NoStart    string   // shut off, and why it cannot start now (its lock apart, which Locked says)
+	UnlockTo   bool     // policy.CanUnlockStart: its one locked disk is unlocked and it starts in one go
+	Frozen     bool     // Tower is on its way down: the panel offers no action
+	Asked      string   // how long ago it was asked to shut down from here, "" when it was not
+	Stopping   bool     // asked less than stopPatience ago: on its way down, whatever libvirt says
 }
 
-func buildVMRows(st *tower.State, protected []string, autoLock bool) []vmRow {
+// Status is the VM's state in words. libvirt says it is running until its guest has gone off.
+func (v vmRow) Status() string {
+	if v.Stopping {
+		return "shutting down"
+	}
+	return v.State
+}
+
+// Led is the class of its light: running is lit, on its way down a green ring, off a grey one,
+// anything else is bad.
+func (v vmRow) Led() string {
+	switch v.Status() {
+	case "running":
+		return "on"
+	case "shutting down", "in shutdown":
+		return "stopping"
+	case "shut off":
+		return "off"
+	}
+	return "bad"
+}
+
+// buildVMRows builds the overview's rows; stops is how long ago each VM on its way down was asked
+// to shut down (progress.stops).
+func buildVMRows(st *tower.State, protected []string, autoLock bool, stops map[string]time.Duration) []vmRow {
 	rows := make([]vmRow, len(st.VMs))
 	for i := range st.VMs {
 		n := st.VMs[i].Name
 		rows[i] = vmRow{VM: st.VMs[i], Locked: st.LockedDisks(&st.VMs[i]), Protected: policy.IsProtectedVM(n, protected),
 			Stoppable: policy.CanShutdown(st, n) == nil, Switchable: policy.CanAutostart(st, n, false) == nil,
 			Editable: policy.CanEdit(st, n, protected) == nil, Deletable: policy.CanDelete(st, n, protected) == nil, AutoLock: autoLock}
+		rows[i].setStart(st)
+		switch ago, ok := stops[n]; {
+		case !ok:
+		case st.VMs[i].State == "paused", st.VMs[i].State == "crashed", st.VMs[i].State == "pmsuspended":
+			// no longer on its way down: that state is what the row must say
+		default:
+			rows[i].Asked, rows[i].Stopping = fmtAgo(ago), ago < stopPatience
+		}
 	}
 	return rows
 }
 
+// setStart fills in what a VM that is shut off can do to run: start, or be unlocked and started in one
+// go, or why neither.
+func (v *vmRow) setStart(st *tower.State) {
+	if v.Active() {
+		return
+	}
+	var err error
+	switch len(v.Locked) {
+	case 0:
+		err = policy.CanStart(st, v.Name)
+		v.Startable = err == nil
+	case 1:
+		err = policy.CanUnlockStart(st, v.Locked[0], v.Name)
+		v.UnlockTo = err == nil
+	}
+	if err != nil {
+		v.NoStart = err.Error()
+	}
+}
+
+// freeze takes back what the row and its panel offer.
+func (v *vmRow) freeze() {
+	v.Frozen, v.Startable, v.UnlockTo, v.Stoppable, v.Switchable, v.Editable, v.Deletable = true, false, false, false, false, false, false
+	v.NoStart = ""
+}
+
 // overviewData is the overview's VM rows and Tower's power panel.
 type overviewData struct {
-	VMs   []vmRow
-	NoVMs bool // Tower's VMs were read and there are none (a fresh towerOS), not merely unread
-	Power powerView
+	VMs     []vmRow
+	NoVMs   bool // Tower's VMs were read and there are none (a fresh towerOS), not merely unread
+	Power   powerView
+	OnTrial bool   // the version that runs is on trial: Updates has the way back
+	Notice  string // Tower is on its way down, or a VM that starts with it is not up yet; "" otherwise
 }
 
 // powerView is Tower's power panel: why Restart and Power off cannot run now ("" when they can),
-// and the VMs towerOS's shutdown would stop.
+// and what each does to the VMs.
 type powerView struct {
-	Refusal string
-	Running []string
+	Restart, PowerOff string
+	Back              []string   // running, and start with Tower: they go down and come back with it
+	Running           []string   // everything a power off stops
+	NextTrial         string     // the version on trial that a plain restart boots, "" for none
+	Boxes             []startBox // Restart's boxes: the VMs that do not start with Tower and may start once after the boot
+}
+
+// startBox is a VM that Restart can have started once after the boot. While it runs, the restart
+// takes it down, so its box must be ticked.
+type startBox struct {
+	Name          string
+	Running, Once bool // Once: it is marked already, by hand
 }
 
 func buildPower(st *tower.State) powerView {
 	var v powerView
-	if err := policy.CanPower(st); err != nil {
-		v.Refusal = err.Error()
+	var must []string // the VMs Restart takes down that must be ticked for it
+	for _, vm := range st.VMs {
+		if !vm.Active() {
+			continue
+		}
+		v.Running = append(v.Running, vm.Name)
+		if vm.Autostart {
+			v.Back = append(v.Back, vm.Name)
+		}
+		if policy.CanStartOnce(st, vm.Name) == nil {
+			must = append(must, vm.Name)
+		}
+	}
+	if err := policy.CanRestart(st, must); err != nil {
+		v.Restart = err.Error()
+	}
+	if err := policy.CanPowerOff(st); err != nil {
+		v.PowerOff = err.Error()
 	}
 	for _, vm := range st.VMs {
-		if vm.Active() {
-			v.Running = append(v.Running, vm.Name)
+		runs := slices.Contains(must, vm.Name)
+		// one that is off, only if it can start beside those that run
+		if runs || !vm.Active() && policy.CanRestart(st, append(slices.Clone(must), vm.Name)) == nil {
+			v.Boxes = append(v.Boxes, startBox{Name: vm.Name, Running: runs, Once: vm.Once})
 		}
 	}
 	return v
@@ -168,20 +263,12 @@ var funcs = template.FuncMap{
 	"dur":     fmtDur,
 	"scan":    scanView,
 	"join":    strings.Join,
+	"names":   tower.AndList,
 	"icon":    icon,
 	"tabs":    func() []tab { return tabs },
 	// wbrPath lets a long path wrap after any of its slashes rather than inside a name.
 	"wbrPath": func(p string) template.HTML {
 		return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(p), "/", "/<wbr>"))
-	},
-	"stateClass": func(s string) string {
-		switch s {
-		case "running":
-			return "on"
-		case "shut off":
-			return "off"
-		}
-		return "bad"
 	},
 	"cond": cond,
 	// dict builds a partial's argument from key/value pairs: {{template "x" (dict "A" 1 "B" .)}}.
@@ -286,6 +373,18 @@ type storageData struct {
 	Parents              []string // where a new dataset may be made
 	// the compressions and record sizes a new dataset may set instead of inheriting them
 	Compressions, RecordSizes []string
+	Retry                     *datasetRetry // a New dataset form shown again at the top, with its error
+}
+
+// NewForm is the New dataset panel's fields.
+func (d storageData) NewForm() datasetRetry { return datasetRetry{} }
+
+// datasetRetry is a New dataset form refused or failed, as it was posted but for its passphrase.
+type datasetRetry struct {
+	Parent, Name string
+	Props        tower.DatasetProps
+	Encrypted    bool // a passphrase was typed, and is to be typed again
+	Gone         bool // Parent is not one a dataset may be made under: it stays chosen, so that no other is by mistake
 }
 
 func buildStorage(st *tower.State, autoLock bool) storageData {

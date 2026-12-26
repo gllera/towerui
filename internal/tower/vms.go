@@ -61,6 +61,7 @@ type VM struct {
 	Varstore            string // the <os><varstore path> (libvirt 12.3), cleaned; "<varstore>" without one, "" when none
 	State               string // virsh's words: "running", "shut off", "paused", …; "unknown" if dominfo failed
 	Autostart           bool
+	Once, HasOnce       bool // marked to start once, at the next boot; this libvirt knows that mark (Dominfo)
 	MemoryKiB           uint64
 	VCPUs               int
 	Pins                map[int]string // vCPU → host cpuset
@@ -125,8 +126,17 @@ func ParseVirshList(b []byte) []string {
 	return names
 }
 
-// ParseDominfo reads State and Autostart from `virsh dominfo`.
-func ParseDominfo(b []byte) (state string, autostart bool, err error) {
+// Dominfo is what `virsh dominfo` says of a VM's state.
+type Dominfo struct {
+	State     string // virsh's words: "running", "shut off", "paused", …
+	Autostart bool   // it starts with Tower
+	Once      bool   // it is marked to start once, at the next boot (virsh autostart --once)
+	HasOnce   bool   // this libvirt knows that mark (11.2 and later): dominfo has a line for it
+}
+
+// ParseDominfo reads `virsh dominfo`.
+func ParseDominfo(b []byte) (Dominfo, error) {
+	var d Dominfo
 	for _, l := range lines(b) {
 		k, v, ok := strings.Cut(l, ":")
 		if !ok {
@@ -135,15 +145,17 @@ func ParseDominfo(b []byte) (state string, autostart bool, err error) {
 		v = strings.TrimSpace(v)
 		switch strings.TrimSpace(k) {
 		case "State":
-			state = v
+			d.State = v
 		case "Autostart":
-			autostart = v == "enable"
+			d.Autostart = v == "enable"
+		case "Autostart Once":
+			d.Once, d.HasOnce = v == "enable", true
 		}
 	}
-	if state == "" {
-		return "", false, errors.New("dominfo: no State line")
+	if d.State == "" {
+		return Dominfo{}, errors.New("dominfo: no State line")
 	}
-	return state, autostart, nil
+	return d, nil
 }
 
 type domXML struct {

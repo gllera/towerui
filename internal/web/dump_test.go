@@ -36,8 +36,10 @@ var goldenDir = filepath.Join("testdata", "pages")
 
 // fixturePages renders the fixture's pages by name: every tab, the job, the VM pages, the overview
 // with an error and with Tower idle, a refused New share form shown again on the Shares tab, the
-// page a POST from another site gets, the tabs and New VM form of a fresh towerOS (*-fresh), and
-// the Storage tab of a rebuilt one, with the nightly copies to restore from (storage-rebuilt).
+// page a POST from another site gets, a VM on its way down (overview-stopping) and one that would
+// not go (overview-stuck), Tower itself going down (going), Updates while a new towerOS is on trial
+// (updates-trial), the tabs and New VM form of a fresh towerOS (*-fresh), and the Storage tab of a
+// rebuilt one, with the nightly copies to restore from (storage-rebuilt).
 func fixturePages(t *testing.T) map[string][]byte {
 	t.Helper()
 	ts := newTestServer(t)
@@ -74,8 +76,18 @@ func fixturePages(t *testing.T) map[string][]byte {
 	} else {
 		pages["refused"] = w.Body.Bytes()
 	}
+	pass := clock(ts)
+	shutDown(t, ts, "puck.v2")
+	pass(20 * time.Second)
+	pages["overview-stopping"] = ts.do("GET", "/", nil, true).Body.Bytes()
+	pass(stopPatience)
+	pages["overview-stuck"] = ts.do("GET", "/", nil, true).Body.Bytes()
 	setDominfo(ts, "puck.v2", "shut off") // only gateway runs: Tower's panel offers Restart and Power off
 	pages["overview-idle"] = ts.do("GET", "/", nil, true).Body.Bytes()
+	pages["going"] = []byte(powerDownTower(t, ts, "restart"))
+	trial := newTestServer(t)
+	runTrial(trial, "240.50")
+	pages["updates-trial"] = trial.do("GET", "/updates", nil, true).Body.Bytes()
 	fresh := newSceneServer(t, towertest.NewFreshFake)
 	for path, name := range map[string]string{"/": "overview", "/storage": "storage", "/shares": "shares", "/updates": "updates", "/vm/new": "vmnew"} {
 		w := fresh.do("GET", path, nil, true)
@@ -101,8 +113,8 @@ func golden(page []byte) []byte {
 // TestDumpPages compares every fixture page with its golden copy, testdata/pages/<name>.html, so a
 // change to a page's markup fails here until `go test ./internal/web -update` rewrites the copies
 // and the change is reviewed with them. With TOWERUI_DUMP=dir it also writes the pages as served,
-// and the stylesheet, into dir for screenshots at phone width (see scripts/shots.sh), and only
-// logs a page that differs, so a change can be looked at before its copies are rewritten.
+// the stylesheet and the scripts into dir for screenshots at phone width (see scripts/shots.sh),
+// and only logs a page that differs, so a change can be looked at before its copies are rewritten.
 func TestDumpPages(t *testing.T) {
 	pages := fixturePages(t)
 	dir := os.Getenv("TOWERUI_DUMP")
@@ -158,18 +170,17 @@ func TestDumpPages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	css, err := os.ReadFile("static/style.css")
-	if err != nil {
-		t.Fatal(err)
-	}
 	if err := os.MkdirAll(filepath.Join(dir, "static"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "static", "style.css"), css, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(css), ".tabs") {
-		t.Error("stylesheet lacks the tab bar")
+	for _, name := range []string{"style.css", "busy.js", "refresh.js"} {
+		b, err := os.ReadFile(filepath.Join("static", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "static", name), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -198,6 +209,7 @@ var (
 	classAttr   = regexp.MustCompile(`class="([^"]*)"`)
 	tmplAction  = regexp.MustCompile(`(?s)\{\{.*?\}\}`)
 	tmplLiteral = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`)
+	jsWords     = regexp.MustCompile(`'([a-z][a-z -]*)'`) // a script's string of plain words, never a selector
 )
 
 // stylesheetClasses lists the classes css's selectors name, once each, in order of first use: the
@@ -233,8 +245,9 @@ func stylesheetClasses(css string) []string {
 
 // Every class the stylesheet's selectors name is made by some markup: it shows in a golden page,
 // in a template's class attribute (its actions' string literals included, as in {{if …}}on{{else}}
-// bad{{end}}) or in a string in this package's Go code (a class a view picks, such as a light's
-// "unknown"). A selector whose markup is gone fails here instead of lingering in the stylesheet.
+// bad{{end}}), in a string in this package's Go code (a class a view picks, such as a light's
+// "unknown") or in one of a script's (a class it sets, such as 'busy'). A selector whose markup is
+// gone fails here instead of lingering in the stylesheet.
 func TestStylesheetClassesUsed(t *testing.T) {
 	used := map[string]bool{}
 	attrs := func(text string) {
@@ -289,6 +302,22 @@ func TestStylesheetClassesUsed(t *testing.T) {
 			}
 			return true
 		})
+	}
+
+	scripts, err := filepath.Glob(filepath.Join("static", "*.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range scripts {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range jsWords.FindAllStringSubmatch(string(b), -1) {
+			for _, c := range strings.Fields(m[1]) {
+				used[c] = true
+			}
+		}
 	}
 
 	css, err := assets.ReadFile("static/style.css")

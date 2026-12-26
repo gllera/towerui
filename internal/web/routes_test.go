@@ -29,6 +29,7 @@ var postRoutes = []struct {
 	{"/vm/Desktop%2011/xml", url.Values{"xml": {"<domain/>"}}, false},
 	{"/vm/Desktop%2011/delete", url.Values{"confirm": {"Desktop 11"}}, false},
 	{"/vm/Desktop%2011/start", nil, false},
+	{"/vm/puck/unlock-start", url.Values{"dataset": {puckDisk}, "passphrase": {"correct horse"}}, false},
 	{"/vm/puck.v2/shutdown", nil, false},
 	{"/vm/puck.v2/forceoff", url.Values{"confirm": {"puck.v2"}}, false},
 	{"/vm/Desktop%2011/autostart", url.Values{"on": {"1"}}, false},
@@ -48,6 +49,7 @@ var postRoutes = []struct {
 	{"/shares/unshare", url.Values{"name": {"Frames"}}, false},
 	{"/shares/smbpasswd", url.Values{"user": {"studio"}, "passphrase": {"correct horse"}, "passphrase2": {"correct horse"}}, false},
 	{"/shares/smbpasswd/remove", url.Values{"user": {"studio"}}, false},
+	{"/updates/back", url.Values{"id": {"toweros-20261001.1"}, "confirm": {"toweros-20261001.1"}}, false},
 	{"/updates/install", url.Values{"id": {"toweros-20261012.1"}, "confirm": {"toweros-20261012.1"}}, false},
 }
 

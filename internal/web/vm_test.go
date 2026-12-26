@@ -28,9 +28,19 @@ func errOf(t *testing.T, w interface{ Header() http.Header }) string {
 	return u.Query().Get("err")
 }
 
-func setDominfo(ts *testServer, vm, state string) {
+func setDominfo(ts *testServer, vm, state string) { setDominfoOnce(ts, vm, state, "disable") }
+
+// setDominfoOnce is setDominfo with the word of its one-time start: "enable", "disable", or "" for a
+// libvirt that has none.
+func setDominfoOnce(ts *testServer, vm, state, once string) {
+	const line = "Autostart Once: disable\n"
 	out := strings.Replace(towertest.Dominfo[vm], "State:          running", "State:          "+state, 1)
 	out = strings.Replace(out, "State:          shut off", "State:          "+state, 1)
+	if once == "" {
+		out = strings.Replace(out, line, "", 1)
+	} else {
+		out = strings.Replace(out, line, "Autostart Once: "+once+"\n", 1)
+	}
 	ts.fake.Set(runner.Result{Stdout: []byte(out)}, "virsh", "dominfo", vm)
 }
 
@@ -48,6 +58,7 @@ func TestVMPageRedirectsToOverview(t *testing.T) {
 // Delete, under its hardware.
 func TestOverviewVMPanelShutOff(t *testing.T) {
 	ts := newTestServer(t)
+	setDominfo(ts, "puck.v2", "shut off") // it holds Desktop 11's card
 	body := ts.do("GET", "/", nil, true).Body.String()
 	for _, want := range []string{
 		`popovertarget="vm-Desktop%2011"`, `<div class="modal narrow vmpanel" id="vm-Desktop%2011" popover>`,
@@ -133,7 +144,7 @@ func TestVMActionsReturnToOverview(t *testing.T) {
 		{"/vm/puck/autostart", url.Values{"on": {"1"}}},                   // refused: encrypted disk
 	} {
 		w := ts.do("POST", c.path, c.form, true)
-		if loc := location(w); w.Code != http.StatusSeeOther || !strings.HasPrefix(loc, "/?") {
+		if loc := location(w); w.Code != http.StatusSeeOther || loc != "/" && !strings.HasPrefix(loc, "/?") {
 			t.Errorf("%s: %d %q", c.path, w.Code, loc)
 		}
 	}
@@ -168,12 +179,12 @@ func TestStartRefusedOnFreshStateEvenIfPageWasStale(t *testing.T) {
 	ts := newTestServer(t)
 	setDominfo(ts, "puck.v2", "shut off")
 	page := ts.do("GET", "/", nil, true).Body.String()
-	if !strings.Contains(page, `action="/vm/puck.v2/start"`) {
+	if !strings.Contains(page, `action="/vm/Desktop%2011/start"`) {
 		t.Fatalf("page should offer Start: %s", page)
 	}
-	setDominfo(ts, "puck.v2", "running") // started since the page was rendered
-	w := ts.do("POST", "/vm/puck.v2/start", nil, true)
-	if !strings.Contains(errOf(t, w), "puck.v2 is running") || ran(ts, "virsh", "start", "puck.v2") {
+	setDominfo(ts, "Desktop 11", "running") // started since the page was rendered
+	w := ts.do("POST", "/vm/Desktop%2011/start", nil, true)
+	if !strings.Contains(errOf(t, w), "Desktop 11 is running") || ran(ts, "virsh", "start", "Desktop 11") {
 		t.Fatalf("err %q calls %q", errOf(t, w), ts.fake.Calls())
 	}
 }

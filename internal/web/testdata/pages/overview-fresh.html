@@ -7,12 +7,13 @@
 <meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#171d24" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
-
 <title>Overview · Tower</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/static/VERSION/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/VERSION/icon-180.png">
 <link rel="stylesheet" href="/static/VERSION/style.css">
+<script src="/static/VERSION/busy.js" defer></script>
+<script src="/static/VERSION/refresh.js" defer></script>
 </head>
 <body>
 <header>
@@ -44,6 +45,7 @@
   <p class="muted">Both run towerOS's own shutdown: each running VM gets an ACPI shutdown and up to 3 minutes, then is forced off.</p>
   <div class="power">
     <details class="danger"><summary>Restart</summary>
+
       <form method="post" action="/tower/restart">
         <p class="muted">Encrypted disks come back locked.</p>
         <label><span>Type <b>tower</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required></label>
@@ -71,7 +73,7 @@
 <div class="modal narrow" id="scrub-nvme" popover>
   <div class="head"><h3>Scrub nvme</h3><button class="link" popovertarget="scrub-nvme" popovertargetaction="hide">Close</button></div>
   <p class="scanlines"><span>Never scrubbed</span></p>
-  <div class="actions"><form method="post" action="/pool/nvme/scrub/start"><button>Start scrub</button></form></div>
+  <div class="actions"><form method="post" action="/pool/nvme/scrub/start"><input type="hidden" name="back" value="/"><button>Start scrub</button></form></div>
 </div></section></div>
 
 

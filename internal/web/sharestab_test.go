@@ -157,7 +157,7 @@ func TestSharesNewPanel(t *testing.T) {
 	panel = panel[:strings.Index(panel, "</form>")]
 	for _, want := range []string{
 		`<h3>New share</h3>`, `<form method="post" action="/shares/new" class="form">`,
-		`<input name="name" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,79}" required autofocus>`,
+		`<input name="name" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,79}" required autofocus>`,
 		`<input name="path" list="share-folders"`, `created if it does not exist`,
 		`<datalist id="share-folders"><option value="/mnt/hdd/studio"></datalist>`,
 		`<select name="owner"><option value="" selected>nobody:users (default)</option><option value="studio">studio:users</option></select>`,

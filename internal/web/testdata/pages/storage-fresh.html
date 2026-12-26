@@ -7,12 +7,13 @@
 <meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#171d24" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
-
 <title>Storage · Tower</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/static/VERSION/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/VERSION/icon-180.png">
 <link rel="stylesheet" href="/static/VERSION/style.css">
+<script src="/static/VERSION/busy.js" defer></script>
+<script src="/static/VERSION/refresh.js" defer></script>
 </head>
 <body>
 <header>
@@ -37,14 +38,15 @@
 <div class="modal narrow" id="scrub-nvme" popover>
   <div class="head"><h3>Scrub nvme</h3><button class="link" popovertarget="scrub-nvme" popovertargetaction="hide">Close</button></div>
   <p class="scanlines"><span>Never scrubbed</span></p>
-  <div class="actions"><form method="post" action="/pool/nvme/scrub/start"><button>Start scrub</button></form></div>
+  <div class="actions"><form method="post" action="/pool/nvme/scrub/start"><input type="hidden" name="back" value="/storage"><button>Start scrub</button></form></div>
 </div></section></div>
 <h2>Datasets <button class="link aside" popovertarget="ds-new">New dataset</button></h2>
+
 <div class="modal narrow" id="ds-new" popover>
   <div class="head"><h3>New dataset</h3><button class="link" popovertarget="ds-new" popovertargetaction="hide">Close</button></div>
   <form method="post" action="/dataset/create" class="form">
     <label><span>Under</span><select name="parent"><option>nvme</option></select></label>
-    <label><span>Name</span><input name="name" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" required autofocus></label>
+    <label><span>Name</span><input name="name" value="" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}" required autofocus></label>
     <label><span>Compression</span><select name="compression"><option value="">inherit</option><option value="lz4">lz4</option><option value="zstd">zstd</option><option value="off">off</option></select></label>
     <label><span>Record size</span><select name="recordsize"><option value="">inherit</option><option value="16K">16K</option><option value="64K">64K</option><option value="128K">128K</option><option value="1M">1M</option></select></label>
     <label><span>Passphrase (optional)</span><input type="password" name="passphrase" autocomplete="new-password" minlength="8"></label>

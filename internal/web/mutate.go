@@ -21,6 +21,9 @@ type mutation struct {
 	// success. st is nil when the refusal came before the fresh read, and a hook that needs the
 	// state to render may redirect then, as the frame does without one (the share forms).
 	Fail func(st *tower.State, err error)
+	// Done, when set, answers a success itself, in the redirect's place: once Tower goes down there
+	// is nobody left to answer the page the redirect leads to.
+	Done func(st *tower.State)
 }
 
 // outcome is what a mutation reports on success: its message, and Job when it launched the job
@@ -74,6 +77,9 @@ func (s *Server) mutate(w http.ResponseWriter, r *http.Request, m mutation, body
 		// Audited as "started": the launch is all towerui sees, and the job logs the real exit code
 		// on Tower.
 		s.report(w, r, "/job", m.Action, m.Target, "started", out.Msg, nil)
+	case m.Done != nil:
+		s.audit(r, m.Action, m.Target, "ok", nil)
+		m.Done(st)
 	default:
 		s.report(w, r, m.Back, m.Action, m.Target, "ok", out.Msg, nil)
 	}

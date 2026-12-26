@@ -33,14 +33,15 @@ var (
 )
 
 // readScripts are the reads that run as a script, up to their $0: the shares probe, the folders
-// check, the zpool events log and the staged versions' listing.
+// check, the zpool events and system logs and the staged versions' listing.
 var readScripts = func() [][]string {
 	events, _ := tower.ArgvLog(tower.LogZpoolEvents, "", 0)
-	return [][]string{tower.ArgvShareProbe("", "")[:4], tower.ArgvFolders(nil)[:4], events[:4], tower.ArgvUpdates[:4]}
+	messages, _ := tower.ArgvLog(tower.LogMessages, "", 0)
+	return [][]string{tower.ArgvShareProbe("", "")[:4], tower.ArgvFolders(nil)[:4], events[:4], messages[:4], tower.ArgvUpdates[:4]}
 }()
 
 // isRead reports whether argv only reads Tower: the status reads, the VM definitions, the ISO and
-// update listings, the logs, the job's status, and the audit line sent to Tower's syslog.
+// update listings, the boot stick, the logs, the job's status, and the audit line sent to Tower's syslog.
 func isRead(argv []string) bool {
 	if len(argv) == 0 {
 		return false
@@ -56,7 +57,7 @@ func isRead(argv []string) bool {
 	case "zpool":
 		return sub("list", "status")
 	case "sh":
-		return slices.Equal(argv, tower.ArgvJobStatus) ||
+		return slices.Equal(argv, tower.ArgvJobStatus) || slices.Equal(argv, tower.ArgvStick) ||
 			slices.ContainsFunc(readScripts, func(p []string) bool { return len(argv) >= len(p) && slices.Equal(argv[:len(p)], p) })
 	}
 	return false

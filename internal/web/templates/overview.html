@@ -1,7 +1,8 @@
 {{define "content"}}
-{{with .State}}{{if not (index .Errors "host")}}
+{{with .Data.Notice}}<p class="banner">{{.}}</p>
+{{end}}{{with .State}}{{if not (index .Errors "host")}}
 <section class="card hero">
-  <p class="os">{{.Host.TowerOSID}}</p>
+  <p class="os">{{.Host.TowerOSID}}{{if $.Data.OnTrial}} <a class="tag" href="/updates">on trial</a>{{end}}</p>
   <p class="readout"><span>up <b>{{dur .Host.Uptime}}</b></span><span><b class="info" tabindex="0">{{bytes .Host.Headroom}}<span class="tip"><span>MemAvailable {{kib .Host.MemAvailKiB}}</span><span>ARC {{bytes .Host.ARCSize}}, min {{bytes .Host.ARCMin}}</span><span>RAM {{kib .Host.MemTotalKiB}}</span></span></b> free for VMs</span></p>
   {{with $.Health}}{{if .OK}}
   <p class="health"><span class="led on"></span>{{if .Age}}<span class="info" tabindex="0">Healthy<span class="tip"><span>report {{.Age}} old</span></span></span>{{else}}Healthy{{end}}</p>
@@ -20,59 +21,74 @@
 {{with .State}}
 <h2>VMs <a class="aside" href="/vm/new">New VM</a></h2>
 <ul class="list rows vms">
-{{range $.Data.VMs}}{{$id := print "vm-" (pathEsc .Name)}}<li><span class="led {{stateClass .State}} info" tabindex="0" role="img" aria-label="{{.State}}"><span class="tip"><span>{{.State}}</span></span></span><span class="name">{{.Name}}
+{{range $.Data.VMs}}{{$id := print "vm-" (pathEsc .Name)}}<li><span class="led {{.Led}} info" tabindex="0" role="img" aria-label="{{.Status}}"><span class="tip"><span>{{.Status}}</span></span></span><span class="name">{{.Name}}
   {{- if .Autostart}}<span class="rowic info" tabindex="0" role="img" aria-label="Starts with Tower (autostart)">{{icon "power"}}<span class="tip"><span>Starts with Tower (autostart)</span></span></span>{{end}}
   {{- with .Hostdevs}}<span class="rowic info" tabindex="0" role="img" aria-label="Passthrough: {{join . ", "}}">{{icon "pci"}}<span class="tip"><span>Passthrough</span>{{range .}}<span>{{.}}</span>{{end}}</span></span>{{end}}
-  {{- with .Locked}}<button class="rowic info" popovertarget="{{$id}}" aria-label="Locked: unlock {{join . ", "}} to start it">{{icon "lock"}}<span class="tip"><span>Locked: unlock {{join . ", "}} to start it</span><span>Click to unlock it</span></span></button>{{end}}</span><span class="mem">{{kib .MemoryKiB}}</span><span class="cpu">{{.VCPUs}} vCPU</span><button class="ic more" popovertarget="{{$id}}" title="{{.Name}}" aria-label="{{.Name}}: start, stop and more">{{icon "more"}}</button>
+  {{- with .Locked}}<button class="rowic info" popovertarget="{{$id}}" aria-label="Locked: unlock {{join . ", "}} to start it">{{icon "lock"}}<span class="tip"><span>Locked: unlock {{join . ", "}} to start it</span><span>Click to unlock it</span></span></button>{{end}}</span>
+  {{- if .Asked}}<span class="doing">{{if .Stopping}}shutting down, {{.Asked}}{{else}}still running{{end}}</span>
+  {{- else}}<span class="mem">{{kib .MemoryKiB}}</span>
+  {{- if .Startable}}<form class="go" method="post" action="/vm/{{pathEsc .Name}}/start"><button aria-label="Start {{.Name}}">Start</button></form>
+  {{- else if and .Locked (not .Active) (not .Frozen)}}<button class="go" popovertarget="{{$id}}" aria-label="Unlock {{.Name}} to start it">Unlock</button>
+  {{- else}}<span class="cpu">{{.VCPUs}} vCPU</span>{{end}}{{end}}<button class="ic more" popovertarget="{{$id}}" title="{{.Name}}" aria-label="{{.Name}}: start, stop and more">{{icon "more"}}</button>
 {{template "vmpanel" .}}</li>
 {{end}}</ul>
 {{- if $.Data.NoVMs}}
 <p class="muted">No VMs yet: New VM makes one.</p>
 {{- end}}
 <h2>Pools</h2>
-<div class="poolrows">{{range .Pools}}{{template "poolrow" .}}{{end}}</div>
+<div class="poolrows">{{range .Pools}}{{template "poolrow" (dict "P" . "Back" "/")}}{{end}}</div>
 {{end}}
 {{end}}
 
 
 {{/* hostpanel: Tower's panel, opened by the power button on the host line, in a VM panel's
      layout: what both actions do, then Restart and Power off, each confirmed by typing "tower",
-     or, while a VM started by hand runs, why neither can run now. */}}
+     or the reason why it cannot run now. */}}
 {{define "hostpanel"}}{{$p := .Power}}
 <div class="modal narrow vmpanel" id="tower-power" popover>
   {{template "panelhead" (dict "ID" "tower-power" "Title" "Tower" "Led" "on")}}
   <p class="readout"><span><b>{{.Host.TowerOSID}}</b></span><span>up {{dur .Host.Uptime}}</span></p>
-  <p class="muted">Both run towerOS's own shutdown: each running VM gets an ACPI shutdown and up to 3 minutes, then is forced off.</p>
-  {{with $p.Refusal}}<p class="lockline">{{icon "warn"}}<span>{{.}}</span></p>
-  {{- else}}<div class="power">
+  <p class="muted">Both run towerOS's own shutdown: each running VM gets an ACPI shutdown and up to 3 minutes, then is forced off.
+  {{- with $p.Back}} {{names .}} {{if eq (len .) 1}}goes{{else}}go{{end}} down and {{if eq (len .) 1}}comes{{else}}come{{end}} back with Tower: no need to shut {{if eq (len .) 1}}it{{else}}them{{end}} down first.{{end}}</p>
+  {{- if not (and $p.Restart $p.PowerOff)}}
+  <div class="power">
+    {{- if not $p.Restart}}
     <details class="danger"><summary>Restart</summary>
-      <form method="post" action="/tower/restart">
-        <p class="muted">{{with $p.Running}}Running now, and back after the boot: {{join . ", "}}. {{end}}Encrypted disks come back locked.</p>
-        {{template "confirm" (dict "Word" "tower")}}
-        <button class="red">Restart Tower</button></form>
-    </details>
+{{template "restartform" (dict "Power" $p "Boot" "")}}
+    </details>{{end}}
+    {{- if not $p.PowerOff}}
     <details class="danger"><summary>Power off</summary>
       <form method="post" action="/tower/poweroff">
-        <p class="muted">Tower stays off until its power button is pressed: nothing here can switch it on.{{with $p.Running}} Running now, and off with it: {{join . ", "}}.{{end}}</p>
+        <p class="muted">Tower stays off until its power button is pressed: nothing here can switch it on.{{with $p.Running}} Running now, and off with it: {{names .}}.{{end}}</p>
         {{template "confirm" (dict "Word" "tower")}}
         <button class="red">Power off Tower</button></form>
-    </details>
+    </details>{{end}}
   </div>{{end}}
+  {{- if eq $p.Restart $p.PowerOff}}{{with $p.Restart}}
+  <p class="lockline">{{icon "warn"}}<span>{{.}}</span></p>{{end}}
+  {{- else}}
+  {{- with $p.Restart}}
+  <p class="lockline">{{icon "warn"}}<span>Restart: {{.}}</span></p>{{end}}
+  {{- with $p.PowerOff}}
+  <p class="lockline">{{icon "warn"}}<span>Power off: {{.}}</span></p>{{end}}{{end}}
 </div>{{end}}
 
 
 {{/* vmpanel: a VM's panel, opened by its row's ⋯ (and a locked VM's padlock): its name and state,
      then Force off while it is anything but shut off (an unread VM included) and Shut down beside
-     it while it runs, or Start once it is shut off, the unlock in Start's place while its disk is
-     locked (and beside Force off for a VM that is not running, such as an unread one), its
-     hardware, the rest as a menu (an icon, the words, a hint; a line that cannot run now says why)
+     it while it runs, or Start once it is shut off, or why it cannot start; the unlock is in Start's
+     place while its disk is locked, and starts it too when it can (and is beside Force off for a VM
+     that is not running, such as an unread one), its hardware, the rest as a menu (an icon, the words, a hint; a line that cannot run now says why)
      and Delete apart at the end. */}}
 {{define "vmpanel"}}{{$v := .}}{{$n := $v.Name}}{{$id := print "vm-" (pathEsc $n)}}
 <div class="modal narrow vmpanel" id="{{$id}}" popover>
-  {{template "panelhead" (dict "ID" $id "Title" $n "Led" (stateClass $v.State))}}
-  <p class="readout"><span><b>{{$v.State}}</b></span><span>{{kib $v.MemoryKiB}}</span><span>{{$v.VCPUs}} vCPU</span></p>
-  {{if $v.Active}}<div class="power">
-    {{- if $v.Stoppable}}
+  {{template "panelhead" (dict "ID" $id "Title" $n "Led" $v.Led)}}
+  <p class="readout"><span><b>{{$v.Status}}</b></span><span>{{kib $v.MemoryKiB}}</span><span>{{$v.VCPUs}} vCPU</span></p>
+  {{with $v.Asked}}<p class="muted">{{if $v.Stopping}}Asked to shut down {{.}} ago; it runs until its guest has gone off.
+  {{- else}}Asked to shut down {{.}} ago and still running: its guest may not act on the request. Ask again, or force it off.{{end}}</p>
+  {{end}}{{if $v.Frozen}}<p class="lockline">{{icon "warn"}}<span>Tower is on its way down: nothing can be done here until it is back.</span></p>
+  {{- else}}{{if $v.Active}}<div class="power">
+    {{- if and $v.Stoppable (not $v.Stopping)}}
     <form method="post" action="/vm/{{pathEsc $n}}/shutdown"><button>Shut down</button></form>{{end}}
     <details class="danger"><summary>Force off</summary>
       <form method="post" action="/vm/{{pathEsc $n}}/forceoff">
@@ -82,12 +98,15 @@
     </details>
   </div>{{end}}
   {{- if and $v.Locked (not $v.Running)}}{{range $v.Locked}}
-  <form method="post" action="/dataset/unlock" class="power unlock"><input type="hidden" name="dataset" value="{{.}}"><input type="hidden" name="back" value="/">
-    <p class="lockline">{{icon "lock"}}<span>Its disk <b>{{.}}</b> is locked: unlock it to start {{$n}}{{if $v.AutoLock}}. It locks again on its own once {{$n}} has stopped{{end}}.</span></p>
+  <form method="post" action="{{if $v.UnlockTo}}/vm/{{pathEsc $n}}/unlock-start{{else}}/dataset/unlock{{end}}" class="power unlock"><input type="hidden" name="dataset" value="{{.}}"><input type="hidden" name="back" value="/">
+    <p class="lockline">{{icon "lock"}}<span>Its disk <b>{{.}}</b> is locked{{if not $v.UnlockTo}}: unlock it to start {{$n}}{{end}}.{{if $v.AutoLock}} It locks again on its own once {{$n}} has stopped.{{end}}</span></p>
     <input type="password" name="passphrase" placeholder="Passphrase" aria-label="Passphrase for {{.}}" autocomplete="off" required>
-    <button class="primary">Unlock</button>
+    {{if $v.UnlockTo}}<button class="primary">Unlock and start</button>
+    <button class="link" formaction="/dataset/unlock">Unlock only</button>{{else}}<button class="primary">Unlock</button>{{end}}
   </form>{{end}}
-  {{- else if not $v.Active}}<div class="power"><form method="post" action="/vm/{{pathEsc $n}}/start"><button class="primary">Start</button></form></div>{{end}}
+  {{- else if $v.Startable}}<div class="power"><form method="post" action="/vm/{{pathEsc $n}}/start"><button class="primary">Start</button></form></div>{{end}}
+  {{- with $v.NoStart}}
+  <p class="lockline">{{icon "warn"}}<span>Start: {{.}}</span></p>{{end}}{{end}}
   <dl class="facts">
     {{- range $v.Disks}}<dt>{{if eq .Device "cdrom"}}CD-ROM{{else}}Disk{{end}}</dt><dd>{{with .Source}}{{wbrPath .}}{{else}}empty{{end}} <small>{{.Target}}</small></dd>{{end}}
     {{- with $v.Hostdevs}}<dt>Passthrough</dt><dd>{{range $i, $h := .}}{{if $i}}<br>{{end}}{{$h}}{{end}}</dd>{{end}}
@@ -96,9 +115,9 @@
     {{- if $v.Protected}}<dt>Protected</dt><dd>never deleted or redefined from here</dd>{{end}}
   </dl>
   <ul class="menu">
-    <li>{{if $v.Active}}<span class="item off" aria-disabled="true">{{icon "copy"}}<span class="words">Copy</span><span class="hint">shut it off first</span></span>{{else}}<a class="item" href="/vm/{{pathEsc $n}}/copy">{{icon "copy"}}<span class="words">Copy</span></a>{{end}}</li>
+    <li>{{if or $v.Active $v.Frozen}}<span class="item off" aria-disabled="true">{{icon "copy"}}<span class="words">Copy</span>{{if not $v.Frozen}}<span class="hint">shut it off first</span>{{end}}</span>{{else}}<a class="item" href="/vm/{{pathEsc $n}}/copy">{{icon "copy"}}<span class="words">Copy</span></a>{{end}}</li>
     <li><a class="item" href="/vm/{{pathEsc $n}}/xml">{{icon "edit"}}<span class="words">{{if $v.Editable}}Edit XML{{else}}View XML{{end}}</span>{{if not $v.Editable}}<span class="hint">{{if $v.Protected}}protected{{else if $v.Running}}read-only while running{{else if $v.Active}}read-only until shut off{{else}}read-only{{end}}</span>{{end}}</a></li>
-    <li>{{if $v.Switchable}}<form method="post" action="/vm/{{pathEsc $n}}/autostart"><input type="hidden" name="on" value="{{if $v.Autostart}}0{{else}}1{{end}}"><button class="item">{{icon "power"}}<span class="words">{{if $v.Autostart}}Turn autostart off{{else}}Turn autostart on{{end}}</span></button></form>{{else}}<span class="item off" aria-disabled="true">{{icon "power"}}<span class="words">Autostart</span><span class="hint">Tower not fully read; try again</span></span>{{end}}</li>
+    <li>{{if $v.Switchable}}<form method="post" action="/vm/{{pathEsc $n}}/autostart"><input type="hidden" name="on" value="{{if $v.Autostart}}0{{else}}1{{end}}"><button class="item">{{icon "power"}}<span class="words">{{if $v.Autostart}}Turn autostart off{{else}}Turn autostart on{{end}}</span></button></form>{{else}}<span class="item off" aria-disabled="true">{{icon "power"}}<span class="words">Autostart</span>{{if not $v.Frozen}}<span class="hint">Tower not fully read; try again</span>{{end}}</span>{{end}}</li>
     <li><a class="item" href="/logs?src=qemu&amp;vm={{$n}}">{{icon "log"}}<span class="words">QEMU log</span><span class="hint">in Logs</span></a></li>
   </ul>
   {{- if $v.Deletable}}

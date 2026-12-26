@@ -322,9 +322,14 @@ func Lock(ctx context.Context, r runner.Runner, d Dataset) error {
 
 // Unlock unlocks the encryption root d under Tower's lock (ArgvUnlock). The passphrase goes to zfs
 // on stdin (keylocation=prompt reads one line there when stdin is not a terminal); it is never part
-// of argv, so neither the audit line nor Tower's process list ever sees it.
+// of argv, so neither the audit line nor Tower's process list ever sees it. One that zfs refuses is a
+// *WrongPassphrase.
 func Unlock(ctx context.Context, r runner.Runner, d Dataset, passphrase string) error {
 	_, err := mutate(ctx, r, ArgvUnlock(d), []byte(passphrase+"\n"))
+	var ce *CmdError
+	if errors.As(err, &ce) && strings.Contains(ce.Stderr, "Incorrect key provided") {
+		return &WrongPassphrase{DS: d.Name, Err: err}
+	}
 	return err
 }
 

@@ -13,7 +13,7 @@
   </form>
   {{else}}
   <form method="post" action="/vm/{{pathEsc .Src}}/copy/preview" class="form">
-    <label><span>Name of the copy</span><input name="name" value="{{.Name}}" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" required></label>
+    <label><span>Name of the copy</span><input name="name" value="{{.Name}}" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}" required></label>
     <label><span>Boot ISO</span><select name="iso"><option value="">none (keep {{.Src}}'s CD-ROM as it is)</option>{{range .ISOs}}<option value="{{.}}"{{if eq . $.Data.ISO}} selected{{end}}>{{.}}</option>{{end}}</select></label>
     <div class="actions"><button class="primary">Preview definition</button></div>
   </form>

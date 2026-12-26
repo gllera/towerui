@@ -29,8 +29,9 @@ func TestOverviewIsGlanceable(t *testing.T) {
 	if strings.Contains(body, "Host details") {
 		t.Error("the host details fold should be a tip on the free-for-VMs figure")
 	}
-	// Its forms: Sign out, the scrub actions inside each pool's Scrub panel (the same row as
-	// Storage's) and each VM's actions inside its panel, hidden behind the scan icon and the ⋯.
+	// Its forms: Sign out, Restart in Tower's panel, the scrub actions inside each pool's Scrub panel
+	// (the same row as Storage's) and each VM's actions inside its panel, hidden behind the scan icon
+	// and the ⋯. No VM of the scene can start as it is, so no row has a Start (TestRowStart).
 	vms := body[strings.Index(body, `<ul class="list rows vms">`):]
 	vms = vms[:strings.Index(vms, "<h2>Pools</h2>")]
 	rows := strings.Split(vms, `<li><span class="led `)[1:]
@@ -42,9 +43,9 @@ func TestOverviewIsGlanceable(t *testing.T) {
 			t.Errorf("a VM row holds a form outside its panel: %s", row)
 		}
 	}
-	scrub, vm := strings.Count(body, `action="/pool/`), strings.Count(vms, `method="post"`)
-	if n := strings.Count(body, `method="post"`); n != 1+scrub+vm || scrub != 3 || strings.Count(body, `id="scrub-`) != 2 {
-		t.Errorf("overview has %d POST forms, %d of them scrub actions and %d in the VM panels; want Sign out plus hdd's Start and nvme's Pause and Cancel, and the VMs'", n, scrub, vm)
+	power, scrub, vm := strings.Count(body, `action="/tower/`), strings.Count(body, `action="/pool/`), strings.Count(vms, `method="post"`)
+	if n := strings.Count(body, `method="post"`); n != 1+power+scrub+vm || power != 1 || scrub != 3 || strings.Count(body, `id="scrub-`) != 2 {
+		t.Errorf("overview has %d POST forms, %d in Tower's panel, %d of them scrub actions and %d in the VM panels; want Sign out plus Restart, hdd's Start and nvme's Pause and Cancel, and the VMs'", n, power, scrub, vm)
 	}
 	if strings.Contains(body, `href="/storage#pool-`) {
 		t.Error("a pool row is still a link to Storage, which would show the same row")
@@ -274,7 +275,8 @@ func TestDatasetKindIcon(t *testing.T) {
 
 // The overview has one row per VM and per pool. A VM row: its state light, its name and an icon
 // for each thing worth knowing (it starts with Tower, it holds passthrough devices, a disk is
-// locked), its memory and vCPUs, then ⋯, which opens its panel; the light and the icons take focus
+// locked), its memory and vCPUs (or, of a VM that can start, its Start; of one with a locked disk,
+// the button to its unlock), then ⋯, which opens its panel; the light and the icons take focus
 // so their tips open on a phone, and a locked disk's padlock opens the panel too. A pool row is
 // Storage's, identical: its health light, name, gauge, percent and size, then its scan icon, which
 // opens the Scrub panel.
@@ -285,7 +287,8 @@ func TestOverviewRows(t *testing.T) {
 		`<li><span class="led on info" tabindex="0" role="img" aria-label="running"><span class="tip"><span>running</span></span></span><span class="name">gateway<span class="rowic info" tabindex="0" role="img" aria-label="Starts with Tower (autostart)">` + powerSVG + `<span class="tip"><span>Starts with Tower (autostart)</span></span></span></span><span class="mem">20.0 GiB</span><span class="cpu">30 vCPU</span>` +
 			`<button class="ic more" popovertarget="vm-gateway" title="gateway" aria-label="gateway: start, stop and more">` + moreSVG + `</button>`,
 		`<span class="name">puck.v2<span class="rowic info" tabindex="0" role="img" aria-label="Passthrough: 0000:01:00.0, 0000:01:00.1, 0000:00:14.0">` + pciSVG + `<span class="tip"><span>Passthrough</span><span>0000:01:00.0</span><span>0000:01:00.1</span><span>0000:00:14.0</span></span></span></span>`,
-		`<span class="name">puck<button class="rowic info" popovertarget="vm-puck" aria-label="Locked: unlock nvme/vms/puck/disk0 to start it">` + lockSVG + `<span class="tip"><span>Locked: unlock nvme/vms/puck/disk0 to start it</span><span>Click to unlock it</span></span></button></span><span class="mem">4.0 GiB</span><span class="cpu">4 vCPU</span>`,
+		`<span class="name">puck<button class="rowic info" popovertarget="vm-puck" aria-label="Locked: unlock nvme/vms/puck/disk0 to start it">` + lockSVG + `<span class="tip"><span>Locked: unlock nvme/vms/puck/disk0 to start it</span><span>Click to unlock it</span></span></button></span><span class="mem">4.0 GiB</span><button class="go" popovertarget="vm-puck" aria-label="Unlock puck to start it">Unlock</button>` +
+			`<button class="ic more" popovertarget="vm-puck"`,
 		`<section class="pool" id="pool-hdd"><span class="led on info" tabindex="0" role="img" aria-label="ONLINE"><span class="tip"><span>ONLINE</span><span>No known data errors</span></span></span><span class="name">hdd</span><svg class="gauge" viewBox="0 0 100 3" preserveAspectRatio="none"><rect width="31" height="3"/></svg><span class="pct">31%</span><span class="size">6.9 TiB of 21.8 TiB</span>` +
 			`<button class="scan ok" popovertarget="scrub-hdd" title="Scrub hdd" aria-label="Scrub hdd: Last scrub 2026-10-06 09:36, took 7h 32m, 0 errors">` + scanOKSVG + `</button>`,
 	} {
@@ -299,7 +302,7 @@ func TestOverviewRows(t *testing.T) {
 	if strings.Count(body, `class="poolrows"`) != 1 {
 		t.Error("the pools are the pool rows")
 	}
-	// The same row, byte for byte, on both pages.
+	// The same row, byte for byte, on both pages, but for the page its scrub forms come back to.
 	storage := ts.do("GET", "/storage", nil, true).Body.String()
 	for _, name := range []string{"hdd", "nvme"} {
 		row := func(b string) string {
@@ -307,7 +310,8 @@ func TestOverviewRows(t *testing.T) {
 			if i < 0 {
 				return ""
 			}
-			return b[i : i+strings.Index(b[i:], "</section>")]
+			b = b[i : i+strings.Index(b[i:], "</section>")]
+			return strings.ReplaceAll(b, `name="back" value="/storage"`, `name="back" value="/"`)
 		}
 		if o, s := row(body), row(storage); o == "" || o != s {
 			t.Errorf("%s's row differs between the overview and Storage:\n%s\n%s", name, o, s)

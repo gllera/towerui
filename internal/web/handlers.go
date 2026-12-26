@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -30,6 +31,7 @@ func (s *Server) routes(handle func(string, http.HandlerFunc)) {
 	handle("GET /vm/{name}/xml", s.vmXMLPage)
 	handle("POST /vm/{name}/xml", s.vmXMLPost)
 	handle("POST /vm/{name}/delete", s.vmDelete)
+	handle("POST /vm/{name}/unlock-start", s.vmUnlockStart)
 	handle("POST /vm/{name}/{action}", s.vmAction)
 	handle("GET /storage", s.storagePage)
 	handle("POST /pool/{pool}/scrub/{action}", s.scrubAction)
@@ -49,44 +51,134 @@ func (s *Server) routes(handle func(string, http.HandlerFunc)) {
 	handle("POST /shares/smbpasswd/remove", s.sambaRemove)
 	handle("GET /updates", s.updatesPage)
 	handle("POST /updates/install", s.updateInstall)
+	handle("POST /updates/back", s.updateBack)
 	handle("GET /job", s.jobPage)
 	handle("GET /logs", s.logsPage)
 }
 
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
+	stick := s.readStick(r.Context())
 	st, _ := s.stateFor(r.Context(), tower.SecHost|tower.SecPools|tower.SecDatasets|tower.SecVMs)
-	p := page{Title: "Overview", State: st, Health: s.health()}
+	read := <-stick
+	d := overviewData{Notice: s.goingText(st)}
 	if st != nil {
+		down := d.Notice != ""
 		_, bad := st.Errors["vms"]
-		p.Data = overviewData{VMs: buildVMRows(st, s.opt.Protected, s.opt.AutoLock), Power: buildPower(st),
-			NoVMs: len(st.VMs) == 0 && st.HasRead("vms") && !bad}
+		d.VMs = buildVMRows(st, s.opt.Protected, s.opt.AutoLock, s.progress.stops(st, s.opt.Now()))
+		d.NoVMs = len(st.VMs) == 0 && st.HasRead("vms") && !bad
+		d.Power = buildPower(st)
+		if run := read.Running(); run != nil {
+			d.OnTrial = run.OnTrial()
+		}
+		if next := read.Next(); next != nil && next.OnTrial() {
+			d.Power.NextTrial = next.ID
+		}
+		if down { // every action is refused until Tower is back (PWR-5)
+			for i := range d.VMs {
+				d.VMs[i].freeze()
+			}
+			d.Power = powerView{Restart: "Tower is on its way down", PowerOff: "Tower is on its way down"}
+		} else {
+			d.Notice = s.bootingText(st)
+		}
+	}
+	p := page{Title: "Overview", State: st, Health: s.health(), Data: d}
+	up, ok := upFor(st)
+	if d.Notice != "" || ok && up < bootWatch || s.progress.waiting(s.opt.Now()) {
+		p.Refresh = refreshEvery
 	}
 	s.render(w, r, "overview", http.StatusOK, p)
 }
 
 // towerPower restarts or powers off Tower once "tower" is typed back, through towerOS's own
-// shutdown. Policy keeps it from stopping a VM started by hand; Tower refuses while its boot stick
-// is being written or a live switch applied, and the reboot undoes a switch still unconfirmed.
+// shutdown. Policy keeps it from stopping a VM started by hand, but for one that a restart is to
+// start again (the form's ticked boxes, "start"); Tower refuses while its boot stick is being
+// written or a live switch applied, and the reboot undoes a switch still unconfirmed. "boot" is the
+// proven version to boot once in place of the one on trial (the Updates tab's form).
+//
+// Its answer is a page of its own, not a redirect: Tower stops a towerui that runs on it before
+// its VMs, once the answers under way are out, so the overview would not be there to say it.
 func (s *Server) towerPower(w http.ResponseWriter, r *http.Request) {
 	action := r.PathValue("action")
-	var okMsg string
-	switch action {
-	case "restart":
-		okMsg = "Tower is restarting: its VMs shut down first (up to 3 minutes), then it boots"
-	case "poweroff":
-		okMsg = "Tower is powering off: its VMs shut down first (up to 3 minutes). It stays off until its power button is pressed"
-	default:
+	if action != "restart" && action != "poweroff" {
 		http.NotFound(w, r)
 		return
 	}
-	s.mutate(w, r, mutation{Back: "/", Action: action, Target: "tower", Pre: confirmed(r, "tower")}, func(_ *mutation, st *tower.State) (outcome, error) {
-		if err := policy.CanPower(st); err != nil {
+	m := mutation{Back: "/", Action: action, Target: "tower", Pre: confirmed(r, "tower"), Done: func(st *tower.State) {
+		s.render(w, r, "going", http.StatusOK, page{Title: "Overview", Self: "/", Refresh: refreshEvery, Bare: true, Data: s.goingText(st)})
+	}}
+	var start []string
+	var boot string // the version the next boot takes once, in place of the one on trial
+	if action == "restart" {
+		if boot = r.PostForm.Get("boot"); boot != "" {
+			m.Back = "/updates" // where its form is
+			if err := tower.ValidUpdateID(boot); err != nil {
+				s.refuseInput(w, r, m.Back, action, m.Target, err)
+				return
+			}
+			m.Target += " [boot=" + boot + "]"
+		}
+		for _, vm := range r.PostForm["start"] {
+			if err := tower.ValidVM(vm); err != nil {
+				s.refuseInput(w, r, m.Back, action, m.Target, err)
+				return
+			}
+			if !slices.Contains(start, vm) {
+				start = append(start, vm)
+			}
+		}
+		if len(start) > 0 {
+			m.Target += " [start=" + strings.Join(start, ",") + "]"
+		}
+	}
+	s.mutate(w, r, m, func(_ *mutation, st *tower.State) (outcome, error) {
+		plan := tower.PowerPlan{Action: action}
+		going := powerDown{Action: action, At: s.opt.Now()}
+		if action == "restart" {
+			if err := policy.CanRestart(st, start); err != nil {
+				return outcome{}, err
+			}
+			if boot != "" {
+				stick, err := tower.ReadStick(r.Context(), s.opt.Runner)
+				if err == nil {
+					err = policy.CanBootOnce(stick, boot)
+				}
+				if err != nil {
+					return outcome{}, err
+				}
+				plan.Boot, going.Boot = boot, boot
+			}
+			plan.Mark, plan.Unmark, going.Starts = bootStarts(st, start)
+		} else if err := policy.CanPowerOff(st); err != nil {
 			return outcome{}, err
 		}
-		ctx, cancel := detached(r, 60*time.Second)
+		ctx, cancel := detached(r, plan.Budget())
 		defer cancel()
-		return outcome{Msg: okMsg}, tower.Power(ctx, s.opt.Runner, action)
+		err := tower.Power(ctx, s.opt.Runner, plan)
+		if err == nil {
+			s.progress.going(going)
+		}
+		return outcome{}, err
 	})
+}
+
+// bootStarts is what the next boot starts when start names the VMs ticked: the ones to mark, the
+// ones whose mark from before goes, since only what was ticked is to start, and all that then
+// start, those that start with Tower included.
+func bootStarts(st *tower.State, start []string) (mark, unmark, all []string) {
+	for _, vm := range st.VMs {
+		ticked := slices.Contains(start, vm.Name)
+		switch {
+		case ticked && !vm.Once:
+			mark = append(mark, vm.Name)
+		case !ticked && vm.Once && !vm.Autostart && tower.ValidVM(vm.Name) == nil:
+			unmark = append(unmark, vm.Name)
+		}
+		if ticked || vm.Autostart {
+			all = append(all, vm.Name)
+		}
+	}
+	return mark, unmark, all
 }
 
 func redirect(w http.ResponseWriter, r *http.Request, path, msg, errMsg string) {
@@ -97,10 +189,7 @@ func redirect(w http.ResponseWriter, r *http.Request, path, msg, errMsg string) 
 	if errMsg != "" {
 		q.Set("err", errMsg)
 	}
-	if len(q) > 0 {
-		path += "?" + q.Encode()
-	}
-	http.Redirect(w, r, path, http.StatusSeeOther)
+	http.Redirect(w, r, pathWith(path, q), http.StatusSeeOther)
 }
 
 // confirmed checks the typed confirmation of a destructive action.
@@ -163,7 +252,12 @@ func (s *Server) audit(r *http.Request, action, target, success string, err erro
 func (s *Server) report(w http.ResponseWriter, r *http.Request, back, action, target, success, okMsg string, err error) {
 	s.audit(r, action, target, success, err)
 	if err != nil {
-		redirect(w, r, back, "", err.Error())
+		q := url.Values{"err": {err.Error()}}
+		var failed *tower.StartError
+		if errors.As(err, &failed) { // the banner links QEMU's log of the VM
+			q.Set("log", failed.VM)
+		}
+		http.Redirect(w, r, pathWith(back, q), http.StatusSeeOther)
 		return
 	}
 	redirect(w, r, back, okMsg, "")
@@ -200,9 +294,9 @@ func (s *Server) vmAction(w http.ResponseWriter, r *http.Request) {
 	)
 	switch action {
 	case "start":
-		argv, check, okMsg = tower.ArgvStart(name), policy.CanStart, name+" started"
+		check = policy.CanStart
 	case "shutdown":
-		argv, check, okMsg = tower.ArgvShutdown(name), policy.CanShutdown, "ACPI shutdown sent to "+name
+		argv, check = tower.ArgvShutdown(name), policy.CanShutdown // no message: the VM's row says it
 	case "forceoff":
 		argv, check, okMsg = tower.ArgvDestroy(name), policy.CanForceOff, name+" forced off"
 		m.Pre = confirmed(r, name)
@@ -219,7 +313,69 @@ func (s *Server) vmAction(w http.ResponseWriter, r *http.Request) {
 		if err := check(st, name); err != nil {
 			return outcome{}, err
 		}
-		return outcome{Msg: okMsg}, s.run(r, 60*time.Second, argv)
+		if action == "start" {
+			return s.start(r, name)
+		}
+		if err := s.run(r, 60*time.Second, argv); err != nil {
+			return outcome{}, err
+		}
+		switch action {
+		case "shutdown":
+			s.progress.asked(name, s.opt.Now())
+		case "forceoff":
+			s.progress.cut(name, s.opt.Now())
+		}
+		return outcome{Msg: okMsg}, nil
+	})
+}
+
+// start starts a VM that policy accepts; zvols are its volumes unlocked just now (tower.Start).
+func (s *Server) start(r *http.Request, name string, zvols ...string) (outcome, error) {
+	ctx, cancel := detached(r, 90*time.Second)
+	defer cancel()
+	if err := tower.Start(ctx, s.opt.Runner, name, zvols...); err != nil {
+		return outcome{}, err
+	}
+	s.progress.started(name)
+	return outcome{Msg: name + " started"}, nil
+}
+
+// vmUnlockStart unlocks a VM's one locked disk and starts it: two actions with one passphrase, each
+// with its own audit line, both decided before the first runs. When the start then fails the disk
+// stays unlocked, which the message says; the relock sweep locks it again.
+func (s *Server) vmUnlockStart(w http.ResponseWriter, r *http.Request) {
+	name, ds := r.PathValue("name"), r.PostFormValue("dataset")
+	m := mutation{Back: "/", Action: "unlock-start", Target: name}
+	err := tower.ValidVM(name)
+	if err == nil {
+		err = tower.ValidDataset(ds)
+	}
+	if err != nil {
+		s.refuseInput(w, r, m.Back, m.Action, name, err)
+		return
+	}
+	passphrase := r.PostFormValue("passphrase")
+	if passphrase == "" {
+		m.Pre = &policy.Refusal{Msg: "enter the passphrase"}
+	}
+	s.mutate(w, r, m, func(m *mutation, st *tower.State) (outcome, error) {
+		if err := policy.CanUnlockStart(st, ds, name); err != nil {
+			return outcome{}, err
+		}
+		m.Action, m.Target = "unlock", ds
+		ctx, cancel := detached(r, 60*time.Second)
+		defer cancel()
+		if err := tower.Unlock(ctx, s.opt.Runner, *st.Dataset(ds), passphrase); err != nil {
+			return outcome{}, err
+		}
+		s.relock.unlocked(ds, s.opt.Now())
+		s.audit(r, m.Action, m.Target, "ok", nil)
+		m.Action, m.Target = "start", name
+		out, err := s.start(r, name, st.ZvolsUnder(st.VM(name), ds)...)
+		if err != nil {
+			return out, fmt.Errorf("unlocked %s, but %w", ds, err)
+		}
+		return out, nil
 	})
 }
 
@@ -232,9 +388,17 @@ func (s *Server) storagePage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "storage", http.StatusOK, p)
 }
 
+// backTo is where an action that the overview and Storage both offer reports: the page its form was
+// on. Only the overview says so ("back"); anything else is Storage.
+func backTo(r *http.Request) string {
+	if r.PostFormValue("back") == "/" {
+		return "/"
+	}
+	return "/storage"
+}
+
 func (s *Server) scrubAction(w http.ResponseWriter, r *http.Request) {
-	pool, action := r.PathValue("pool"), r.PathValue("action")
-	const back = "/storage"
+	pool, action, back := r.PathValue("pool"), r.PathValue("action"), backTo(r)
 	if err := tower.ValidPool(pool); err != nil {
 		s.refuseInput(w, r, back, "scrub-"+action, pool, err)
 		return
@@ -325,10 +489,7 @@ func (s *Server) snapshotRollback(w http.ResponseWriter, r *http.Request) {
 // with the filesystems below it). The passphrase is read from the form and handed to zfs on stdin
 // only: it is not validated beyond being non-empty, never logged and never audited.
 func (s *Server) datasetUnlock(w http.ResponseWriter, r *http.Request) {
-	back := "/storage"
-	if r.PostFormValue("back") == "/" { // a VM's panel on the overview
-		back = "/"
-	}
+	back := backTo(r)
 	ds := r.PostFormValue("dataset")
 	if err := tower.ValidDataset(ds); err != nil {
 		s.refuseInput(w, r, back, "unlock", ds, err)
@@ -394,12 +555,18 @@ func (s *Server) datasetCreate(w http.ResponseWriter, r *http.Request) {
 		s.refuseInput(w, r, back, "dataset-create", parent+"/"+name, err)
 		return
 	}
-	m := mutation{Back: back, Action: "dataset-create", Target: parent + "/" + name}
-	var pass string
-	if r.PostFormValue("passphrase") != "" || r.PostFormValue("passphrase2") != "" {
-		pass, m.Pre = newPassphrase(r)
-	}
+	m := mutation{Back: back, Action: "dataset-create", Target: parent + "/" + name, Fail: func(st *tower.State, err error) {
+		s.datasetFailed(w, r, st, err, datasetRetry{Parent: parent, Name: name, Props: props, Encrypted: r.PostFormValue("passphrase") != ""})
+	}}
 	s.mutate(w, r, m, func(m *mutation, st *tower.State) (outcome, error) {
+		// Checked here and not as Pre: with the state read, the form is shown again as it was filled in.
+		var pass string
+		if r.PostFormValue("passphrase") != "" || r.PostFormValue("passphrase2") != "" {
+			var err error
+			if pass, err = newPassphrase(r); err != nil {
+				return outcome{}, err
+			}
+		}
 		ds, err := policy.CanDatasetCreate(st, parent, name)
 		if err != nil {
 			return outcome{}, err
@@ -409,6 +576,21 @@ func (s *Server) datasetCreate(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		return outcome{Msg: "created " + ds}, tower.CreateDataset(ctx, s.opt.Runner, ds, pass, props)
 	})
+}
+
+// datasetFailed is the Fail of New dataset (mutation.Fail): Storage with the error and, at its top,
+// the form as posted. Its passphrase is not kept, and the form asks for it again. Refused before the
+// read (another action running, Tower unreachable) it goes back to the tab with the error alone, as
+// shareFailed does.
+func (s *Server) datasetFailed(w http.ResponseWriter, r *http.Request, st *tower.State, err error, rt datasetRetry) {
+	if st == nil {
+		redirect(w, r, "/storage", "", err.Error())
+		return
+	}
+	d := buildStorage(st, s.opt.AutoLock)
+	rt.Gone = !slices.Contains(d.Parents, rt.Parent)
+	d.Retry = &rt
+	s.render(w, r, "storage", http.StatusOK, page{Title: "Storage", Self: "/storage", Err: err.Error(), State: st, Data: d})
 }
 
 // backupRestore restores a VM disk from its nightly copy (policy.CanRestoreDisk picks the newest
@@ -475,85 +657,94 @@ func (s *Server) datasetDelete(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// updatesPage lists the staged versions; Tower's being down shows in the down banner, which this
-// read keeps as a state read does.
-func (s *Server) updatesPage(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	defer cancel()
-	ups, err := tower.ReadUpdates(ctx, s.opt.Runner)
-	down := errors.Is(err, runner.ErrTransport)
-	s.reached(!down)
-	p := page{Title: "Updates", Data: ups}
-	if err != nil && !down {
-		p.Err = err.Error()
-	}
-	s.render(w, r, "updates", http.StatusOK, p)
-}
-
-func (s *Server) updateInstall(w http.ResponseWriter, r *http.Request) {
-	const back = "/updates"
-	id := r.PostFormValue("id")
-	if err := tower.ValidUpdateID(id); err != nil {
-		s.refuseInput(w, r, back, "install", id, err)
-		return
-	}
-	s.mutate(w, r, mutation{Back: back, Action: "install", Target: id, Pre: confirmed(r, id)}, func(_ *mutation, st *tower.State) (outcome, error) {
-		ctx, cancel := detached(r, 30*time.Second)
-		defer cancel()
-		ups, err := tower.ListUpdates(ctx, s.opt.Runner, st.Host.TowerOSID)
-		if err == nil {
-			err = policy.CanInstall(st, ups, id)
-		}
-		if err == nil {
-			err = tower.StartJob(ctx, s.opt.Runner, tower.ArgvInstall(id))
-		}
-		return outcome{Msg: "tower-update " + id + " started", Job: true}, err
-	})
-}
+// refreshEvery is how often, in seconds, a page that shows something under way refreshes itself.
+const refreshEvery = 3
 
 // jobPage shows the last job; Tower's being down shows in the down banner, which this read keeps
 // as a state read does.
 func (s *Server) jobPage(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	p := page{Title: "Job"}
+	p := page{Title: "Job", Bare: true}
 	j, err := tower.JobStatus(ctx, s.opt.Runner)
 	s.reached(!errors.Is(err, runner.ErrTransport))
 	if err != nil {
 		// One failed read (a blip during tower-update) must not end the refresh: it stops only
 		// once job.rc exists or there is no job.
 		p.Err = err.Error()
-		p.Refresh = 3
+		p.Refresh = refreshEvery
 	} else {
 		p.Data = j
 		if !j.None && !j.Done {
-			p.Refresh = 3 // the layout reloads the bare path, so the redirect's banner is not re-shown
+			p.Refresh = refreshEvery
 		}
 	}
 	s.render(w, r, "job", http.StatusOK, p)
 }
 
 type logsData struct {
-	Sources     []tower.LogSource
-	Src         tower.LogSource
-	VM          string
+	Options     []logOption
 	N           int
 	Text, Error string
 }
+
+// logOption is an entry of the Logs tab's list; Value is what src takes ("qemu:NAME" for a VM's log).
+type logOption struct {
+	Value, Label string
+	Selected     bool
+}
+
+// logOptions are the logs the tab lists, the one of src and vm selected: Tower's own, then QEMU's of
+// each VM. A VM that Tower no longer defines, whose log an old link names, is listed while it is read.
+func logOptions(src tower.LogSource, vm string, vms []string) []logOption {
+	opts := []logOption{
+		{Value: string(tower.LogMessages), Label: "System log"},
+		{Value: string(tower.LogMessagesAll), Label: "System log, with cron's lines"},
+		{Value: string(tower.LogZpoolEvents), Label: "ZFS pool events"},
+		{Value: string(tower.LogBoots), Label: "Boots"},
+		{Value: string(tower.LogBless), Label: "Checks of a new towerOS"},
+		{Value: string(tower.LogStickCheck), Label: "Boot stick checks"},
+	}
+	if src == tower.LogQemu && tower.ValidVM(vm) == nil && !slices.Contains(vms, vm) {
+		vms = append(slices.Clone(vms), vm)
+	}
+	for _, n := range vms {
+		opts = append(opts, logOption{Value: qemuPrefix + n, Label: "QEMU: " + n})
+	}
+	chosen := string(src)
+	if src == tower.LogQemu {
+		chosen = qemuPrefix + vm
+	}
+	for i := range opts {
+		opts[i].Selected = opts[i].Value == chosen
+	}
+	return opts
+}
+
+const qemuPrefix = string(tower.LogQemu) + ":"
 
 // logsPage tails the chosen log; Tower's being down shows in the down banner, which this read keeps
 // as a state read does. A source or VM refused before anything runs leaves the banner as it was.
 func (s *Server) logsPage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	d := logsData{Sources: tower.LogSources, Src: tower.LogSource(q.Get("src")), VM: q.Get("vm")}
-	if d.Src == "" {
-		d.Src = tower.LogMessages
+	src, vm := tower.LogSource(q.Get("src")), q.Get("vm")
+	if src == "" {
+		src = tower.LogMessages
+	}
+	if n, ok := strings.CutPrefix(string(src), qemuPrefix); ok {
+		src, vm = tower.LogQemu, n
 	}
 	n, _ := strconv.Atoi(q.Get("n"))
-	d.N = tower.LogLines(n)
+	d := logsData{N: tower.LogLines(n)}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	text, err := tower.ReadLog(ctx, s.opt.Runner, d.Src, d.VM, d.N)
+	names := make(chan []string, 1)
+	go func() {
+		vms, _ := tower.VMNames(ctx, s.opt.Runner) // unread, the list is without the VMs' logs
+		names <- vms
+	}()
+	text, err := tower.ReadLog(ctx, s.opt.Runner, src, vm, d.N)
+	d.Options = logOptions(src, vm, <-names)
 	var exited *tower.CmdError // the read ran, and Tower answered with its exit
 	switch {
 	case errors.Is(err, runner.ErrTransport):

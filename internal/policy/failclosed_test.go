@@ -48,6 +48,7 @@ var (
 	trioFree   = sceneWith(scene, func(st *tower.State) { st.VM("puck.v2").State = "shut off" })
 	keyLoaded  = sceneWith(sceneWithData, func(st *tower.State) { st.Dataset("nvme/vms/puck/disk0").KeyStatus = "available" })
 	powerOK    = sceneWith(trioFree, func(st *tower.State) { st.VM("gateway").Autostart = true })
+	bootOK     = sceneWith(bootScene, func(st *tower.State) { st.VM("puck.v2").State = "shut off" })
 	uuidPinned = sceneWith(scene, func(st *tower.State) {
 		st.VM("Desktop 11").UUID, st.VM("Desktop 11").NVRAM = winUUID, tower.NVRAMPath("Desktop 11")
 	})
@@ -78,6 +79,10 @@ var (
 const stopOnly = "only the VM's own state counts: a failed virsh list keeps no VMs (no VM named), and a failed dominfo leaves it " +
 	"unknown, which Shut down refuses and Force off may stop as it may anything but shut off; its XML plays no part"
 
+// stickOnly is why the ways back may pass with any section unread.
+const stickOnly = "only the boot stick counts, which is read apart from the state: one that was not read holds no version, which refuses " +
+	"(TestCanBootOnce, TestCanGoBack); the VMs a restart takes down are CanRestart's"
+
 var failClosedRows = []failClosed{
 	{name: "CanStart without passthrough", vm: "small", scene: scene,
 		call:  func(st *tower.State) error { return CanStart(st, "small") },
@@ -99,6 +104,10 @@ var failClosedRows = []failClosed{
 		call:  func(st *tower.State) error { return CanUnlock(st, "nvme/vms/puck/disk0") },
 		reads: "datasets",
 		why:   "loading a key reads only the datasets: that one's encryption and whether one above it is locked"},
+	{name: "CanUnlockStart", vm: "puck", scene: scene,
+		call:  func(st *tower.State) error { return CanUnlockStart(st, "nvme/vms/puck/disk0", "puck") },
+		reads: "host vms datasets self",
+		why:   "as CanUnlock and CanStart without passthrough"},
 	{name: "CanLock", scene: keyLoaded,
 		call:  func(st *tower.State) error { return CanLock(st, "nvme/vms/puck/disk0") },
 		reads: "datasets vms other",
@@ -117,10 +126,26 @@ var failClosedRows = []failClosed{
 	{name: "CanForceOff", vm: "puck.v2", scene: scene,
 		call: func(st *tower.State) error { return CanForceOff(st, "puck.v2") },
 		why:  stopOnly},
-	{name: "CanPower", scene: powerOK,
-		call:  CanPower,
+	{name: "CanPowerOff", scene: powerOK,
+		call:  CanPowerOff,
 		reads: "vms other",
 		why:   "only the VMs it would interrupt count; the stick lock is the script's to check, and encrypted disks just come back locked"},
+	{name: "CanStartOnce", vm: "small", scene: bootOK,
+		call:  func(st *tower.State) error { return CanStartOnce(st, "small") },
+		reads: "vms datasets self",
+		why:   "as CanAutostart on: it is about the next boot, and without passthrough no other VM counts; the memory is CanRestart's, for all of them together"},
+	{name: "CanStartOnce with passthrough", vm: "Desktop 11", scene: bootOK,
+		call:  func(st *tower.State) error { return CanStartOnce(st, "Desktop 11") },
+		reads: "vms datasets self other",
+		why:   "as CanStartOnce, and the VMs that start with Tower, one of which may take its card"},
+	{name: "CanRestart", scene: bootOK,
+		call:  func(st *tower.State) error { return CanRestart(st, nil) },
+		reads: "vms other",
+		why:   "as CanPowerOff: with nothing to start again only the VMs it would interrupt count"},
+	{name: "CanRestart and start one again", vm: "Desktop 11", scene: bootOK,
+		call:  func(st *tower.State) error { return CanRestart(st, []string{"Desktop 11"}) },
+		reads: "host vms datasets self other",
+		why:   "as CanStartOnce with passthrough, and Tower's memory, which all that start must fit; no mount, share or pool counts"},
 	{name: "CanScrub", scene: scene,
 		call:  func(st *tower.State) error { return CanScrub(st, "nvme") },
 		reads: "pools",
@@ -143,6 +168,12 @@ var failClosedRows = []failClosed{
 		call:  func(st *tower.State) error { return CanInstall(st, smokedUpdates, "toweros-20261012.1") },
 		reads: "host",
 		why:   "staging an image on the stick reads only the booted version"},
+	{name: "CanBootOnce", scene: scene,
+		call: func(*tower.State) error { return CanBootOnce(stickOf(v17+" trial*", v14+" blessed"), v14) },
+		why:  stickOnly},
+	{name: "CanGoBack", scene: scene,
+		call: func(*tower.State) error { return CanGoBack(stickOf(v17+" blessed*", v14+" blessed"), v14) },
+		why:  stickOnly},
 	{name: "CanCreate", scene: scene,
 		call:  func(st *tower.State) error { return CanCreate(st, "ui-test") },
 		reads: "vms datasets",
@@ -337,7 +368,7 @@ func TestUnreadSectionRefusal(t *testing.T) {
 	st := scene()
 	st.Unread = tower.SecVMs
 	refused(t, CanStart(st, "small"), "Tower's vms were not read")
-	refused(t, CanPower(st), "Tower's vms were not read")
+	refused(t, CanPowerOff(st), "Tower's vms were not read")
 	if _, err := LoadedDisks(st); err == nil || !strings.Contains(err.Error(), "Tower's vms were not read") {
 		t.Fatalf("LoadedDisks without the VMs: %v", err)
 	}

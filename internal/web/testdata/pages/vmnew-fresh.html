@@ -7,12 +7,13 @@
 <meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#171d24" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
-
 <title>New VM · Tower</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/static/VERSION/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/VERSION/icon-180.png">
 <link rel="stylesheet" href="/static/VERSION/style.css">
+<script src="/static/VERSION/busy.js" defer></script>
+<script src="/static/VERSION/refresh.js" defer></script>
 </head>
 <body>
 <header>
@@ -36,7 +37,7 @@
   
   
   <form method="post" action="/vm/new/preview" class="form">
-    <label class="full"><span>Name</span><input name="name" value="" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" required></label>
+    <label class="full"><span>Name</span><input name="name" value="" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}" required></label>
     <label><span>Memory (GiB)</span><input name="memory" type="number" min="1" value="4" required></label>
     <label><span>vCPUs</span><input name="vcpus" type="number" min="1" value="2" required></label>
     <label><span>Disk (GiB, sparse zvol)</span><input name="disk" type="number" min="1" value="40" required></label>

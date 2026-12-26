@@ -7,12 +7,13 @@
 <meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#171d24" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
-
 <title>Updates · Tower</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/static/VERSION/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/VERSION/icon-180.png">
 <link rel="stylesheet" href="/static/VERSION/style.css">
+<script src="/static/VERSION/busy.js" defer></script>
+<script src="/static/VERSION/refresh.js" defer></script>
 </head>
 <body>
 <header>
@@ -31,13 +32,30 @@
 
 
 
+<h2>On the boot stick</h2>
+<section class="card dense update">
+  <h3><span class="led on"></span>toweros-20261007.2</h3>
+  <div class="dshead">
+  <p class="readout"><span>running, proven</span></p>
+  </div>
+</section>
+<section class="card dense update">
+  <h3><span class="led off"></span>toweros-20261001.1</h3>
+  <div class="dshead">
+  <p class="readout"><span>proven</span></p>
+  <div class="actions small"><details class="danger"><summary>Go back to this</summary>
+    <form method="post" action="/updates/back">
+      <input type="hidden" name="id" value="toweros-20261001.1">
+      <p>Makes toweros-20261001.1, with today's settings, the next boot, on trial. Nothing restarts now: once it is done, restart Tower from the power button on the Overview.</p>
+      <label><span>Type <b>toweros-20261001.1</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required></label>
+      <button class="red">Go back</button></form>
+  </details></div>
+  </div>
+</section>
 <h2>Staged towerOS versions</h2>
-
 <section class="card dense update">
   <h3>toweros-20261015.1</h3>
   <div class="dshead">
-  
-  
   <div class="actions small"><details class="danger"><summary>Install</summary>
     <form method="post" action="/updates/install">
       <input type="hidden" name="id" value="toweros-20261015.1">
@@ -45,15 +63,11 @@
       <label><span>Type <b>toweros-20261015.1</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required></label>
       <button class="red">Install</button></form>
   </details></div>
-  
   </div>
 </section>
-
 <section class="card dense update">
   <h3>toweros-20261012.1</h3>
   <div class="dshead">
-  
-  
   <div class="actions small"><details class="danger"><summary>Install</summary>
     <form method="post" action="/updates/install">
       <input type="hidden" name="id" value="toweros-20261012.1">
@@ -61,18 +75,14 @@
       <label><span>Type <b>toweros-20261012.1</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required></label>
       <button class="red">Install</button></form>
   </details></div>
-  
   </div>
 </section>
-
 <section class="card dense update">
   <h3>toweros-20261007.2</h3>
   <div class="dshead">
-  <p class="readout"><span>booted</span></p>
-  
+  <p class="readout"><span>running</span></p>
   </div>
 </section>
-
 
 </main>
 <footer>

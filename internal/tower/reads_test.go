@@ -177,7 +177,7 @@ func TestReadLog(t *testing.T) {
 		t.Fatalf("unknown source: %v, %d commands", err, len(f.Calls()))
 	}
 	f.Set(runner.Result{Exit: 1, Stderr: []byte("tail: cannot open")}, "tail", "-n", "200", "/var/log/messages")
-	if _, err := tower.ReadLog(ctx, f, tower.LogMessages, "", 0); err == nil || err.Error() != "tail -n 200 /var/log/messages: exit 1: tail: cannot open" {
+	if _, err := tower.ReadLog(ctx, f, tower.LogMessagesAll, "", 0); err == nil || err.Error() != "tail -n 200 /var/log/messages: exit 1: tail: cannot open" {
 		t.Fatalf("failed: %v", err)
 	}
 }

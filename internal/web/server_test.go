@@ -284,7 +284,8 @@ func TestRefreshLinkDropsQuery(t *testing.T) {
 // time.
 func TestRefreshAfterAPostIsAPage(t *testing.T) {
 	refreshRe := regexp.MustCompile(`<a class="refresh" href="([^"]*)">Refresh</a>`)
-	onTab := map[string]string{"/shares/new": "/shares", "/shares/edit": "/shares"} // the form again in a card on the tab
+	// the form again in a card on the tab
+	onTab := map[string]string{"/shares/new": "/shares", "/shares/edit": "/shares", "/dataset/create": "/storage"}
 	for _, busy := range []bool{false, true} {
 		for _, r := range postRoutes {
 			name := strings.TrimPrefix(r.path, "/")

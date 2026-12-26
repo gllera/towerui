@@ -1,8 +1,8 @@
 // towerui-capture records Tower's real output for the replay tests: it runs towerui's own read
-// commands (the whole state read, the job status, and the updates and ISO listings) over SSH and
-// writes what came back to DIR/calls.json. It runs from a box with SSH to Tower through scripts/capture-real.sh,
-// needs no towerui config, and is not shipped. Nothing it runs changes Tower, and no read asks
-// virsh for --security-info, so no VNC password is written.
+// commands (the whole state read, the job status, the boot stick, and the updates and ISO listings)
+// over SSH and writes what came back to DIR/calls.json. It runs from a box with SSH to Tower through
+// scripts/capture-real.sh, needs no towerui config, and is not shipped. Nothing it runs changes
+// Tower, and no read asks virsh for --security-info, so no VNC password is written.
 package main
 
 import (
@@ -81,6 +81,11 @@ func capture(ctx context.Context, r runner.Runner, path string, paths tower.Shar
 		return err
 	} else if err != nil {
 		failed["updates"] = err.Error()
+	}
+	if _, err := tower.ReadStick(ctx, rec); errors.Is(err, runner.ErrTransport) {
+		return err
+	} else if err != nil {
+		failed["stick"] = err.Error()
 	}
 	// The New VM form lists this; a missing directory is an empty list there, not a failure.
 	if _, err := rec.Run(ctx, tower.ArgvListISOs(isoDir), nil); err != nil {

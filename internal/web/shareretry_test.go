@@ -40,7 +40,7 @@ func TestShareNewRefusedKeepsTheForm(t *testing.T) {
 	card := retryCard(body)
 	for _, want := range []string{
 		`<h3>New share</h3>`, `<form method="post" action="/shares/new" class="form">`,
-		`<input name="name" value="Music" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,79}" required>`,
+		`<input name="name" value="Music" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,79}" required>`,
 		`<input name="path" value="/mnt/hdd/tank" list="share-folders"`,
 		`<option value="anne" selected>anne:users</option>`,
 		`<input type="checkbox" name="smb_on" value="1" checked>`, `<option value="users" selected>`,

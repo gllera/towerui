@@ -39,6 +39,28 @@ main{max-width:760px;margin:0 auto;padding:.5rem 1rem 1rem}
 footer{max-width:760px;margin:2rem auto;padding:0 1rem;color:var(--dim);font-size:.85rem;display:flex;flex-wrap:wrap;gap:.2rem 1rem}
 form.inline{display:inline}
 
+/* On a tap: what is under the finger goes grey (the browser's own flash is off), then busy.js marks
+   it until the next page is here: a tab looks current at once, a button pulses, and after a
+   moment a line runs along the top. A page that refreshes itself and gets no answer keeps what it
+   had, faded under the note that says so (refresh.js). */
+.tabs a:active,.refresh:active,a.btn:active,button:active,.menu .item:active,summary:active{background:var(--well)}
+button.primary:active,button.red:active{background:var(--ink);opacity:.75}
+button.red:active{background:var(--fault)}
+.refresh.pending{color:var(--ink)}
+.tabs:has(.pending) a[aria-current]:not(.pending){color:var(--dim);border-bottom-color:transparent;box-shadow:none}
+.tabs a.pending{color:var(--ink);border-bottom-color:var(--ink)}
+@media (max-width:719px){.tabs a.pending{box-shadow:inset 0 2px 0 var(--ink)}}
+button[aria-busy=true]{opacity:.6;cursor:progress;animation:pulse .7s ease-in-out infinite alternate}
+html.busy::before{content:"";position:fixed;z-index:9;top:env(safe-area-inset-top);left:0;right:0;height:2px;opacity:0;background:linear-gradient(90deg,transparent,var(--ink),transparent) no-repeat -100% 0/50% 100%;animation:appear 0s .15s forwards,run 1.2s linear infinite}
+@keyframes pulse{to{opacity:.35}}
+@keyframes appear{to{opacity:1}}
+@keyframes run{to{background-position:200% 0}}
+@media (prefers-reduced-motion:reduce){
+  button[aria-busy=true]{animation:none}
+  html.busy::before{background:var(--ink);animation:appear 0s .15s forwards}
+}
+main.stale>:not(.banner){opacity:.45}
+
 /* Sections: a title, then rows. A card is flat; only .bad and confirmations draw a box. */
 .card{padding:0;margin:1.25rem 0}
 .card.bad{border-left:3px solid var(--fault);padding:.2rem 0 .2rem .9rem}
@@ -47,15 +69,17 @@ h2{font-size:1.3rem;line-height:1.2;margin:1.5rem 0 .5rem;display:flex;align-ite
 h3{position:relative;font-size:1rem;line-height:1.3;margin:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:.5rem;overflow-wrap:anywhere}
 small{color:var(--dim);font-weight:400;font-size:.85rem}
 .tag{color:var(--dim);font-weight:400;font-size:.8rem;border:1px solid var(--line);border-radius:3px;padding:0 .35rem;line-height:1.35;white-space:nowrap}
+a.tag{text-decoration:none}
 .muted{color:var(--dim);font-size:.9rem;margin:.25rem 0;overflow-wrap:anywhere}
 .readout{display:flex;flex-wrap:wrap;align-items:baseline;gap:.1rem 1rem;margin:.15rem 0;color:var(--dim);font-size:.9rem}
 .readout b{font-weight:500;color:var(--ink)}
 
 /* State: a flat dot whose bottom edge rests on the baseline, so it is centred on the x-height.
-   Running is green, off is a ring, anything else is red. */
+   Running is green, on its way down a green ring, off a grey one, anything else is red. */
 .led{width:.5rem;height:.5rem;border-radius:50%;flex:none;align-self:baseline;background:var(--dim);box-shadow:inset 0 0 0 .5rem var(--paper),inset 0 0 0 .5rem var(--dim)}
 .led.off{background:var(--paper);box-shadow:inset 0 0 0 1.5px var(--line)}
 .led.on{background:var(--run);box-shadow:none}
+.led.stopping{background:var(--paper);box-shadow:inset 0 0 0 1.5px var(--run)}
 .led.bad{background:var(--fault);box-shadow:none}
 
 /* Overview: the host line, then a row per VM and per pool. The host line's power button opens
@@ -82,6 +106,11 @@ small{color:var(--dim);font-weight:400;font-size:.85rem}
 .vms .name{display:flex;flex-wrap:wrap;align-items:center;gap:.15rem .45rem}
 .vms .mem,.vms .cpu{text-align:right;white-space:nowrap}
 .vms .cpu{font-size:.85rem;color:var(--dim)}
+/* Start on a VM's row, or the way to its unlock: in the vCPUs' place, as tall as a row allows. */
+.vms form.go{display:flex;justify-self:end}
+.vms :is(button.go,.go button){justify-self:end;min-height:36px;padding:.25rem .7rem;font-size:.9rem}
+/* What a VM is doing, in its figures' place, as wide for 9 s as for 100 s. */
+.vms .doing{grid-column:3/5;min-width:9rem;text-align:right;white-space:nowrap;font-size:.9rem}
 .rowic{display:inline-flex;color:var(--dim);line-height:1}
 .rowic svg{width:1.05rem;height:1.05rem}
 .poolrows{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto auto;border-top:1px solid var(--rule)}
@@ -141,7 +170,7 @@ details.danger form p{margin:0}
 label{display:grid;gap:.3rem}
 label b{overflow-wrap:anywhere}
 label.check{display:flex;align-items:flex-start;gap:.45rem;min-height:44px}
-label.check input[type=checkbox]{margin-top:.2rem}
+label.check input[type=checkbox]{flex:none;margin-top:.2rem}
 a.btn{display:inline-flex;align-items:center;min-height:44px;padding:.5rem 1rem;border-radius:4px;border:1px solid var(--line);background:var(--paper);color:var(--ink);text-decoration:none;font-weight:500}
 textarea{font:.85rem/1.35 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;width:100%;min-height:40vh;padding:.5rem .7rem;border-radius:4px;border:1px solid var(--line);background:var(--paper);color:var(--ink);resize:vertical;box-sizing:border-box}
 .form{display:grid;gap:.75rem;max-width:30rem}
@@ -308,10 +337,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:.8rem/1.4 ui-monospace,SFMo
   .sharerow .protos{grid-column:4}
 }
 
-/* Logs: source and line count on one row; the VM field appears for the QEMU log. */
+/* Logs: the log and the line count on one row. */
 .logform{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
 .logform select{flex:1 1 10rem}
-.logform input[name=vm]{flex:1 1 100%}
 .logform .lines{display:flex;align-items:center;gap:.4rem;font-size:.9rem;color:var(--dim)}
 .logform .lines input{width:5.5rem}
 @media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
@@ -330,6 +358,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:.8rem/1.4 ui-monospace,SFMo
 .vmpanel .power>form>button{flex:1}
 .vmpanel .power details.danger[open] summary{padding:.25rem 0}
 .vmpanel .unlock{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem}
+.vmpanel .unlock button.link{grid-column:1/-1;justify-self:start;min-height:32px;font-size:.9rem;color:var(--dim)}
 .lockline{grid-column:1/-1;display:flex;align-items:flex-start;gap:.5rem;margin:0;font-size:.9rem;color:var(--dim)}
 .lockline svg{width:1.05rem;height:1.05rem;margin-top:.1rem}
 .lockline b{font-weight:500;color:var(--ink);overflow-wrap:anywhere}

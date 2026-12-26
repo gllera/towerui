@@ -4,7 +4,7 @@
   <h3>{{if .New}}New share{{else}}Edit {{.Name}}{{end}}</h3>
   <form method="post" action="/shares/{{if .New}}new{{else}}edit{{end}}" class="form">
     {{- if .New}}
-    <label><span>Name</span><input name="name" value="{{.Name}}" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,79}" required></label>
+    <label><span>Name</span><input name="name" value="{{.Name}}" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,79}" required></label>
     <label><span>Folder</span><input name="path" value="{{.Folder}}" list="share-folders" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="/mnt/hdd/…" required><small>under /mnt/hdd or /mnt/nvme; created if it does not exist</small></label>
     {{- else}}<input type="hidden" name="name" value="{{.Name}}">{{if .Folder}}
     <p class="muted">{{.Folder}}, on {{.Holder}}</p>{{end}}{{end}}
@@ -32,7 +32,7 @@
 <div class="modal narrow" id="share-new" popover>
   {{template "panelhead" (dict "ID" "share-new" "Title" "New share")}}
   <form method="post" action="/shares/new" class="form">
-    <label><span>Name</span><input name="name" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,79}" required autofocus></label>
+    <label><span>Name</span><input name="name" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,79}" required autofocus></label>
     <label><span>Folder</span><input name="path" list="share-folders" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="/mnt/hdd/…" required><small>under /mnt/hdd or /mnt/nvme; created if it does not exist</small></label>
     {{with .Suggest}}<datalist id="share-folders">{{range .}}<option value="{{.}}">{{end}}</datalist>{{end}}
     {{template "sharefields" (dict "D" $d "F" .NewForm)}}

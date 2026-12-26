@@ -217,6 +217,30 @@ func (s *State) paths(vm *VM, ds string, keyed bool) []HostPath {
 // whose dataset is encrypted and has no key loaded (a locked zvol has no /dev/zvol node at all).
 func (s *State) LockedDisks(vm *VM) []string { return s.diskRoots(vm, (*Dataset).Locked) }
 
+// ZvolsUnder lists the volumes vm's disks are on that take their key from ds.
+func (s *State) ZvolsUnder(vm *VM, ds string) []string {
+	var out []string
+	for _, src := range vm.DiskSources() {
+		if d := s.Dataset(s.DiskDataset(src)); d != nil && d.Volume && d.EncryptionRoot == ds && !slices.Contains(out, d.Name) {
+			out = append(out, d.Name)
+		}
+	}
+	return out
+}
+
+// Unlocked is the state as it will be once the encryption root ds is unlocked: every dataset that
+// takes its key from ds has it loaded.
+func (s *State) Unlocked(ds string) *State {
+	c := *s
+	c.Datasets = slices.Clone(s.Datasets)
+	for i := range c.Datasets {
+		if d := &c.Datasets[i]; d.EncryptionRoot == ds && d.Locked() {
+			d.KeyStatus = "available"
+		}
+	}
+	return &c
+}
+
 // EncryptedDisks lists the encryption roots vm's disks sit on, whether or not their key is loaded
 // now: what would have to be unlocked for vm to start at boot, when no key ever is.
 func (s *State) EncryptedDisks(vm *VM) []string {
@@ -443,17 +467,17 @@ func GatherWith(ctx context.Context, r runner.Runner, paths SharePaths, need Sec
 		vm := VM{Name: name, State: "unknown"}
 		if err := verrs[2*i]; err != nil {
 			fail(VMKey(name), err)
-		} else if state, auto, err := ParseDominfo(vouts[2*i]); err != nil {
+		} else if d, err := ParseDominfo(vouts[2*i]); err != nil {
 			fail(VMKey(name), err)
 		} else {
-			vm.State, vm.Autostart = state, auto
+			vm.State, vm.Autostart, vm.Once, vm.HasOnce = d.State, d.Autostart, d.Once, d.HasOnce
 		}
 		if err := verrs[2*i+1]; err != nil {
 			fail(VMKey(name), err)
 		} else if x, err := ParseDomainXML(vouts[2*i+1]); err != nil {
 			fail(VMKey(name), err)
 		} else {
-			x.Name, x.State, x.Autostart = name, vm.State, vm.Autostart
+			x.Name, x.State, x.Autostart, x.Once, x.HasOnce = name, vm.State, vm.Autostart, vm.Once, vm.HasOnce
 			vm = x
 		}
 		st.VMs = append(st.VMs, vm)

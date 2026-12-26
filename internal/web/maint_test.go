@@ -50,7 +50,7 @@ func TestLastScanBesideScrubButton(t *testing.T) {
 		`<div class="modal narrow" id="scrub-hdd" popover>`,
 		`<div class="head"><h3>Scrub hdd</h3><button class="link" popovertarget="scrub-hdd" popovertargetaction="hide">Close</button></div>`,
 		`<p class="scanlines"><span>Last scrub 2026-10-06 09:36</span><span>took 7h 32m</span><span>0 errors</span></p>`,
-		`<form method="post" action="/pool/hdd/scrub/start"><button>Start scrub</button></form>`,
+		`<form method="post" action="/pool/hdd/scrub/start"><input type="hidden" name="back" value="/storage"><button>Start scrub</button></form>`,
 	} {
 		if !strings.Contains(hdd, w) {
 			t.Errorf("hdd lacks %q: %s", w, hdd)
@@ -120,6 +120,18 @@ func TestScrubPause(t *testing.T) {
 	}
 	if w := ts.do("POST", "/pool/tank/scrub/start", nil, true); !strings.Contains(errOf(t, w), "no pool") {
 		t.Fatalf("unknown pool: %q", errOf(t, w))
+	}
+	// Its answer is on the page the form was on: both show the pools.
+	for back, want := range map[string]string{"/": "/?", "/storage": "/storage?", "": "/storage?", "https://evil.example/": "/storage?"} {
+		w := ts.do("POST", "/pool/nvme/scrub/pause", url.Values{"back": {back}}, true)
+		if errOf(t, w) != "" || !strings.HasPrefix(location(w), want) {
+			t.Errorf("back %q: %q", back, location(w))
+		}
+	}
+	for path, back := range map[string]string{"/": "/", "/storage": "/storage"} {
+		if body := ts.do("GET", path, nil, true).Body.String(); !strings.Contains(body, `action="/pool/nvme/scrub/pause"><input type="hidden" name="back" value="`+back+`">`) {
+			t.Errorf("%s's scrub form does not come back to it", path)
+		}
 	}
 }
 
@@ -217,21 +229,21 @@ func TestRollbackStartsJob(t *testing.T) {
 func TestUpdatesAndInstall(t *testing.T) {
 	ts := newTestServer(t)
 	body := ts.do("GET", "/updates", nil, true).Body.String()
-	if !strings.Contains(body, "toweros-20261012.1") || !strings.Contains(body, "booted") || strings.Count(body, `action="/updates/install"`) != 2 {
+	if !strings.Contains(body, "toweros-20261012.1") || strings.Count(body, `action="/updates/install"`) != 2 {
 		t.Fatalf("updates page: %s", body)
 	}
-	// The booted version says so in the row's figures; every other staged version can be installed.
+	// The running version says so in the row's figures; every other staged version can be installed.
 	for _, want := range []string{
 		`<h3>toweros-20261012.1</h3>`,
 		`<h3>toweros-20261015.1</h3>`,
-		`<p class="readout"><span>booted</span></p>`,
+		`<p class="readout"><span>running</span></p>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("updates page lacks %q", want)
 		}
 	}
-	if strings.Contains(body, "smoke") || strings.Contains(body, "<small>booted</small>") {
-		t.Error("no smoke wording, and booted is a figure, not words in the title")
+	if strings.Contains(body, "smoke") {
+		t.Error("no smoke wording")
 	}
 	launch := tower.ArgvStartJob(tower.ArgvInstall("toweros-20261012.1"))
 	ts.fake.Set(runner.Result{}, launch...)
@@ -287,14 +299,34 @@ func TestJobPageKeepsRefreshingOnStatusError(t *testing.T) {
 
 func TestLogsPage(t *testing.T) {
 	ts := newTestServer(t)
-	ts.fake.Set(runner.Result{Stdout: []byte("Oct 10 boot line\n")}, "tail", "-n", "50", "/var/log/libvirt/qemu/Desktop 11.log")
-	body := ts.do("GET", "/logs?src=qemu&vm=Desktop+11&n=50", nil, true).Body.String()
-	if !strings.Contains(body, "Oct 10 boot line") {
-		t.Fatalf("logs: %s", body)
+	qemuLog := func(vm string) []string { return []string{"tail", "-n", "50", "/var/log/libvirt/qemu/" + vm + ".log"} }
+	ts.fake.Set(runner.Result{Stdout: []byte("Oct 10 boot line\n")}, qemuLog("Desktop 11")...)
+	ts.fake.Set(runner.Result{Stdout: []byte("Oct 9 last words\n")}, qemuLog("deleted")...)
+	syslog, _ := tower.ArgvLog(tower.LogMessages, "", 0)
+	ts.fake.Set(runner.Result{Stdout: []byte("Oct 10 syslog line\n")}, syslog...)
+	for path, want := range map[string][]string{
+		"/logs": {"Oct 10 syslog line", `<option value="messages" selected>System log</option>`, `<option value="messages-all">System log, with cron's lines</option>`,
+			`<option value="qemu:puck.v2">QEMU: puck.v2</option>`, `<option value="bless">Checks of a new towerOS</option>`},
+		// a VM's log, as the list names it and as the VM's panel and old links do
+		"/logs?src=qemu%3ADesktop+11&n=50":  {"Oct 10 boot line", `<option value="qemu:Desktop 11" selected>QEMU: Desktop 11</option>`, `href="/logs?n=50&src=qemu%3ADesktop+11">Refresh<`},
+		"/logs?src=qemu&vm=Desktop+11&n=50": {"Oct 10 boot line", `<option value="qemu:Desktop 11" selected>`, `href="/logs?n=50&src=qemu&vm=Desktop+11">Refresh<`},
+		"/logs?src=qemu%3Adeleted&n=50":     {"Oct 9 last words", `<option value="qemu:deleted" selected>`},
+		"/logs?src=/etc/shadow":             {"unknown log source"},
+		"/logs?src=qemu":                    {"invalid VM name"},
+	} {
+		body := pageOf(t, ts, path)
+		for _, w := range want {
+			if !strings.Contains(body, w) {
+				t.Errorf("%s lacks %q:\n%s", path, w, body)
+			}
+		}
+		if strings.Contains(body, `name="vm"`) || strings.Count(body, " selected>") > 1 {
+			t.Errorf("%s asks for a VM, or selects two logs:\n%s", path, body)
+		}
 	}
-	body = ts.do("GET", "/logs?src=/etc/shadow", nil, true).Body.String()
-	if !strings.Contains(body, "unknown log source") {
-		t.Fatalf("bad source: %s", body)
+	ts.fake.Set(runner.Result{Exit: 1, Stderr: []byte("error: failed to connect to the hypervisor")}, tower.ArgvVirshList...)
+	if body := pageOf(t, ts, "/logs"); strings.Contains(body, "QEMU:") || strings.Contains(body, "banner err") {
+		t.Errorf("with the VMs unread the other logs still show:\n%s", body)
 	}
 }
 
@@ -372,8 +404,8 @@ func TestUnlock(t *testing.T) {
 	}
 
 	ts.fake.Set(runner.Result{Exit: 255, Stderr: []byte("Key load error: Incorrect key provided for '" + ds + "'.\n")}, argv...)
-	w = ts.do("POST", "/dataset/unlock", url.Values{"dataset": {ds}, "passphrase": {"wrong"}}, true)
-	if !strings.Contains(errOf(t, w), "Incorrect key") {
+	w = ts.do("POST", "/dataset/unlock", url.Values{"dataset": {ds}, "passphrase": {"s4cret"}}, true)
+	if errOf(t, w) != "wrong passphrase for "+ds || !audited(ts, "password unlock "+ds+" -> failed: wrong passphrase for "+ds) {
 		t.Fatalf("wrong key: %q", errOf(t, w))
 	}
 
@@ -580,11 +612,11 @@ func TestUnlockAFilesystem(t *testing.T) {
 		t.Fatalf("stdin %q", got)
 	}
 	ts.fake.Set(runner.Result{Exit: 255, Stderr: []byte("Key load error: Incorrect key provided for 'nvme/vault'.\n")}, argv...)
-	w = ts.do("POST", "/dataset/unlock", url.Values{"dataset": {"nvme/vault"}, "passphrase": {"wrong"}}, true)
-	if !strings.Contains(errOf(t, w), "Incorrect key") || audits(ts, "password unlock nvme/vault -> failed: towerui-unlock nvme/vault: exit 255: Key load error") == 0 {
+	w = ts.do("POST", "/dataset/unlock", url.Values{"dataset": {"nvme/vault"}, "passphrase": {"s4cret"}}, true)
+	if errOf(t, w) != "wrong passphrase for nvme/vault" || audits(ts, "password unlock nvme/vault -> ") != 2 {
 		t.Fatalf("wrong key: %q", errOf(t, w))
 	}
-	if c := argvMentions(ts, "s3cret", "wrong"); c != nil {
+	if c := argvMentions(ts, "s3cret", "s4cret"); c != nil {
 		t.Fatalf("passphrase left the stdin: %q", c)
 	}
 }

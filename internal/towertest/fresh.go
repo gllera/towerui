@@ -117,6 +117,7 @@ func NewFreshFake() *runnertest.Fake {
 	ok(FreshZfsListOut, "zfs", "list", "-Hp", "-t", "filesystem,volume,snapshot", "-o", "name,used,avail,refer,creation,mountpoint,keystatus,encryptionroot,mounted")
 	ok("\n", "virsh", "list", "--all", "--name") // virsh ends its list with a blank line
 	ok("", tower.ArgvUpdates...)
+	ok("toweros-20261007.2 base toweros-20261007.2 blessed running\nsite: as live\n", tower.ArgvStick...)
 	f.Set(runner.Result{Stderr: []byte("ls: /mnt/hdd/isos: No such file or directory\n"), Exit: 2}, tower.ArgvListISOs("/mnt/hdd/isos")...)
 	ok(FreshMountsOut, tower.ArgvMounts...)
 	ok("", tower.ArgvShareRecords...)

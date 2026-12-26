@@ -7,12 +7,13 @@
 <meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#171d24" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
-
 <title>Storage · Tower</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/static/VERSION/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/VERSION/icon-180.png">
 <link rel="stylesheet" href="/static/VERSION/style.css">
+<script src="/static/VERSION/busy.js" defer></script>
+<script src="/static/VERSION/refresh.js" defer></script>
 </head>
 <body>
 <header>
@@ -37,20 +38,21 @@
 <div class="modal narrow" id="scrub-hdd" popover>
   <div class="head"><h3>Scrub hdd</h3><button class="link" popovertarget="scrub-hdd" popovertargetaction="hide">Close</button></div>
   <p class="scanlines"><span>Last scrub 2026-10-06 09:36</span><span>took 7h 32m</span><span>0 errors</span></p>
-  <div class="actions"><form method="post" action="/pool/hdd/scrub/start"><button>Start scrub</button></form></div>
+  <div class="actions"><form method="post" action="/pool/hdd/scrub/start"><input type="hidden" name="back" value="/storage"><button>Start scrub</button></form></div>
 </div></section>
 <section class="pool" id="pool-nvme"><span class="led on info" tabindex="0" role="img" aria-label="ONLINE"><span class="tip"><span>ONLINE</span><span>No known data errors</span></span></span><span class="name">nvme</span><svg class="gauge" viewBox="0 0 100 3" preserveAspectRatio="none"><rect width="0" height="3"/></svg><span class="pct">0%</span><span class="size">1.9 GiB of 931.5 GiB</span><button class="scan idle" popovertarget="scrub-nvme" title="Scrub nvme" aria-label="Scrub nvme: Scrub running since 2026-10-10 10:00, 33% done, 00:40:46 to go"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
 <div class="modal narrow" id="scrub-nvme" popover>
   <div class="head"><h3>Scrub nvme</h3><button class="link" popovertarget="scrub-nvme" popovertargetaction="hide">Close</button></div>
   <p class="scanlines"><span>Scrub running since 2026-10-10 10:00</span><span>33% done</span><span>00:40:46 to go</span></p>
-  <div class="actions"><form method="post" action="/pool/nvme/scrub/pause"><button>Pause scrub</button></form><form method="post" action="/pool/nvme/scrub/cancel"><button>Cancel scrub</button></form></div>
+  <div class="actions"><form method="post" action="/pool/nvme/scrub/pause"><input type="hidden" name="back" value="/storage"><button>Pause scrub</button></form><form method="post" action="/pool/nvme/scrub/cancel"><input type="hidden" name="back" value="/storage"><button>Cancel scrub</button></form></div>
 </div></section></div>
 <h2>Datasets <button class="link aside" popovertarget="ds-new">New dataset</button></h2>
+
 <div class="modal narrow" id="ds-new" popover>
   <div class="head"><h3>New dataset</h3><button class="link" popovertarget="ds-new" popovertargetaction="hide">Close</button></div>
   <form method="post" action="/dataset/create" class="form">
     <label><span>Under</span><select name="parent"><option>hdd</option><option>nvme</option></select></label>
-    <label><span>Name</span><input name="name" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" required autofocus></label>
+    <label><span>Name</span><input name="name" value="" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}" required autofocus></label>
     <label><span>Compression</span><select name="compression"><option value="">inherit</option><option value="lz4">lz4</option><option value="zstd">zstd</option><option value="off">off</option></select></label>
     <label><span>Record size</span><select name="recordsize"><option value="">inherit</option><option value="16K">16K</option><option value="64K">64K</option><option value="128K">128K</option><option value="1M">1M</option></select></label>
     <label><span>Passphrase (optional)</span><input type="password" name="passphrase" autocomplete="new-password" minlength="8"></label>
@@ -260,7 +262,7 @@
     <div class="head"><h3>Restore hdd/backups/vms/Desktop 11/disk0</h3><button class="link" popovertarget="restore-hdd%2Fbackups%2Fvms%2FDesktop%2011%2Fdisk0" popovertargetaction="hide">Close</button></div>
     <form method="post" action="/backup/restore" class="form">
       <input type="hidden" name="replica" value="hdd/backups/vms/Desktop 11/disk0">
-      <label><span>As the disk of a new VM named</span><input name="name" value="Desktop-11" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" required autofocus></label>
+      <label><span>As the disk of a new VM named</span><input name="name" value="Desktop-11" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}" required autofocus></label>
       <p class="muted">Copies the newest nightly copy, @bk-20261204-013000, to nvme/vms/&lt;name&gt;/disk0 in the background; this copy is not changed. An encrypted disk keeps its passphrase. Then make the VM in New VM, on the disk already there.</p>
       <div class="actions"><button class="primary">Restore</button></div>
     </form>
@@ -318,7 +320,7 @@
     <div class="head"><h3>Restore hdd/backups/vms/gw/disk0</h3><button class="link" popovertarget="restore-hdd%2Fbackups%2Fvms%2Fgw%2Fdisk0" popovertargetaction="hide">Close</button></div>
     <form method="post" action="/backup/restore" class="form">
       <input type="hidden" name="replica" value="hdd/backups/vms/gw/disk0">
-      <label><span>As the disk of a new VM named</span><input name="name" value="gw" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" required autofocus></label>
+      <label><span>As the disk of a new VM named</span><input name="name" value="gw" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}" required autofocus></label>
       <p class="muted">Copies the newest nightly copy, @bk-20261204-013000, to nvme/vms/&lt;name&gt;/disk0 in the background; this copy is not changed. An encrypted disk keeps its passphrase. Then make the VM in New VM, on the disk already there.</p>
       <div class="actions"><button class="primary">Restore</button></div>
     </form>

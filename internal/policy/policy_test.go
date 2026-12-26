@@ -2,6 +2,7 @@ package policy
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,7 +15,7 @@ var trio = []string{"0000:01:00.0", "0000:01:00.1", "0000:00:14.0"}
 
 func scene() *tower.State {
 	return &tower.State{
-		Host: tower.Host{MemAvailKiB: 15440360, ARCSize: 8399689760, ARCMin: 1073741824, TowerOSID: "toweros-20261007.2"},
+		Host: tower.Host{MemTotalKiB: 65580884, MemAvailKiB: 15440360, ARCSize: 8399689760, ARCMin: 1073741824, TowerOSID: "toweros-20261007.2"},
 		VMs: []tower.VM{
 			{Name: "gateway", State: "running", MemoryKiB: 20971520, Disks: []tower.Disk{{Device: "disk", Source: "/mnt/nvme/vms/gateway/vdisk1.img"}}},
 			{Name: "puck.v2", State: "running", MemoryKiB: 31457280, Hostdevs: trio, Disks: []tower.Disk{{Device: "disk", Source: "/mnt/nvme/vms/puck.v2/vdisk1.img"}}},
@@ -49,6 +50,16 @@ func refused(t *testing.T, err error, want string) {
 	}
 }
 
+// allowed checks err against the refusal wanted, "" for none.
+func allowed(t *testing.T, err error, want string) {
+	t.Helper()
+	if want != "" {
+		refused(t, err, want)
+	} else if err != nil {
+		t.Fatalf("refused: %v", err)
+	}
+}
+
 func TestCanStart(t *testing.T) {
 	st := scene()
 	refused(t, CanStart(st, "Desktop 11"), "puck.v2 holds 0000:01:00.0, which Desktop 11 passes through too; shut it down first")
@@ -74,7 +85,7 @@ func TestCanShutdownForceOff(t *testing.T) {
 	}
 	refused(t, CanShutdown(st, "Desktop 11"), "not running")
 	// anything but shut off can be forced off: a paused, pmsuspended or crashed VM blocks Restart
-	// and Power off (CanPower), and Shut down takes only a running one
+	// and Power off (CanPowerOff), and Shut down takes only a running one
 	for _, state := range []string{"paused", "pmsuspended", "crashed", "in shutdown", "unknown"} {
 		st.VMs[1].State = state
 		if err := CanForceOff(st, "puck.v2"); err != nil {
@@ -86,19 +97,151 @@ func TestCanShutdownForceOff(t *testing.T) {
 }
 
 // The scene's gateway does not autostart, so it blocks too until it does.
-func TestCanPower(t *testing.T) {
+func TestCanPowerOff(t *testing.T) {
 	st := scene()
-	refused(t, CanPower(st), "gateway is running and does not start with Tower; shut it off first")
+	refused(t, CanPowerOff(st), "gateway is running and does not start with Tower; shut it off first")
 	st.VMs[0].Autostart = true
-	refused(t, CanPower(st), "puck.v2 is running and does not start with Tower")
+	refused(t, CanPowerOff(st), "puck.v2 is running and does not start with Tower")
 	// anything but shut off may be in use: a paused or pmsuspended guest keeps its work in memory
 	for _, state := range []string{"paused", "in shutdown", "pmsuspended", "crashed"} {
 		st.VMs[1].State = state
-		refused(t, CanPower(st), "puck.v2 is "+state+" and does not start with Tower")
+		refused(t, CanPowerOff(st), "puck.v2 is "+state+" and does not start with Tower")
 	}
 	st.VMs[1].State = "shut off" // only gateway runs, and it starts with Tower
-	if err := CanPower(st); err != nil {
+	if err := CanPowerOff(st); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// bootScene is the scene on a libvirt that can start a VM once after a boot, gateway starting with
+// Tower.
+func bootScene() *tower.State {
+	st := scene()
+	for i := range st.VMs {
+		st.VMs[i].HasOnce = true
+	}
+	st.VM("gateway").Autostart = true
+	return st
+}
+
+func TestCanStartOnce(t *testing.T) {
+	for _, vm := range []string{"puck.v2", "Desktop 11", "small"} { // running, or shut off
+		if err := CanStartOnce(bootScene(), vm); err != nil {
+			t.Errorf("%s: %v", vm, err)
+		}
+	}
+	for name, c := range map[string]struct {
+		vm   string
+		set  func(*tower.State)
+		want string
+	}{
+		"no such VM":                  {"nope", func(*tower.State) {}, "no VM named"},
+		"it starts with Tower":        {"gateway", func(*tower.State) {}, "gateway starts with Tower already"},
+		"an older libvirt":            {"puck.v2", func(st *tower.State) { st.VM("puck.v2").HasOnce = false }, "cannot start a VM just once"},
+		"paused":                      {"puck.v2", func(st *tower.State) { st.VM("puck.v2").State = "paused" }, "puck.v2 is paused"},
+		"suspended":                   {"puck.v2", func(st *tower.State) { st.VM("puck.v2").State = "pmsuspended" }, "puck.v2 is pmsuspended"},
+		"encrypted and locked":        {"puck", func(*tower.State) {}, "puck's disk is encrypted and its key is never loaded at boot"},
+		"encrypted, its key loaded":   {"puck", func(st *tower.State) { st.Dataset("nvme/vms/puck/disk0").KeyStatus = "available" }, "puck's disk is encrypted"},
+		"its card goes to another":    {"puck.v2", func(st *tower.State) { st.VM("Desktop 11").Autostart = true }, "Desktop 11 starts with Tower and holds 0000:01:00.0"},
+		"its CD-ROM is on hdd":        {"puck.v2", cdrom("/mnt/hdd/isos/a.iso"), "puck.v2's CD-ROM /mnt/hdd/isos/a.iso is on hdd, which Tower imports only after it has started its VMs"},
+		"a folder of hdd":             {"puck.v2", sharing("/mnt/hdd/tank"), "puck.v2's filesystem /mnt/hdd/tank is on hdd"},
+		"a folder that is encrypted":  {"puck.v2", sharing("/mnt/nvme/secrets"), "/mnt/nvme/secrets is on nvme/secrets, which is encrypted and locked at boot"},
+		"another could hold its card": {"puck.v2", func(st *tower.State) { st.Errors = map[string]string{"vm small": "timed out"} }, "small could not be read"},
+	} {
+		st := bootScene()
+		c.set(st)
+		t.Run(name, func(t *testing.T) { refused(t, CanStartOnce(st, c.vm), c.want) })
+	}
+}
+
+// cdrom puts src in puck.v2's drive; sharing shares dir with it. bootScene has neither pool's
+// datasets for them, so they add them.
+func cdrom(src string) func(*tower.State) {
+	return func(st *tower.State) {
+		addAtBoot(st)
+		vm := st.VM("puck.v2")
+		vm.Disks = append(slices.Clone(vm.Disks), tower.Disk{Device: "cdrom", Target: "sda", Source: src})
+	}
+}
+
+func sharing(dir string) func(*tower.State) {
+	return func(st *tower.State) {
+		addAtBoot(st)
+		st.VM("puck.v2").Filesystems = []tower.Filesystem{{Type: "mount", Source: dir, Target: "share"}}
+	}
+}
+
+func addAtBoot(st *tower.State) {
+	st.Datasets = append(slices.Clone(st.Datasets),
+		tower.Dataset{Name: "hdd/isos", Mountpoint: "/mnt/hdd/isos"}, tower.Dataset{Name: "hdd/tank", Mountpoint: "/mnt/hdd/tank"},
+		tower.Dataset{Name: "nvme/isos", Mountpoint: "/mnt/nvme/isos"},
+		tower.Dataset{Name: "nvme/secrets", Mountpoint: "/mnt/nvme/secrets", EncryptionRoot: "nvme/secrets", KeyStatus: "available"})
+}
+
+// What a boot finds: a CD-ROM on nvme, and an empty drive.
+func TestStartsAtBootWithWhatIsThere(t *testing.T) {
+	for _, src := range []string{"/mnt/nvme/isos/a.iso", ""} {
+		st := bootScene()
+		cdrom(src)(st)
+		if err := errors.Join(CanStartOnce(st, "puck.v2"), CanAutostart(st, "puck.v2", true)); err != nil {
+			t.Errorf("%q: %v", src, err)
+		}
+	}
+	st := bootScene()
+	cdrom("/mnt/hdd/isos/a.iso")(st)
+	refused(t, CanAutostart(st, "puck.v2", true), "puck.v2's CD-ROM /mnt/hdd/isos/a.iso is on hdd")
+	if err := CanAutostart(st, "puck.v2", false); err != nil {
+		t.Errorf("off: %v", err)
+	}
+}
+
+// A VM made elsewhere may have a name towerui sends no command with.
+func TestCanStartOnceNeedsANameItCanSend(t *testing.T) {
+	st := bootScene()
+	st.VM("small").Name = "sm*ll"
+	refused(t, CanStartOnce(st, "sm*ll"), "invalid VM name")
+}
+
+func TestCanRestart(t *testing.T) {
+	off := func(st *tower.State) { st.VM("puck.v2").State = "shut off" }
+	for name, c := range map[string]struct {
+		set   func(*tower.State)
+		start []string
+	}{
+		"only gateway runs":                    {off, nil},
+		"puck.v2 runs and is started again":    {func(*tower.State) {}, []string{"puck.v2"}},
+		"one that is off is started":           {off, []string{"Desktop 11"}},
+		"two are started":                      {func(*tower.State) {}, []string{"puck.v2", "small"}},
+		"without the mark, nothing to restart": {func(st *tower.State) { off(st); st.VM("puck.v2").HasOnce = false }, nil},
+	} {
+		st := bootScene()
+		c.set(st)
+		if err := CanRestart(st, c.start); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, c := range map[string]struct {
+		set   func(*tower.State)
+		start []string
+		want  string
+	}{
+		"puck.v2 runs and is not ticked": {func(*tower.State) {}, nil,
+			"puck.v2 is running and does not start with Tower; tick it to be started again after the boot, or shut it off first"},
+		"another one is ticked": {func(*tower.State) {}, []string{"small"}, "puck.v2 is running and does not start with Tower"},
+		"it could not be started again": {func(st *tower.State) { st.VM("puck").State = "running"; off(st) }, nil,
+			"puck is running and does not start with Tower; shut it off first (it cannot be started again after the boot: puck's disk is encrypted"},
+		"a paused one":         {func(st *tower.State) { st.VM("puck.v2").State = "paused" }, nil, "puck.v2 is paused and does not start with Tower; shut it off first"},
+		"a paused one, ticked": {func(st *tower.State) { st.VM("puck.v2").State = "paused" }, []string{"puck.v2"}, "puck.v2 is paused"},
+		"gateway ticked":       {func(*tower.State) {}, []string{"gateway", "puck.v2"}, "gateway starts with Tower already"},
+		"no such VM":           {off, []string{"nope"}, "no VM named"},
+		"two with one card":    {off, []string{"Desktop 11", "puck.v2"}, "puck.v2 holds 0000:01:00.0, which Desktop 11 passes through too; start only one of them"},
+		"more than Tower's memory": {func(st *tower.State) { st.VM("small").MemoryKiB = 12 << 20 }, []string{"puck.v2", "small"},
+			"not enough memory to start gateway, puck.v2 and small with Tower: they need 62.0 GiB and Tower has 61.0 GiB; leave one unticked (shut it off first if it runs)"},
+		"a VM not read": {func(st *tower.State) { off(st); st.Errors = map[string]string{"vm small": "timed out"} }, nil, "vm small could not be read"},
+	} {
+		st := bootScene()
+		c.set(st)
+		t.Run(name, func(t *testing.T) { refused(t, CanRestart(st, c.start), c.want) })
 	}
 }
 
@@ -490,5 +633,110 @@ func TestLoadedDisks(t *testing.T) {
 	st.Errors = map[string]string{"vm gateway": "boom"}
 	if _, err := LoadedDisks(st); err == nil {
 		t.Fatal("a VM in an unknown state must stop the sweep")
+	}
+}
+
+// stickOf is a stick holding versions newest first, "ID STATE" or "ID/BASE STATE", a * on the one
+// that runs.
+func stickOf(versions ...string) tower.Stick {
+	var s tower.Stick
+	for _, v := range versions {
+		id, state, _ := strings.Cut(v, " ")
+		id, base, own := strings.Cut(id, "/")
+		if !own {
+			base = id
+		}
+		state, running := strings.CutSuffix(state, "*")
+		s.Generations = append(s.Generations, tower.Generation{ID: id, Base: base, State: state, Running: running})
+	}
+	return s
+}
+
+const (
+	v13 = "toweros-20261213.1"
+	v14 = "toweros-20261214.2"
+	v17 = "toweros-20261217.1"
+)
+
+func TestCanBootOnce(t *testing.T) {
+	switching := stickOf(v17+" trial*", v14+" blessed")
+	switching.Switch = "a switch"
+	for name, c := range map[string]struct {
+		stick tower.Stick
+		id    string
+		want  string // the refusal, "" for none
+	}{
+		"out of the running trial":       {stickOf(v17+" trial*", v14+" blessed"), v14, ""},
+		"on its last try":                {stickOf(v17+" bad*", v14+" blessed"), v14, ""},
+		"past the trial that waits":      {stickOf(v17+" trial", v14+" blessed*"), v14, ""},
+		"the trial itself":               {stickOf(v17+" trial*", v14+" blessed"), v17, "not the version Tower falls back to"},
+		"an older one than the fallback": {stickOf(v17+" trial*", v14+" blessed", v13+" blessed"), v13, "not the version Tower falls back to"},
+		"one that is not there":          {stickOf(v17+" trial*", v14+" blessed"), v13, "not the version Tower falls back to"},
+		"nothing proven":                 {stickOf(v17 + " trial*"), v14, "not the version Tower falls back to"},
+		"no trial":                       {stickOf(v17+" blessed*", v14+" blessed"), v14, "no version is on trial"},
+		"the trial failed: it is over":   {stickOf(v17+" bad", v14+" blessed*"), v14, "no version is on trial"},
+		"a switch waits":                 {switching, v14, "settings switch"},
+		"the stick could not be read":    {tower.Stick{}, v14, "unknown"},
+	} {
+		t.Run(name, func(t *testing.T) { allowed(t, CanBootOnce(c.stick, c.id), c.want) })
+	}
+}
+
+func TestCanGoBack(t *testing.T) {
+	switching := stickOf(v17+" blessed*", v14+" blessed")
+	switching.Switch = "a switch"
+	for name, c := range map[string]struct {
+		stick tower.Stick
+		base  string
+		want  string
+	}{
+		"to an older version":              {stickOf(v17+" blessed*", v14+" blessed"), v14, ""},
+		"beside one that failed":           {stickOf(v17+" bad", v14+" blessed*", v13+" blessed"), v13, ""},
+		"to one that failed":               {stickOf(v17+" bad", v14+" blessed*"), v17, "has not passed its checks"},
+		"from newer settings":              {stickOf("toweros-20261220.1/"+v17+" blessed*", v14+" blessed"), v14, ""},
+		"to the base that runs":            {stickOf("toweros-20261220.1/"+v17+" blessed*", v17+" blessed"), v17, "runs " + v17},
+		"to an id that is no base":         {stickOf(v17+" blessed*", "toweros-20261215.1/"+v14+" blessed"), "toweros-20261215.1", "not on the boot stick"},
+		"to one that is not there":         {stickOf(v17 + " blessed*"), v14, "not on the boot stick"},
+		"while the running one is a trial": {stickOf(v17+" trial*", v14+" blessed"), v14, "on trial"},
+		"while a trial waits":              {stickOf(v17+" trial", v14+" blessed*", v13+" blessed"), v13, "on trial"},
+		"the running one is not there":     {stickOf(v17+" blessed", v14+" blessed"), v14, "not known to be proven"},
+		"a switch waits":                   {switching, v14, "settings switch"},
+		"the stick could not be read":      {tower.Stick{}, v14, "unknown"},
+	} {
+		t.Run(name, func(t *testing.T) { allowed(t, CanGoBack(c.stick, c.base), c.want) })
+	}
+}
+
+func TestCanUnlockStart(t *testing.T) {
+	const disk = "nvme/vms/puck/disk0"
+	for name, c := range map[string]struct {
+		ds, vm string
+		set    func(*tower.State)
+		want   string
+	}{
+		"locked, with room": {disk, "puck", nil, ""},
+		"a wrong name":      {disk, "nope", nil, "no VM named"},
+		"another VM's disk": {disk, "small", nil, "small has no disk on " + disk},
+		"it runs":           {disk, "puck", func(st *tower.State) { st.VM("puck").State = "running" }, "puck is running"},
+		"already unlocked":  {disk, "puck", func(st *tower.State) { st.Dataset(disk).KeyStatus = "available" }, "already unlocked"},
+		"no memory for it":  {disk, "puck", func(st *tower.State) { st.VM("puck").MemoryKiB = 60 << 20 }, "not enough memory"},
+		"its card is taken": {disk, "puck", func(st *tower.State) { st.VM("puck").Hostdevs = trio }, "puck.v2 holds"},
+		"a second disk stays shut": {disk, "puck", func(st *tower.State) {
+			st.Datasets = append(st.Datasets, tower.Dataset{Name: "nvme/x", Volume: true, KeyStatus: "unavailable", EncryptionRoot: "nvme/x"})
+			vm := st.VM("puck")
+			vm.Disks = append(vm.Disks, tower.Disk{Device: "disk", Source: "/dev/zvol/nvme/x"})
+		}, "unlock nvme/x first"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := scene()
+			if c.set != nil {
+				c.set(st)
+			}
+			key := st.Dataset(disk).KeyStatus
+			allowed(t, CanUnlockStart(st, c.ds, c.vm), c.want)
+			if st.Dataset(disk).KeyStatus != key {
+				t.Error("the check changed the state it was given")
+			}
+		})
 	}
 }

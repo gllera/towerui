@@ -1,7 +1,6 @@
 package tower
 
 import (
-	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -30,7 +29,7 @@ func ParseUpdates(b []byte, booted string) []UpdateEntry {
 			out = append(out, UpdateEntry{ID: id, Booted: id == booted})
 		}
 	}
-	slices.SortFunc(out, func(a, b UpdateEntry) int { return cmp.Compare(b.ID, a.ID) })
+	slices.SortFunc(out, func(a, b UpdateEntry) int { return CompareVersions(b.ID, a.ID) })
 	return out
 }
 

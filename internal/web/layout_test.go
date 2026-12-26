@@ -35,3 +35,29 @@ func TestStateErrorBanners(t *testing.T) {
 		}
 	}
 }
+
+// A browser compiles a pattern attribute with the v flag, under which a bare "-" at the end of a
+// class is an error, and then it ignores the attribute: a name the server refuses is sent, and the
+// form is lost. Inside a class each "-" is a range or escaped.
+func TestPatternsAreValidInABrowser(t *testing.T) {
+	files, err := assets.ReadDir("templates")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, f := range files {
+		b, err := assets.ReadFile("templates/" + f.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range regexp.MustCompile(`pattern="([^"]*)"`).FindAllStringSubmatch(string(b), -1) {
+			n++
+			if regexp.MustCompile(`(?:^|[^\\])-\]`).MatchString(m[1]) {
+				t.Errorf("%s: %s", f.Name(), m[1])
+			}
+		}
+	}
+	if n == 0 {
+		t.Error("no template has a pattern")
+	}
+}

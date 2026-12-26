@@ -3,19 +3,19 @@
      words, so that nothing on the row reads as starting or stopping the pool. The detail is said
      there once: the icon has no tip, only its colour, a title saying what it does, and the detail
      in its label for screen readers. */}}
-{{define "poolrow"}}{{$p := .}}
+{{define "poolrow"}}{{$p := .P}}{{$b := .Back}}
 <section class="pool" id="pool-{{$p.Name}}">{{template "poolcells" $p}}{{with scan $p.Scan}}<button class="scan {{.State}}" popovertarget="scrub-{{$p.Name}}" title="Scrub {{$p.Name}}" aria-label="Scrub {{$p.Name}}: {{.Label}}">{{icon .Icon}}</button>
 <div class="modal narrow" id="scrub-{{$p.Name}}" popover>
   {{template "panelhead" (dict "ID" (print "scrub-" $p.Name) "Title" (print "Scrub " $p.Name))}}
   <p class="scanlines">{{range .Lines}}<span{{if .Bad}} class="bad"{{end}}>{{.Text}}</span>{{end}}</p>
   <div class="actions">
-  {{- if and $p.Scan.Active (eq $p.Scan.Kind "scrub")}}{{template "scrubform" (dict "P" $p.Name "Op" "pause" "Words" "Pause scrub")}}{{template "scrubform" (dict "P" $p.Name "Op" "cancel" "Words" "Cancel scrub")}}
+  {{- if and $p.Scan.Active (eq $p.Scan.Kind "scrub")}}{{template "scrubform" (dict "P" $p.Name "Back" $b "Op" "pause" "Words" "Pause scrub")}}{{template "scrubform" (dict "P" $p.Name "Back" $b "Op" "cancel" "Words" "Cancel scrub")}}
   {{- else if $p.Scan.Active}}<p class="muted">A {{$p.Scan.Kind}} runs to its end; it is not paused or canceled here.</p>
-  {{- else}}{{template "scrubform" (dict "P" $p.Name "Op" "start" "Words" (cond $p.Scan.Paused "Resume scrub" "Start scrub"))}}{{if $p.Scan.Paused}}{{template "scrubform" (dict "P" $p.Name "Op" "cancel" "Words" "Cancel scrub")}}{{end}}
+  {{- else}}{{template "scrubform" (dict "P" $p.Name "Back" $b "Op" "start" "Words" (cond $p.Scan.Paused "Resume scrub" "Start scrub"))}}{{if $p.Scan.Paused}}{{template "scrubform" (dict "P" $p.Name "Back" $b "Op" "cancel" "Words" "Cancel scrub")}}{{end}}
   {{- end}}</div>
 </div>{{end}}</section>{{end}}
 
-{{define "scrubform"}}<form method="post" action="/pool/{{.P}}/scrub/{{.Op}}"><button>{{.Words}}</button></form>{{end}}
+{{define "scrubform"}}<form method="post" action="/pool/{{.P}}/scrub/{{.Op}}"><input type="hidden" name="back" value="{{.Back}}"><button>{{.Words}}</button></form>{{end}}
 
 {{/* poolcells: a pool's health light, name, gauge, percent and size (with a warning icon when 50%
      or more of its free space is fragmented, which is when it starts to slow writes), each detail in
@@ -37,7 +37,7 @@
     {{template "panelhead" (dict "ID" (print "restore-" (pathEsc $d.Name)) "Title" (print "Restore " $d.Name))}}
     <form method="post" action="/backup/restore" class="form">
       <input type="hidden" name="replica" value="{{$d.Name}}">
-      <label><span>As the disk of a new VM named</span><input name="name" value="{{$d.RestoreName}}" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" required autofocus></label>
+      <label><span>As the disk of a new VM named</span><input name="name" value="{{$d.RestoreName}}" autocomplete="off" autocapitalize="off" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}" required autofocus></label>
       <p class="muted">Copies the newest nightly copy, @{{$d.Restore}}, to nvme/vms/&lt;name&gt;/disk0 in the background; this copy is not changed. An encrypted disk keeps its passphrase. Then make the VM in New VM, on the disk already there.</p>
       <div class="actions"><button class="primary">Restore</button></div>
     </form>
@@ -119,3 +119,17 @@
 {{/* confirm: the field that confirms a destructive action, Word typed back; with Autofocus the
      panel opens with the cursor in it. */}}
 {{define "confirm"}}<label><span>Type <b>{{.Word}}</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required{{if .Autofocus}} autofocus{{end}}></label>{{end}}
+
+
+{{/* restartform: Restart's form (a dict of Power, the powerView, and Boot, the version to boot once
+     in place of the one on trial, "" for the stick's own order). It has a box per VM that does not
+     start with Tower and could once: one that runs goes down with Tower, so its box must be ticked. */}}
+{{define "restartform"}}
+      <form method="post" action="/tower/restart">
+        {{- with .Boot}}<input type="hidden" name="boot" value="{{.}}">{{end}}
+        {{- range .Power.Boxes}}
+        <label class="check"><input type="checkbox" name="start" value="{{.Name}}"{{if .Running}} required{{end}}{{if .Once}} checked{{end}}> <span>{{if .Running}}Shut down {{.Name}} too, and start it again after the boot. If its guest has not gone off within 3 minutes, its power is cut{{else}}Start {{.Name}} after the boot{{end}}</span></label>
+        {{- end}}
+        <p class="muted">{{if .Boot}}Boots {{.Boot}}. {{else}}{{with .Power.NextTrial}}Boots {{.}}, on trial: <a href="/updates">Updates</a> has the way round it. {{end}}{{end}}Encrypted disks come back locked.</p>
+        {{template "confirm" (dict "Word" "tower")}}
+        <button class="red">Restart {{if .Boot}}into {{.Boot}}{{else}}Tower{{end}}</button></form>{{end}}

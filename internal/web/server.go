@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -98,8 +99,9 @@ type Server struct {
 
 	actMu sync.Mutex // held by one mutation from before its fresh-state read until its handler returns (mutate)
 
-	relock relockState
-	repair repairState
+	relock   relockState
+	repair   repairState
+	progress progress
 }
 
 // parsePage parses the page templates/<name>.html with the layout and the partials.
@@ -178,10 +180,14 @@ type page struct {
 	Title, User    string
 	Version        string // the running release, for the footer
 	Msg, Err, Down string
+	ErrLog         string // the VM whose QEMU log says more about Err (a start that failed), "" for none
 	Self           string // a page rendered from a POST: the GET page it belongs to, where Refresh leads
-	Path           string // Self, else the current path without the query: the Refresh link
+	Path           string // Self, else the current path without the query
+	Here           string // the Refresh link: the page with its query (a log's source), without msg and err
+	Again          string // what a page that refreshes itself asks for: Here with its err, shown until the user moves on
 	Section        string // the nav tab this page belongs to: overview, storage, shares, logs or updates
-	Refresh        int    // seconds; 0 = no auto-refresh
+	Refresh        int    // the page refreshes itself every so many seconds (refresh.js); 0 = it does not
+	Bare           bool   // it has no form or panel, so without scripts a meta refresh may reload it; elsewhere that would close a panel and empty a field
 	Health         *healthView
 	State          *tower.State
 	Data           any
@@ -194,10 +200,18 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, sta
 	}
 	if p.Err == "" {
 		p.Err = q.Get("err")
+		if vm := q.Get("log"); p.Err != "" && tower.ValidVM(vm) == nil {
+			p.ErrLog = vm
+		}
 	}
-	p.Path = r.URL.Path
-	if p.Self != "" {
-		p.Path = p.Self
+	p.Path, p.Here, p.Again = p.Self, p.Self, p.Self
+	if p.Self == "" {
+		p.Path = r.URL.Path
+		q.Del("msg")
+		p.Again = pathWith(p.Path, q)
+		q.Del("err")
+		q.Del("log")
+		p.Here = pathWith(p.Path, q)
 	}
 	p.Section = section(p.Path)
 	if u, ok := userFrom(r.Context()); ok {
@@ -216,6 +230,14 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, sta
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	buf.WriteTo(w)
+}
+
+// pathWith is path with the query q, bare when it is empty.
+func pathWith(path string, q url.Values) string {
+	if len(q) == 0 {
+		return path
+	}
+	return path + "?" + q.Encode()
 }
 
 // state gathers all of Tower's state (10 s budget), as every action decides on, and tracks since

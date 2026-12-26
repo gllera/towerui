@@ -154,7 +154,7 @@ func CanStart(st *tower.State, name string) error {
 // a VM on an encrypted disk would fail, and two VMs passing through one device would fight over it.
 //
 // SAFETY: [VM-2] Autostart can be switched on only for a VM whose disk is not encrypted (the key is
-// never loaded at boot) and, for a VM that passes through a PCI device, only while no other VM
+// never loaded at boot) and which opens nothing on hdd or on an encrypted dataset (notThereAtBoot), and, for a VM that passes through a PCI device, only while no other VM
 // that passes through the same device (or another function of its card) autostarts and every other
 // VM could be read (one that could not may autostart with it).
 func CanAutostart(st *tower.State, name string, on bool) error {
@@ -179,6 +179,31 @@ func CanAutostart(st *tower.State, name string, on bool) error {
 	}
 	if len(st.EncryptedDisks(vm)) > 0 {
 		return refuse("%s's disk is encrypted and its key is never loaded at boot, so autostart would fail", name)
+	}
+	return notThereAtBoot(st, vm)
+}
+
+// notThereAtBoot refuses a VM that opens something libvirt cannot find when it starts the VMs of a
+// boot: a file, CD-ROMs included, or a shared folder on the pool hdd, which towerOS imports in the
+// background once libvirtd is up, or on an encrypted dataset, whose key no boot loads. A disk on an
+// encrypted dataset is the caller's to refuse, in its own words.
+func notThereAtBoot(st *tower.State, vm *tower.VM) error {
+	paths := vm.HostPaths()
+	for _, d := range vm.Disks {
+		if d.Device == "cdrom" && d.Source != "" {
+			paths = append(paths, tower.HostPath{Kind: "CD-ROM", Path: d.Source})
+		}
+	}
+	for _, p := range paths {
+		on, _ := st.Place(p)
+		for _, ds := range on {
+			if tower.Within(ds, "hdd") {
+				return refuse("%s's %s is on hdd, which Tower imports only after it has started its VMs, so it would not start at boot", vm.Name, p)
+			}
+			if d := st.Dataset(ds); d != nil && d.EncryptionRoot != "" {
+				return refuse("%s's %s is on %s, which is encrypted and locked at boot, so it would not start then", vm.Name, p, ds)
+			}
+		}
 	}
 	return nil
 }
@@ -214,6 +239,25 @@ func CanUnlock(st *tower.State, ds string) error {
 		}
 	}
 	return nil
+}
+
+// CanUnlockStart decides on unlocking ds and starting name in one go: before the key is loaded, so
+// that a start that would be refused leaves the disk locked.
+//
+// SAFETY: [DS-1, VM-1] The unlock's rules, then the start's on the state as the unlock leaves it. ds
+// must be a locked one that name's disk is on.
+func CanUnlockStart(st *tower.State, ds, name string) error {
+	vm, err := vmOrRefuse(st, name)
+	if err != nil {
+		return err
+	}
+	if err := CanUnlock(st, ds); err != nil {
+		return err
+	}
+	if !slices.Contains(st.LockedDisks(vm), ds) {
+		return refuse("%s has no disk on %s", name, ds)
+	}
+	return CanStart(st.Unlocked(ds), name)
 }
 
 // encryptionRoot is the dataset if it is a loaded or unloaded encryption root, else a refusal.
@@ -403,7 +447,7 @@ func CanForceOff(st *tower.State, name string) error {
 	return nil
 }
 
-// CanPower: Tower restarts or powers off through towerOS's own shutdown, which gives each running
+// CanPowerOff: Tower restarts or powers off through towerOS's own shutdown, which gives each running
 // VM an ACPI shutdown and up to 180 s before forcing it off. A VM that starts with Tower (gateway)
 // is left to that; one started by hand, in any state but shut off (a paused or pmsuspended guest
 // keeps its work in memory), may be in use, so it must be shut off first.
@@ -412,14 +456,128 @@ func CanForceOff(st *tower.State, name string) error {
 // autostart is in any state but shut off, and while any VM could not be read. (The typed `tower`
 // is the handler's; the refusals while towerui's lock or the stick lock is held, and the lock kept
 // until Tower is down, are the power script's: tower.Power.)
-func CanPower(st *tower.State) error {
+func CanPowerOff(st *tower.State) error {
 	if err := partial(st, true, "vms"); err != nil {
 		return err
 	}
+	if vm := startedByHand(st, nil); vm != nil {
+		return refuse("%s is %s and does not start with Tower; shut it off first", vm.Name, vm.State)
+	}
+	return nil
+}
+
+// startedByHand is the first VM that is not shut off, does not start with Tower and is none of but.
+func startedByHand(st *tower.State, but []string) *tower.VM {
 	for i := range st.VMs {
-		if vm := &st.VMs[i]; vm.Active() && !vm.Autostart {
+		if vm := &st.VMs[i]; vm.Active() && !vm.Autostart && !slices.Contains(but, vm.Name) {
+			return vm
+		}
+	}
+	return nil
+}
+
+// CanStartOnce: a VM that does not start with Tower may be started by the next boot, once (libvirt's
+// one-time mark), and its autostart stays off. What stands in the way of autostart (VM-2) stands
+// in its way too: no key is loaded at boot, and a card goes to one VM. A VM that is neither running
+// nor shut off is left out: a paused or suspended guest keeps its work in memory, and towerOS's
+// shutdown cannot ask it to go down.
+//
+// SAFETY: [PWR-7, VM-2] Restart starts a VM again after the boot only when it is running or shut
+// off, does not start with Tower already, its disk is not encrypted, nothing it opens is on hdd or on
+// an encrypted dataset, it shares no passthrough device
+// (or card) with a VM that starts with Tower, and Tower's libvirt has the one-time mark.
+func CanStartOnce(st *tower.State, name string) error {
+	vm, err := vmOrRefuse(st, name)
+	if err != nil {
+		return err
+	}
+	if err := partial(st, false, "vms", "datasets", tower.VMKey(name)); err != nil {
+		return err
+	}
+	if err := tower.ValidVM(name); err != nil {
+		return refuse("%v", err)
+	}
+	switch {
+	case vm.Autostart:
+		return refuse("%s starts with Tower already", name)
+	case !vm.HasOnce:
+		return refuse("Tower's libvirt cannot start a VM just once after a boot (11.2 and later can)")
+	case vm.State != "running" && vm.State != "shut off":
+		return refuse("%s is %s: only a VM that is running or shut off can be started after the boot", name, vm.State)
+	case len(st.EncryptedDisks(vm)) > 0:
+		return refuse("%s's disk is encrypted and its key is never loaded at boot", name)
+	}
+	if len(vm.Hostdevs) > 0 {
+		o, dev, err := deviceRival(st, vm, func(v *tower.VM) bool { return v.Autostart })
+		if err != nil {
+			return err
+		}
+		if o != "" {
+			return refuse("%s starts with Tower and holds %s", o, dev)
+		}
+	}
+	return notThereAtBoot(st, vm)
+}
+
+// CanRestart is CanPowerOff for a restart that starts the VMs start names again after the boot: one
+// of those started by hand may run now, since saying so is what the tick is for. Libvirt starts
+// whatever is marked without looking at the memory or at who holds a card, so all that would start
+// at the boot, the VMs that start with Tower included, must go together.
+//
+// SAFETY: [PWR-3, PWR-7] Restart is refused while a VM that does not autostart, and is not to be
+// started again after the boot, is in any state but shut off, and while any VM could not be read;
+// the VMs to start again must each be one that may (CanStartOnce), share no passthrough device (or
+// card), and fit, with those that start with Tower, its RAM less the ARC's floor and 0.5 GiB.
+func CanRestart(st *tower.State, start []string) error {
+	if err := partial(st, true, "vms"); err != nil {
+		return err
+	}
+	for _, name := range start {
+		if err := CanStartOnce(st, name); err != nil {
+			return err
+		}
+	}
+	if vm := startedByHand(st, start); vm != nil {
+		why := CanStartOnce(st, vm.Name)
+		switch {
+		case why == nil:
+			return refuse("%s is %s and does not start with Tower; tick it to be started again after the boot, or shut it off first", vm.Name, vm.State)
+		case vm.State != "running":
 			return refuse("%s is %s and does not start with Tower; shut it off first", vm.Name, vm.State)
 		}
+		return refuse("%s is %s and does not start with Tower; shut it off first (it cannot be started again after the boot: %v)", vm.Name, vm.State, why)
+	}
+	if len(start) == 0 {
+		return nil
+	}
+	for i, name := range start {
+		o, dev, err := deviceRival(st, st.VM(name), func(v *tower.VM) bool { return slices.Contains(start[i+1:], v.Name) })
+		if err != nil {
+			return err
+		}
+		if o != "" {
+			return refuse("%s holds %s; start only one of them after the boot", o, dev)
+		}
+	}
+	return bootMemory(st, start)
+}
+
+// bootMemory refuses when the VMs that start with Tower and those of start do not fit its memory.
+func bootMemory(st *tower.State, start []string) error {
+	if err := partial(st, false, "host"); err != nil {
+		return err
+	}
+	var names []string
+	var need uint64
+	for _, vm := range st.VMs {
+		if vm.Autostart || slices.Contains(start, vm.Name) {
+			names, need = append(names, vm.Name), need+vm.MemoryKiB*1024
+		}
+	}
+	total, kept := st.Host.MemTotalKiB*1024, st.Host.ARCMin+startSlack
+	if total < kept || total-kept < need {
+		return refuse("not enough memory to start %s with Tower: they need %s and Tower has %s; leave one unticked (shut it off first if it runs)",
+			tower.AndList(names), tower.HumanBytes(need), tower.HumanBytes(total-min(total, kept)))
 	}
 	return nil
 }
@@ -596,6 +754,62 @@ func CanInstall(st *tower.State, ups []tower.UpdateEntry, id string) error {
 	}
 	if id == st.Host.TowerOSID {
 		return refuse("%s is already booted", id)
+	}
+	return nil
+}
+
+// stickRead refuses while the boot stick was not read, or holds a live switch (tower-config switch)
+// that is not kept yet, whose own timer restarts Tower.
+func stickRead(stick tower.Stick) error {
+	if len(stick.Generations) == 0 {
+		return refuse("the versions on the boot stick are unknown; try again")
+	}
+	if stick.Switch != "" {
+		return refuse("a settings switch is not kept yet (tower-config): confirm it, or let its timer restart Tower, first")
+	}
+	return nil
+}
+
+// CanBootOnce decides whether a restart may boot id once in place of the version on trial.
+//
+// SAFETY: [PWR-8] Only while a version is on trial, running or waiting for the next restart, and
+// only the newest proven version, the one towerOS itself falls back to.
+func CanBootOnce(stick tower.Stick, id string) error {
+	if err := stickRead(stick); err != nil {
+		return err
+	}
+	if stick.Trial() == nil {
+		return refuse("no version is on trial, so a plain restart boots a proven one")
+	}
+	if p := stick.Proven(); p == nil || p.ID != id {
+		return refuse("%s is not the version Tower falls back to", id)
+	}
+	return nil
+}
+
+// CanGoBack decides whether tower-config may make base, another towerOS version on the stick, the
+// next boot's trial.
+//
+// SAFETY: [PWR-9] Only a base with a proven version on the stick, not the running version's, only
+// while the running version is proven and none is on trial: the version that runs now is then the one that
+// Tower falls back to.
+func CanGoBack(stick tower.Stick, base string) error {
+	if err := stickRead(stick); err != nil {
+		return err
+	}
+	if t := stick.Trial(); t != nil {
+		return refuse("%s is on trial; one version is tried at a time", t.ID)
+	}
+	run := stick.Running()
+	switch {
+	case run == nil || run.State != tower.GenBlessed:
+		return refuse("the running version is not known to be proven")
+	case !stick.HasBase(base):
+		return refuse("%s is not on the boot stick", base)
+	case base == run.Base:
+		return refuse("Tower runs %s already", base)
+	case !slices.ContainsFunc(stick.Generations, func(g tower.Generation) bool { return g.Base == base && g.State == tower.GenBlessed }):
+		return refuse("%s has not passed its checks", base)
 	}
 	return nil
 }

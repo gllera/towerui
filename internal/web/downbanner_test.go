@@ -19,11 +19,15 @@ func TestLogsAndJobKeepTheDownBanner(t *testing.T) {
 	down := func(context.Context, []string) (runner.Result, bool, error) {
 		return runner.Result{}, true, runner.ErrTransport
 	}
+	messages, err := tower.ArgvLog(tower.LogMessages, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		path string
 		argv []string // the page's read
 	}{
-		{"/logs", []string{"tail", "-n", "200", "/var/log/messages"}},
+		{"/logs", messages},
 		{"/job", tower.ArgvJobStatus},
 	} {
 		ts := newTestServer(t)
@@ -48,14 +52,14 @@ func TestLogsAndJobKeepTheDownBanner(t *testing.T) {
 		}
 	}
 
-	// A refused log source runs nothing, so it says nothing of Tower: the banner neither starts nor
-	// clears.
+	// A refused log source reads no log, only the VMs' names for the list, which say nothing of Tower:
+	// the banner neither starts nor clears.
 	ts := newTestServer(t)
 	before := len(ts.fake.Calls())
 	if body := ts.do("GET", "/logs?src=/etc/shadow", nil, true).Body.String(); strings.Contains(body, banner) || !strings.Contains(body, "unknown log source") {
 		t.Errorf("a refused source while Tower answers: %s", body)
 	}
-	if calls := ts.fake.Calls()[before:]; len(calls) != 0 {
+	if calls := ts.fake.Calls()[before:]; len(calls) != 1 || !slices.Equal(calls[0], tower.ArgvVirshList) {
 		t.Errorf("a refused source ran %q", calls)
 	}
 	ts.fake.Func = down

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171d24" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Updates · Tower</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/VERSION/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/VERSION/icon-180.png">
+<link rel="stylesheet" href="/static/VERSION/style.css">
+<script src="/static/VERSION/busy.js" defer></script>
+<script src="/static/VERSION/refresh.js" defer></script>
+</head>
+<body>
+<header>
+  <a class="brand" href="/">Tower</a>
+  <nav class="tabs">
+    <a href="/">Overview</a>
+    <a href="/storage">Storage</a>
+    <a href="/shares">Shares</a>
+    <a href="/logs">Logs</a>
+    <a href="/updates" aria-current="page">Updates</a>
+  </nav>
+  <a class="refresh" href="/updates">Refresh</a>
+</header>
+<main data-refresh="15" data-url="/updates">
+
+
+
+
+<section class="card trial">
+  <h3><span class="led stopping"></span>toweros-20261012.1 is on trial</h3>
+  <p>towerOS is checking it, the VMs that start with Tower included: about 6 min left. Then it keeps it, or restarts by itself: into toweros-20261007.2 once the trial has failed.</p>
+  <div class="actions small"><details class="danger"><summary>Go back now</summary>
+      <p class="muted">toweros-20261012.1 stays on trial: the restart after this one tries it again, and nothing else can be installed until towerOS has kept it or given it up. To have towerOS give up a version that fails its checks, let them finish instead.</p>
+
+      <form method="post" action="/tower/restart"><input type="hidden" name="boot" value="toweros-20261007.2">
+        <label class="check"><input type="checkbox" name="start" value="puck.v2" required> <span>Shut down puck.v2 too, and start it again after the boot. If its guest has not gone off within 3 minutes, its power is cut</span></label>
+        <p class="muted">Boots toweros-20261007.2. Encrypted disks come back locked.</p>
+        <label><span>Type <b>tower</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" required></label>
+        <button class="red">Restart into toweros-20261007.2</button></form>
+  </details></div>
+</section>
+<h2>On the boot stick</h2>
+<section class="card dense update">
+  <h3><span class="led stopping"></span>toweros-20261012.1</h3>
+  <div class="dshead">
+  <p class="readout"><span>running, on trial</span></p>
+  </div>
+</section>
+<section class="card dense update">
+  <h3><span class="led off"></span>toweros-20261007.2</h3>
+  <div class="dshead">
+  <p class="readout"><span>proven</span></p>
+  </div>
+</section>
+<h2>Staged towerOS versions</h2>
+<p class="muted">Nothing can be installed until towerOS has kept toweros-20261012.1 or given it up.</p>
+<section class="card dense update">
+  <h3>toweros-20261015.1</h3>
+  <div class="dshead">
+  </div>
+</section>
+<section class="card dense update">
+  <h3>toweros-20261012.1</h3>
+  <div class="dshead">
+  <p class="readout"><span>running</span></p>
+  </div>
+</section>
+<details class="card"><summary>Older versions (1)</summary>
+<section class="card dense update">
+  <h3>toweros-20261007.2</h3>
+  <div class="dshead">
+  <p class="readout"><span>on the boot stick</span></p>
+  </div>
+</section>
+</details>
+
+</main>
+<footer>
+  <span>password</span><form method="post" action="/logout" class="inline"><button class="link">Sign out</button></form><a href="/job">Last job</a><span>towerui v9.9.9-test</span>
+</footer>
+</body>
+</html>
