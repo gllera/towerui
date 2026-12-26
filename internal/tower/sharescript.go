@@ -17,11 +17,10 @@ const (
 // folderShareScript is the share script for folder shares (shares tab design, decisions 4, 5, 8).
 // $1 proto, $2 holder (the dataset that carries the record) or "" (file only: no folder, no
 // property), $3 key (the share's name, the property's suffix), $4 value or "" (unshare), $5 the
-// rendered file's path or "" (the record alone: Tower serves no SMB, say), $6 the folder, $7 the
-// holder's mount point, $8 the mode action (ModeKeep, ModeWritable, ModeRestore), $9 "1" to create a
-// missing folder, $10 the owner as uid:gid for a created folder, $11 for SMB the share whose clients
-// are cut off, or "", $12 for NFS "1" to put the previous file back when exportfs rejects the new
-// one. stdin: the file's text.
+// rendered file's path, $6 the folder, $7 the holder's mount point, $8 the mode action (ModeKeep,
+// ModeWritable, ModeRestore), $9 "1" to create a missing folder, $10 the owner as uid:gid for a
+// created folder, $11 for SMB the share whose clients are cut off, or "", $12 for NFS "1" to put the
+// previous file back when exportfs rejects the new one. stdin: the file's text.
 //
 // Order, with a holder and a value: the path check (walk: the folder is the mount point or below
 // it, no existing component from / is a symlink or not a directory, and none strictly below the
@@ -76,7 +75,7 @@ PROTO=$1 HOLDER=$2 KEY=$3 VALUE=$4 FILE=$R$5 FOLDER=$6 BASE=$7 MODE=$8 CREATE=$9
 oldifs=$IFS
 case "$PROTO" in smb|nfs) ;; *) refuse "protocol '$PROTO'" ;; esac
 case "$MODE" in ""|writable|restore) ;; *) refuse "mode action '$MODE'" ;; esac
-[ -n "$5" ] || [ -n "$HOLDER" ] || refuse "no file"
+[ -n "$5" ] || refuse "no file"
 if [ -n "$HOLDER" ]; then
 	case "$KEY" in ""|*[!A-Za-z0-9:._-]*) refuse "share key '$KEY'" ;; esac
 	# an unshare goes without them: the holder may have no mount point (none, legacy)
@@ -206,10 +205,6 @@ elif [ "$MODE" = restore ]; then
 		e=$(zfs inherit "$MPROP" "$HOLDER" 2>&1 >/dev/null) || echo "WARN: zfs inherit $MPROP on $HOLDER: $e" >&2
 	fi
 fi
-if [ -z "$5" ]; then
-	echo "DONE: the record alone; there is no $PROTO file to write"
-	exit 0
-fi
 # nfs's init mounts nvme/sys/nfs on /var/lib/nfs at start and unmounts it at stop: with nfsd down
 # the file would land on the RAM root under the mountpoint, and no client could mount it anyway.
 # Up means threads run: /proc/fs/nfsd stays mounted after a stop, or a failed start, with 0 threads.
@@ -219,7 +214,9 @@ if [ "$PROTO" = nfs ] && ! [ "$(cat "$R/proc/fs/nfsd/threads" 2>/dev/null || ech
 fi
 tmp=$FILE.tmp
 mkdir -p "${FILE%/*}" && umask 022 && cat > "$tmp" && chmod 0644 "$tmp" || fail "cannot write $tmp (the property is written)"
-if [ "$PROTO" = smb ]; then
+# a Tower without Samba has neither testparm nor an smbd to tell; the file is written all the same,
+# or it would still have an unshared share when Samba comes
+if [ "$PROTO" = smb ] && command -v testparm >/dev/null; then
 	e=$(testparm -s "$tmp" 2>&1 >/dev/null) || { rm -f "$tmp"; fail "testparm rejects the rendered shares (the property is written, the file is unchanged): $e"; }
 fi
 prev=$FILE.prev
@@ -228,6 +225,7 @@ rm -f "$prev"
 mv "$tmp" "$FILE" || fail "cannot install $FILE (the property is written)"
 if [ "$PROTO" = smb ]; then
 	rm -f "$prev"
+	command -v smbcontrol >/dev/null || { echo "DONE: smb shares written to $FILE; there is no Samba to tell"; exit 0; }
 	smbcontrol smbd reload-config >/dev/null 2>&1 || echo "WARN: smbd not reloaded (not running?); it re-reads the file on its next connection" >&2
 	[ -z "$CUTOFF" ] || smbcontrol smbd close-share "$CUTOFF" >/dev/null 2>&1 || echo "WARN: the clients of $CUTOFF are not cut off (smbd not running?)" >&2
 else
@@ -253,7 +251,7 @@ echo "DONE: $PROTO shares written to $FILE"
 `
 
 // ArgvShareFolder runs the folder share script: proto smb|nfs; holder "" for a file-only repair;
-// key the share's name; value "" unshares; file the rendered file's path, "" for the record alone;
+// key the share's name; value "" unshares; file the rendered file's path;
 // folder the shared path and base the holder's mount point; mode ModeKeep, ModeWritable or
 // ModeRestore; create makes a missing folder, owned by owner (uid:gid); cutOff is the SMB share
 // whose clients are disconnected, "" for none; back puts the previous exports file back when

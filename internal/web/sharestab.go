@@ -423,9 +423,8 @@ func ownerID(st *tower.State, owner string) string {
 // recorded, then with ch). A failed SMB run stops there, and the NFS file is left to the sweep; an
 // unshare goes on, as its record may be gone, and the row to try it again from. back undoes the
 // change when Tower rejects its exports (takeBack), and is not used when ch leaves them as they
-// are; nil for an unshare, which nothing undoes. While Tower serves no SMB the first run is the
-// record alone (smbFile): the sweep writes the file once it does. note is what the message and the
-// audit line add: what the runs warn of, "" for nothing.
+// are; nil for an unshare, which nothing undoes. note is what the message and the audit line add:
+// what the runs warn of, "" for nothing.
 func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChange, mode string, create bool, owner, cutOff string, back *shareBack) (note string, err error) {
 	base := st.MountBase(ch.Holder)
 	smb, err := tower.RenderFolderShares(st, "smb", &ch)
@@ -449,7 +448,7 @@ func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChan
 	}
 	ctx, cancel := detached(r, 120*time.Second)
 	defer cancel()
-	swarn, serr := tower.ShareFolder(ctx, s.opt.Runner, "smb", ch.Holder, ch.Key, ch.Value, smbFile(st), ch.Folder, base, mode, create, owner, ownClients(st, cutOff, smbWas, smb), false, smb)
+	swarn, serr := tower.ShareFolder(ctx, s.opt.Runner, "smb", ch.Holder, ch.Key, ch.Value, st.Shares.Paths.SMB, ch.Folder, base, mode, create, owner, ownClients(st, cutOff, smbWas, smb), false, smb)
 	if serr != nil && (ch.Value != "" || nothingRan(serr)) {
 		return "", serr
 	}
@@ -485,15 +484,6 @@ func nothingRan(err error) bool {
 	return errors.Is(err, tower.ErrBusy) || errors.As(err, &ce) && ce.Exit == 2
 }
 
-// smbFile is the SMB file a share's record is written with, "" while Tower does not serve it: one
-// without Samba has no testparm to check it with, and that kept an NFS share from being made.
-func smbFile(st *tower.State) string {
-	if policy.SMBServed(st) != nil {
-		return ""
-	}
-	return st.Shares.Paths.SMB
-}
-
 // noted is a share run's warning as a message or an audit line adds it, "" for none.
 func noted(warn string) string {
 	if warn == "" {
@@ -510,7 +500,7 @@ type shareBack struct{ Name, Value, Mode, CutOff string }
 // after it would carry the same exports, whatever share it is for. The share script puts the
 // exports file back itself; its SMB run does the rest, from smb, the SMB file with ch, to smbWas.
 func (s *Server) takeBack(ctx context.Context, st *tower.State, ch tower.ShareChange, back shareBack, smbWas, smb string, err error) error {
-	warn, rerr := tower.ShareFolder(ctx, s.opt.Runner, "smb", ch.Holder, ch.Key, back.Value, smbFile(st), ch.Folder, st.MountBase(ch.Holder), back.Mode, false, "",
+	warn, rerr := tower.ShareFolder(ctx, s.opt.Runner, "smb", ch.Holder, ch.Key, back.Value, st.Shares.Paths.SMB, ch.Folder, st.MountBase(ch.Holder), back.Mode, false, "",
 		ownClients(st, back.CutOff, smb, smbWas), false, smbWas)
 	switch {
 	case rerr != nil:

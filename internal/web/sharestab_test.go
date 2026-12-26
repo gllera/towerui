@@ -594,7 +594,8 @@ func TestSharesUnshareNoMountPoint(t *testing.T) {
 }
 
 // While Tower serves no SMB share of towerui's (no Samba, or no include) the SMB run writes the
-// record and no file, and the NFS part goes on.
+// file all the same, or a share unshared then would be served again once it does, and the NFS part
+// goes on.
 func TestSharesNFSWithoutSamba(t *testing.T) {
 	for path, form := range map[string]url.Values{
 		"/shares/new":     {"name": {"New"}, "path": {"/mnt/hdd/tank/New"}, "nfs_on": {"1"}, "clients": {"192.0.2.4"}},
@@ -618,9 +619,12 @@ func TestSharesNFSWithoutSamba(t *testing.T) {
 				t.Fatalf("%s: runs %q, want %d", path, shownCalls(got), 2+undo)
 			}
 			for i, argv := range got {
-				if file := argv[12]; argv[8] == "smb" && file != "" || argv[8] == "nfs" && file != tower.DefaultNFSFile {
+				if file := argv[12]; argv[8] == "smb" && file != tower.DefaultSMBFile || argv[8] == "nfs" && file != tower.DefaultNFSFile {
 					t.Errorf("%s: run %d writes the %s file %q", path, i, argv[8], file)
 				}
+			}
+			if text := string(ts.fake.Stdin(got[0]...)); strings.Contains(text, "[tank]") != (path == "/shares/new") {
+				t.Errorf("%s: the SMB file:\n%s", path, text)
 			}
 		}
 	}

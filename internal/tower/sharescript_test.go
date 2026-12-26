@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -357,34 +358,41 @@ func TestShareFolderRefuses(t *testing.T) {
 	}
 }
 
-// With no SMB file to write (Tower has no Samba, or its smb.conf does not include the file) the run
-// is the record and the folder's mode alone: no testparm, which a Tower without Samba lacks, and no
-// smbd to tell. A run with neither a record nor a file is still refused.
-func TestShareFolderRecordAlone(t *testing.T) {
-	root, calls := stubRoot(t)
-	folder := filepath.Join(root, "mnt/hdd/tank/M")
-	mustMkdir(t, folder, 0o755)
-	run := func(value, mode string) string {
-		t.Helper()
-		res, err := runShareFolder(t, "smb", "hdd/tank", "m", value, "", "/mnt/hdd/tank/M", "/mnt/hdd/tank", mode, false, "# t\n")
-		if err != nil || res.Exit != 0 {
+// A Tower without Samba has no testparm to check the file with and no smbd to tell: the file is
+// written all the same, so that an unshared share is not in it when Samba comes, and nothing is
+// said of smbd. A testparm that is there and rejects the file still counts.
+func TestShareFolderWithoutSamba(t *testing.T) {
+	stubs, err := filepath.Abs("testdata/stubs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, _ := stubRoot(t)
+	bin := t.TempDir()
+	for _, tool := range []string{"zfs", "mountpoint", "chown"} {
+		if err := os.Symlink(filepath.Join(stubs, tool), filepath.Join(bin, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", strings.Replace(os.Getenv("PATH"), stubs, bin, 1))
+	if p, err := exec.LookPath("testparm"); err == nil {
+		t.Skipf("this host has Samba (%s)", p)
+	}
+	mustMkdir(t, filepath.Join(root, "mnt/hdd/tank/M"), 0o755)
+	for _, c := range []struct{ value, mode, text string }{
+		{"name=M path=M nfs=rw clients=*", tower.ModeWritable, "# t\n"},
+		{"", tower.ModeRestore, "# after the unshare\n"},
+	} {
+		argv := tower.ArgvShareFolder("smb", "hdd/tank", "m", c.value, tower.DefaultSMBFile, "/mnt/hdd/tank/M", "/mnt/hdd/tank", c.mode, false, "", "m", false)
+		res, err := runner.Local{}.Run(context.Background(), argv, []byte(c.text))
+		if err != nil || res.Exit != 0 || strings.Contains(string(res.Stderr), "WARN") {
 			t.Fatalf("exit %d err %v stderr %s", res.Exit, err, res.Stderr)
 		}
-		return string(res.Stdout)
+		if got, _ := readFile(t, filepath.Join(root, tower.DefaultSMBFile)); got != c.text {
+			t.Errorf("the file is %q, want %q", got, c.text)
+		}
 	}
-	if out := run("name=M path=M nfs=rw clients=*", tower.ModeWritable); !strings.Contains(out, "DONE: ") || permOf(t, folder) != 0o777 {
-		t.Errorf("stdout %q mode %o", out, permOf(t, folder))
-	}
-	run("", tower.ModeRestore)
-	if m := permOf(t, folder); m != 0o755 {
-		t.Errorf("mode %o after the unshare", m)
-	}
-	inOrder(t, calls(), "zfs set towerui:share:m=name=M path=M nfs=rw clients=* hdd/tank\n", "zfs inherit towerui:share:m hdd/tank\n")
-	if c := calls(); strings.Contains(c, "testparm") || strings.Contains(c, "smbcontrol") {
-		t.Errorf("calls %q", c)
-	}
-	if res, _ := runShareFolder(t, "smb", "", "", "", "", "", "", tower.ModeKeep, false, "# t\n"); res.Exit != 2 {
-		t.Errorf("no record and no file: exit %d", res.Exit)
+	if res, _ := runShareFolder(t, "smb", "hdd/tank", "m", "", "", "/mnt/hdd/tank/M", "/mnt/hdd/tank", tower.ModeRestore, false, "# t\n"); res.Exit != 2 {
+		t.Errorf("no file: exit %d", res.Exit)
 	}
 }
 
