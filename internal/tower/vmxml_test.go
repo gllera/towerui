@@ -272,6 +272,38 @@ func TestCopyXMLDropsADescriptionOfSeveralLines(t *testing.T) {
 	}
 }
 
+// The metadata goes whole, whatever is in it: an element of that name of its own, on one line or on
+// several, what reads as a line of the definition, or a comment.
+func TestCopyXMLDropsMetadataWhateverItHolds(t *testing.T) {
+	const uuid = "11111111-2222-4333-8444-555555555555"
+	full := puckFull(t)
+	for name, in := range map[string]string{
+		"nested, one line":      "      <metadata>z</metadata>\n",
+		"nested, several lines": "      <metadata>\n        <y/>\n      </metadata>\n",
+		"nested, prefixed":      "      <x:metadata xmlns:x='http://x/'>z</x:metadata>\n",
+		"a disk":                "      <disk type='file' device='disk'>\n        <source file='/mnt/nvme/vms/x/x.img'/>\n      </disk>\n      <loader>x</loader>\n",
+		"a comment":             "      <!-- </metadata> -->\n",
+	} {
+		meta := "  <metadata>\n    <x xmlns='http://a/'>\n" + in + "      <left/>\n    </x>\n  </metadata>\n"
+		x, _, err := tower.CopyXML(tower.CopySpec{Name: "n", UUID: uuid, SourceXML: strings.Replace(full, "  <memory ", meta+"  <memory ", 1)})
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if vm, err := tower.CheckDomainXML(x); err != nil || vm.Name != "n" || strings.Contains(x, "http://a/") || strings.Contains(x, "left") || strings.Contains(x, "metadata") {
+			t.Errorf("%s: %v %+v\n%.400s", name, err, vm, x)
+		}
+	}
+	plain, _, err := tower.CopyXML(tower.CopySpec{Name: "n", UUID: uuid, SourceXML: full})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oneLine := strings.Replace(full, "  <memory ", "  <metadata><x xmlns='http://a/'/></metadata>\n  <description>a\nb</description>\n  <memory ", 1)
+	if x, _, err := tower.CopyXML(tower.CopySpec{Name: "n", UUID: uuid, SourceXML: oneLine}); err != nil || x != plain {
+		t.Errorf("%v: the rest of the definition is not as without them:\n%.400s", err, x)
+	}
+}
+
 // A file disk's name is read as XML has it and written back the same: an & in it is one &.
 func TestCopyXMLFileDiskWithAnEntityInItsName(t *testing.T) {
 	src := strings.ReplaceAll(puckV2(t), "vdisk1.img", "R&amp;D&apos;s.img")

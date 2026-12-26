@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"io"
 	"reflect"
 	"slices"
 	"strings"
@@ -724,13 +725,55 @@ const (
 
 func indentOf(l string) string { return l[:len(l)-len(strings.TrimLeft(l, " \t"))] }
 
+// dropElements is x without the root's own children of the given names, each with the line it leaves
+// empty. The rewrite below reads line by line, and these hold text of any shape: a metadata element
+// may have one of its own name in it, a description lines that read as the definition's.
+func dropElements(x string, names ...string) (string, error) {
+	var b strings.Builder
+	d := encxml.NewDecoder(strings.NewReader(x))
+	from, depth := 0, 0
+	for {
+		at := int(d.InputOffset())
+		tok, err := d.Token()
+		if err == io.EOF {
+			b.WriteString(x[from:])
+			return b.String(), nil
+		}
+		if err != nil {
+			return "", err
+		}
+		switch t := tok.(type) {
+		case encxml.StartElement:
+			if depth != 1 || t.Name.Space != "" || !slices.Contains(names, t.Name.Local) {
+				depth++
+				continue
+			}
+			if err := d.Skip(); err != nil {
+				return "", err
+			}
+			end := int(d.InputOffset())
+			if line := from + len(strings.TrimRight(x[from:at], " \t")); strings.HasSuffix(x[:line], "\n") && strings.HasPrefix(x[end:], "\n") {
+				at, end = line, end+1
+			}
+			b.WriteString(x[from:at])
+			from = end
+		case encxml.EndElement:
+			depth--
+		}
+	}
+}
+
 // CopyXML rewrites a source definition for the copy, as vm-zvol.sh's newxml does, and reports the
 // new disk's path: the copy's zvol for a zvol source, or the same file name under the copy's
 // directory for a file source under /mnt/nvme/vms/<src>/. Hostdevs, pins and every other element
 // are kept; uuid, MAC, metadata and description go (libvirt makes new ones, or they are the
 // source's); the firmware lines become the canonical R148 ones, whatever the source booted.
 func CopyXML(s CopySpec) (xml string, diskSource string, err error) {
-	src := strings.Split(s.SourceXML, "\n")
+	kept, err := dropElements(s.SourceXML, "metadata", "description")
+	if err != nil {
+		return "", "", fmt.Errorf("the source's definition: %w", err)
+	}
+	src := strings.Split(kept, "\n")
 	name, iso := html.EscapeString(s.Name), html.EscapeString(s.ISO)
 	// pass 1: the counts, the disk source, the machine and the targets taken
 	disks, loaders, nvrams, cdroms := 0, 0, 0, 0
@@ -800,23 +843,11 @@ func CopyXML(s CopySpec) (xml string, diskSource string, err error) {
 	// pass 2: the rewrite
 	var out []string
 	inDisk, inCDROM := false, false
-	until := "" // the end tag of an element that goes, on however many lines
-	nth := 0    // the CD-ROM the line is in: the first takes the ISO and boots before the disk, no other boots
+	nth := 0 // the CD-ROM the line is in: the first takes the ISO and boots before the disk, no other boots
 	for _, l := range src {
 		t := strings.TrimSpace(l)
 		ind := indentOf(l)
 		switch {
-		case until != "":
-			if strings.HasSuffix(t, until) {
-				until = ""
-			}
-			continue
-		case strings.HasPrefix(t, "<metadata>"), strings.HasPrefix(t, "<description>"):
-			tag, _, _ := strings.Cut(t[1:], ">")
-			if end := "</" + tag + ">"; !strings.HasSuffix(t, end) {
-				until = end
-			}
-			continue
 		case strings.HasPrefix(t, "<uuid>"), strings.HasPrefix(t, "<mac address="):
 			continue
 		case strings.HasPrefix(t, "<name>"):
