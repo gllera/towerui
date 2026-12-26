@@ -27,12 +27,13 @@ if [ "${1:-}" = --rollback ]; then
   install -d -m 0700 "$state"
   install -m 0755 "$bin/towerui.prev" "$bin/towerui.new"
   mv "$bin/towerui.new" "$bin/towerui"
+  # deploy.sh goes by this line too: a failure after it leaves this build in place
+  echo "towerui-update: rolled back to $("$bin/towerui" version)"
   if [ -e "$unit" ] && [ -f "$unit.prev" ] && ! cmp -s "$unit.prev" "$unit"; then
     install -m 0644 "$unit.prev" "$unit"
     systemctl --user daemon-reload
     echo "towerui-update: unit file restored"
   fi
-  echo "towerui-update: rolled back to $("$bin/towerui" version)"
   restart
   exit 0
 fi

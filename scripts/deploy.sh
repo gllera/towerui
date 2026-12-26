@@ -90,7 +90,7 @@ serving() {
 }
 # rollback puts back, with towerui-update --rollback, the build and unit this install replaced,
 # says which build serves now, and exits 1. As for the install, the updater's own line decides whether
-# the build is back: its restart, after that line, may fail too.
+# the build is back: the unit's reload or the restart, after that line, may fail too.
 rollback() {
   local out prev rc=0
   out=$(ssh -o BatchMode=yes "$host" '"$HOME/.local/bin/towerui-update" --rollback') || rc=$?
