@@ -81,6 +81,30 @@ func TestNewDatasetCreates(t *testing.T) {
 	}
 }
 
+// The folder of a parent that is not mounted shows nothing of what the parent holds: a dataset made
+// there would hide it once the parent is mounted again. A parent with canmount=off never is, and has
+// nothing to hide; neither has one whose children mount nowhere.
+func TestNewDatasetBelowAParentNotMounted(t *testing.T) {
+	_, calls := stubRoot(t)
+	t.Setenv("STUB_MOUNTED", "no")
+	for _, can := range []string{"on", "noauto"} {
+		t.Setenv("STUB_CANMOUNT", can)
+		res := runNewDataset(t, "nvme/media", "")
+		if want := "REFUSED: nvme is not mounted, and the new dataset could hide files it holds at /mnt/nvme/media: mount nvme first"; res.Exit != 2 || !strings.Contains(string(res.Stderr), want) || strings.Contains(calls(), "zfs create") {
+			t.Fatalf("canmount=%s: exit %d stderr %s", can, res.Exit, res.Stderr)
+		}
+	}
+	t.Setenv("STUB_CANMOUNT", "off")
+	if res := runNewDataset(t, "nvme/media", ""); res.Exit != 0 || !strings.Contains(calls(), "zfs create nvme/media\n") {
+		t.Fatalf("canmount=off: exit %d stderr %s", res.Exit, res.Stderr)
+	}
+	t.Setenv("STUB_CANMOUNT", "on")
+	t.Setenv("STUB_MOUNTPOINT", "legacy")
+	if res := runNewDataset(t, "nvme/leg", ""); res.Exit != 0 || !strings.Contains(calls(), "zfs create nvme/leg\n") {
+		t.Fatalf("legacy: exit %d stderr %s", res.Exit, res.Stderr)
+	}
+}
+
 // Where the dataset would mount is not guessed: a parent whose mountpoint cannot be read, or a path
 // that cannot be listed, refuses the create.
 func TestNewDatasetRefusesWhatItCannotRead(t *testing.T) {

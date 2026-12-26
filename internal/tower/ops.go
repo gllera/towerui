@@ -442,13 +442,19 @@ func (p DatasetProps) Valid() error {
 // folder of the parent would be there no more until it is unmounted. So a path that is anything but
 // free or an empty folder is refused first, here, where nothing of towerui's comes between the check
 // and the create. The path is the parent's mountpoint, as zfs passes it on ("legacy" and "none"
-// mount nothing). Only the create reads stdin, which has the passphrase. Exit 2 = refused.
+// mount nothing). What a parent that is not mounted holds there cannot be seen, so it is refused too,
+// but for one with canmount=off, which is never mounted. Only the create reads stdin, which has the passphrase. Exit 2 = refused.
 const newDatasetScript = scriptPrelude + `for DS; do :; done
 PDS=${DS%/*}
-mp=$(zfs get -H -o value mountpoint "$PDS" </dev/null) || refuse "could not read where $PDS mounts"
+v=$(zfs get -H -o value mountpoint,mounted,canmount "$PDS" </dev/null) || refuse "could not read where $PDS mounts"
+{ IFS= read -r mp; read -r mnt; read -r can; } <<EOF
+$v
+EOF
 case $mp in
 /*)
 	at=${mp%/}/${DS##*/}
+	[ "$mnt" = yes ] || [ "$can" = off ] ||
+		refuse "$PDS is not mounted, and the new dataset could hide files it holds at $at: mount $PDS first"
 	in=
 	if [ -L "$R$at" ] || { [ -e "$R$at" ] && [ ! -d "$R$at" ]; }; then
 		in=1
