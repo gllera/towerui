@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -105,8 +106,12 @@ func (s *Server) repairFrom(ctx context.Context, st *tower.State) {
 	}
 	for _, proto := range s.dueRepairs(st, now) {
 		want, _ := tower.RenderFolderShares(st, proto, nil)
+		cutOff := ""
+		if proto == "smb" { // a change that could not write the file cut nobody off
+			cutOff = strings.Join(tower.SMBNarrowed(st.Shares.SMBText, want), "/")
+		}
 		cctx, cancel := detach(ctx, 60*time.Second)
-		warn, err := tower.ShareFolder(cctx, s.opt.Runner, proto, "", "", "", st.Shares.Paths.File(proto), "", "", tower.ModeKeep, false, "", "", false, want)
+		warn, err := tower.ShareFolder(cctx, s.opt.Runner, proto, "", "", "", st.Shares.Paths.File(proto), "", "", tower.ModeKeep, false, "", cutOff, false, want)
 		var rejected *tower.CmdError // the script's own exit; a busy lock or a lost link is none
 		var unseen *runner.Unseen
 		switch {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -418,14 +419,14 @@ func ownerID(st *tower.State, owner string) string {
 }
 
 // writeShare applies ch: the share script runs for SMB with the record (ch's holder, key, value
-// and folder, the holder's base (st.MountBase), the mode action, create, the owner and the share
-// whose clients are cut off), then for NFS with the file alone, each file rendered from st with ch
-// applied and written where st's probe read it (an exports file behind the records twice: as
-// recorded, then with ch). A failed SMB run stops there, and the NFS file is left to the sweep; an
-// unshare goes on, as its record may be gone, and the row to try it again from. back undoes the
-// change when Tower rejects its exports (takeBack), and is not used when ch leaves them as they
-// are; nil for an unshare, which nothing undoes. note is what the message and the audit line add:
-// what the runs warn of, "" for nothing.
+// and folder, the holder's base (st.MountBase), the mode action, create, the owner and the shares
+// whose clients are cut off: cutOff, and those the new file gives less of), then for NFS with the
+// file alone, each file rendered from st with ch applied and written where st's probe read it (an
+// exports file behind the records twice: as recorded, then with ch). A failed SMB run stops there,
+// and the NFS file is left to the sweep; an unshare goes on, as its record may be gone, and the row
+// to try it again from. back undoes the change when Tower rejects its exports (takeBack), and is not
+// used when ch leaves them as they are; nil for an unshare, which nothing undoes. note is what the
+// message and the audit line add: what the runs warn of, "" for nothing.
 func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChange, mode string, create bool, owner, cutOff string, back *shareBack) (note string, err error) {
 	base := st.MountBase(ch.Holder)
 	smb, err := tower.RenderFolderShares(st, "smb", &ch)
@@ -447,9 +448,15 @@ func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChan
 	if nfs == nfsWas {
 		back = nil // the exports have nothing of ch: whatever Tower says of them is not its fault
 	}
+	// smbd serves the file, which is behind the records when a change could not write it: whoever lost
+	// access by that one is cut off too.
+	cut := tower.SMBNarrowed(st.Shares.SMBText, smb)
+	if own := ownClients(st, cutOff, smbWas, smb); own != "" && !slices.ContainsFunc(cut, func(n string) bool { return strings.EqualFold(n, own) }) {
+		cut = append(cut, own)
+	}
 	ctx, cancel := detached(r, 120*time.Second)
 	defer cancel()
-	swarn, serr := tower.ShareFolder(ctx, s.opt.Runner, "smb", ch.Holder, ch.Key, ch.Value, st.Shares.Paths.SMB, ch.Folder, base, mode, create, owner, ownClients(st, cutOff, smbWas, smb), false, smb)
+	swarn, serr := tower.ShareFolder(ctx, s.opt.Runner, "smb", ch.Holder, ch.Key, ch.Value, st.Shares.Paths.SMB, ch.Folder, base, mode, create, owner, strings.Join(cut, "/"), false, smb)
 	if serr != nil && (ch.Value != "" || nothingRan(serr)) {
 		return "", serr
 	}

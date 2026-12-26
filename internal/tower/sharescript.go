@@ -19,8 +19,9 @@ const (
 // property), $3 key (the share's name, the property's suffix), $4 value or "" (unshare), $5 the
 // rendered file's path, $6 the folder, $7 the holder's mount point, $8 the mode action (ModeKeep,
 // ModeWritable, ModeRestore), $9 "1" to create a missing folder, $10 the owner as uid:gid for a
-// created folder, $11 for SMB the share whose clients are cut off, or "", $12 for NFS "1" to put the
-// previous file back when exportfs rejects the new one. stdin: the file's text.
+// created folder, $11 for SMB the shares whose clients are cut off, a "/" between two (no name has
+// one), or "", $12 for NFS "1" to put the previous file back when exportfs rejects the new one.
+// stdin: the file's text.
 //
 // Order, with a holder and a value: the path check (walk: the folder is the mount point or below
 // it, no existing component from / is a symlink or not a directory, and none strictly below the
@@ -58,7 +59,7 @@ const (
 // broke off: the previous file is back whoever asked, so the sweep still sees it differ and retries.
 //
 // A reload changes nothing for a client that has the share open: smbd goes on serving it under the
-// old rules, even once the share is gone. So a change that takes access away names the share in
+// old rules, even once the share is gone. So a write that takes access away names its shares in
 // $11, and close-share disconnects its clients once smbd has the new file; one that may still use
 // it connects again by itself. close-denied-share would not do: it leaves a client writing to a
 // share made read-only, and takes everyone off a share with valid users, one user more included
@@ -227,7 +228,13 @@ if [ "$PROTO" = smb ]; then
 	rm -f "$prev"
 	command -v smbcontrol >/dev/null || { echo "DONE: smb shares written to $FILE; there is no Samba to tell"; exit 0; }
 	smbcontrol smbd reload-config >/dev/null 2>&1 || echo "WARN: smbd not reloaded (not running?); it re-reads the file on its next connection" >&2
-	[ -z "$CUTOFF" ] || smbcontrol smbd close-share "$CUTOFF" >/dev/null 2>&1 || echo "WARN: the clients of $CUTOFF are not cut off (smbd not running?)" >&2
+	set -f
+	IFS=/
+	for n in $CUTOFF; do
+		smbcontrol smbd close-share "$n" >/dev/null 2>&1 || echo "WARN: the clients of $n are not cut off (smbd not running?)" >&2
+	done
+	IFS=$oldifs
+	set +f
 else
 	e=$(exportfs -ra 2>&1)
 	rc=$?
@@ -251,10 +258,10 @@ echo "DONE: $PROTO shares written to $FILE"
 `
 
 // ArgvShareFolder runs the folder share script: proto smb|nfs; holder "" for a file-only repair;
-// key the share's name; value "" unshares; file the rendered file's path;
-// folder the shared path and base the holder's mount point; mode ModeKeep, ModeWritable or
-// ModeRestore; create makes a missing folder, owned by owner (uid:gid); cutOff is the SMB share
-// whose clients are disconnected, "" for none; back puts the previous exports file back when
+// key the share's name; value "" unshares; file the rendered file's path; folder the shared path
+// and base the holder's mount point; mode ModeKeep, ModeWritable or ModeRestore; create makes a
+// missing folder, owned by owner (uid:gid); cutOff is the SMB shares whose clients are
+// disconnected, a "/" between two, "" for none; back puts the previous exports file back when
 // exportfs rejects the new one.
 func ArgvShareFolder(proto, holder, key, value, file, folder, base, mode string, create bool, owner, cutOff string, back bool) []string {
 	flag := func(b bool) string {

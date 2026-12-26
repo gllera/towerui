@@ -91,6 +91,60 @@ func SMBSection(text, name string) string {
 	return ""
 }
 
+// reSMBAnySection matches a section of the SMB file as a person may have written it too: its name and
+// its lines are the groups.
+var reSMBAnySection = regexp.MustCompile(`(?m)^[ \t]*\[([^\]\n]+)\].*\n((?:[ \t]*[^\[\s].*\n|[ \t]*\n)*)`)
+
+// SMBNarrowed names the sections of before, the SMB file smbd serves, that after gives less of: gone,
+// read or written by fewer people, on another folder or as another owner. smbd goes on serving their
+// clients under before.
+func SMBNarrowed(before, after string) []string {
+	var out []string
+	for _, m := range reSMBAnySection.FindAllStringSubmatch(before+"\n", -1) {
+		is := reSMBAnySection.FindStringSubmatch(SMBSection(after, m[1]))
+		if is == nil {
+			out = append(out, m[1])
+			continue
+		}
+		was, wasFor, known := readSMB(m[2])
+		now, nowFor, _ := readSMB(is[2])
+		if m[2] != is[2] && !known || wasFor != nowFor || was.Narrows(&now) {
+			out = append(out, m[1])
+		}
+	}
+	return out
+}
+
+// readSMB reads the lines renderSMB wrote for a share back: who has access, and the folder, the user
+// and the group the access is to. known is false when there is a line renderSMB does not write,
+// which may give more than the rest says.
+func readSMB(lines string) (s SMBShare, what [3]string, known bool) {
+	known = true
+	opt := map[string]string{}
+	for line := range strings.Lines(lines) {
+		k, v, _ := strings.Cut(line, "=")
+		switch k = strings.TrimSpace(k); k {
+		case "path", "comment", "browseable", "force user", "force group", "guest ok", "read only", "valid users", "write list":
+			opt[k] = strings.TrimSpace(v)
+		default:
+			known = known && (k == "" || k[0] == '#' || k[0] == ';')
+		}
+	}
+	s.Users, s.Readers = strings.Fields(opt["write list"]), strings.Fields(opt["valid users"])
+	switch {
+	case opt["guest ok"] != "yes":
+		s.Access = "users"
+		if opt["read only"] == "no" { // every member writes, and no write list says so
+			s.Users = s.Readers
+		}
+	case opt["read only"] == "no":
+		s.Access = "guest-rw"
+	default:
+		s.Access = "guest-ro"
+	}
+	return s, [3]string{opt["path"], opt["force user"], opt["force group"]}, known
+}
+
 // poolToCome is true for a folder on a pool that has no filesystem mounted, and imported when the
 // pool's datasets, and so its records, are read all the same. towerOS imports hdd in the background
 // of a boot, then mounts it.

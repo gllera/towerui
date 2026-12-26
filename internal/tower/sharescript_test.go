@@ -689,7 +689,7 @@ func TestShareFolderUnshareKeepDropsMode(t *testing.T) {
 // warning.
 func TestShareFolderCutsClientsOff(t *testing.T) {
 	root, calls := stubRoot(t)
-	mustWrite(t, filepath.Join(root, "mnt/hdd/tank/.keep"), "")
+	mustWrite(t, filepath.Join(root, "mnt/hdd/tank/a file"), "") // which a * would match
 	run := func(cutOff string) runner.Result {
 		t.Helper()
 		argv := tower.ArgvShareFolder("smb", "hdd/tank", "tank", "", tower.DefaultSMBFile, "/mnt/hdd/tank", "/mnt/hdd/tank", tower.ModeRestore, false, "", cutOff, false)
@@ -705,6 +705,8 @@ func TestShareFolderCutsClientsOff(t *testing.T) {
 	}
 	run("Tank")
 	inOrder(t, calls(), "smbcontrol smbd reload-config\n", "smbcontrol smbd reload-config\n", "smbcontrol smbd close-share Tank\n")
+	run("*/My Share")
+	inOrder(t, calls(), "smbcontrol smbd close-share Tank\n", "smbcontrol smbd reload-config\n", "smbcontrol smbd close-share *\n", "smbcontrol smbd close-share My Share\n")
 	t.Setenv("STUB_FAIL", "smbcontrol:smbd")
 	if res := run("Tank"); !strings.Contains(string(res.Stderr), "WARN: smbd not reloaded") {
 		t.Fatalf("stderr %s", res.Stderr)

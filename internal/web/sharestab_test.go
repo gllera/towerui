@@ -880,6 +880,61 @@ func TestSharesCutOffWhoLosesAccess(t *testing.T) {
 	}
 }
 
+// A change whose SMB file could not be written leaves the file, and the clients, as they were, with
+// the record changed already. The write that brings the file up to the records cuts them off then:
+// the same change saved again, a change of another share, or the sweep. A file that only gives less
+// than the records cuts nobody off.
+func TestSharesCutOffWhomTheFileStillServes(t *testing.T) {
+	const (
+		rw   = "\tguest ok = yes\n\tread only = no\n"
+		tank = "[tank]\n\tpath = /mnt/hdd/tank\n\tforce user = nobody\n\tforce group = users\n"
+	)
+	served := strings.Replace(nfsUp, tank+"\tguest ok = yes\n\tread only = yes\n\twrite list = studio\n", tank+rw, 1)
+	fewer := strings.Replace(nfsUp, "\twrite list = studio\n", "", 1)
+	again := url.Values{"holder": {"hdd/tank"}, "key": {"tank"}, "smb_on": {"1"}, "access": {"guest-ro"}, "users": {"studio"}, "browseable": {"1"},
+		"nfs_on": {"1"}, "nfs_access": {"rw"}, "clients": {"192.0.2.0/24"}}
+	other := url.Values{"holder": {"hdd/studio"}, "key": {"frames"}, "smb_on": {"1"}, "access": {"guest-rw"}, "browseable": {"1"}, "comment": {"x"}}
+	unshared := strings.Replace(towertest.ShareRecordsOut, strings.SplitAfter(towertest.ShareRecordsOut, "\n")[0], "", 1)
+	for name, c := range map[string]struct {
+		probe, records, path string // no path: the sweep
+		form                 url.Values
+		cutOff               string
+	}{
+		"made read-only, saved again":            {served, towertest.ShareRecordsOut, "/shares/edit", again, "tank"},
+		"made read-only, another share changed":  {served, towertest.ShareRecordsOut, "/shares/edit", other, "tank"},
+		"made read-only, both cut off":           {served, towertest.ShareRecordsOut, "/shares/unshare", url.Values{"holder": {"hdd/studio"}, "key": {"frames"}}, "Frames/tank"},
+		"made read-only, then the sweep":         {served, towertest.ShareRecordsOut, "", nil, "tank"},
+		"unshared, another share changed":        {nfsUp, unshared, "/shares/edit", other, "tank"},
+		"unshared, then the sweep":               {nfsUp, unshared, "", nil, "tank"},
+		"one more writer, saved again":           {fewer, towertest.ShareRecordsOut, "/shares/edit", again, ""},
+		"one more writer, then the sweep":        {fewer, towertest.ShareRecordsOut, "", nil, ""},
+		"the file has what the records have now": {nfsUp, towertest.ShareRecordsOut, "/shares/edit", again, ""},
+	} {
+		ts := newTestServer(t)
+		ts.fake.Set(runner.Result{Stdout: []byte(c.records)}, tower.ArgvShareRecords...)
+		allFoldersThere(ts)
+		setProbe(ts, c.probe)
+		answerScript(ts, "towerui-share", runner.Result{})
+		if c.path == "" {
+			ts.repairOnce(context.Background())
+		} else if w := ts.do("POST", c.path, c.form, true); errOf(t, w) != "" {
+			t.Fatalf("%s: %q", name, errShown(t, w))
+		}
+		got := shareScripts(ts)
+		if len(got) == 0 || got[0][8] != "smb" {
+			t.Fatalf("%s: runs %q", name, shownCalls(got))
+		}
+		if cut := got[0][len(got[0])-2]; cut != c.cutOff {
+			t.Errorf("%s: cuts off the clients of %q, want %q", name, cut, c.cutOff)
+		}
+		for _, argv := range got[1:] {
+			if argv[8] == "nfs" && argv[len(argv)-2] != "" {
+				t.Errorf("%s: an NFS run cuts off the clients of %q", name, argv[len(argv)-2])
+			}
+		}
+	}
+}
+
 // A record may have the name of a share that is served by another record, or by towerOS's own
 // smb.conf: nobody is connected to it, and a change of it leaves the clients of that name alone. The
 // record that is served still cuts them off, though the other takes the name over.
@@ -1419,7 +1474,7 @@ func TestSweepBacksOffARejectedRender(t *testing.T) {
 		t.Fatalf("not retried RepairRetry after the failure, or the repeat audited (%d audits)", audits(ts, failed))
 	}
 	// The records change the render: it is written at once, its failure audited, and then held.
-	recordsB := strings.Replace(towertest.ShareRecordsOut, "smb=guest-rw", "smb=guest-ro", 1)
+	recordsB := strings.Replace(towertest.ShareRecordsOut, "smb=guest-rw", "smb=guest-rw comment=x", 1)
 	ts.fake.Set(runner.Result{Stdout: []byte(recordsB)}, tower.ArgvShareRecords...)
 	if w, _ := repairAt(ts, smb, RepairRetry+time.Minute); w != 1 || audits(ts, failed) != 2 {
 		t.Fatal("a changed render was not written at once, or its failure not audited")
@@ -1592,7 +1647,7 @@ func TestSharesNewBeforeThePoolAtBoot(t *testing.T) {
 func TestSweepNoLoopOnMissingFolder(t *testing.T) {
 	ts := newTestServer(t)
 	setFolders(ts, "missing /mnt/hdd/studio/Gallery Frames\ndir /mnt/hdd/tank\n")
-	smb := folderArgv("smb", "", "", "", "", "", tower.ModeKeep, false, "")
+	smb := cuttingOff(folderArgv("smb", "", "", "", "", "", tower.ModeKeep, false, ""), "Frames")
 	ts.fake.Set(runner.Result{}, smb...)
 	ts.repairOnce(context.Background())
 	written := string(ts.fake.Stdin(smb...))
