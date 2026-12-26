@@ -18,7 +18,7 @@ import (
 
 // stubRoot sets up a fake Tower under a temp dir: stub virsh/zfs/udevadm on PATH, TOWERUI_R as the
 // path root, STUB_LOG for the call log, the pools and hdd/tank and hdd/studio as the only mount
-// points. It returns the root and a reader of the log.
+// points (addMount adds to the kernel's own list of them). It returns the root and a reader of the log.
 func stubRoot(t *testing.T) (root string, calls func() string) {
 	t.Helper()
 	root = t.TempDir()
@@ -38,11 +38,38 @@ func stubRoot(t *testing.T) (root string, calls func() string) {
 	t.Setenv("STUB_XML", "")
 	t.Setenv("STUB_MOUNTPOINTS", "/mnt/hdd|/mnt/nvme|/mnt/hdd/tank|/mnt/hdd/studio") // the pools and the holders the share tests use
 	t.Setenv("STUB_HOOK", "")
+	mustWrite(t, filepath.Join(root, "proc/self/mountinfo"), "1 1 0:2 / / rw - rootfs none rw\n")
 	mustWrite(t, filepath.Join(root, "usr/share/OVMF/OVMF_VARS.fd"), "VARS-TEMPLATE")
 	if err := os.MkdirAll(filepath.Join(root, "etc/libvirt/qemu/nvram"), 0o700); err != nil { // libvirt's, exists on Tower
 		t.Fatal(err)
 	}
 	return root, func() string { b, _ := os.ReadFile(log); return string(b) }
+}
+
+// mountLine is the line of /proc/self/mountinfo for source (its folder dir, "/" for all of it) mounted at
+// at, below the fake Tower's root: the kernel writes a space in either as \040.
+func mountLine(t *testing.T, root, source, dir, at string) string {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	esc := func(s string) string { return strings.ReplaceAll(s, " ", `\040`) }
+	return "99 25 0:51 " + esc(dir) + " " + root + "/" + esc(at) + " rw,relatime shared:9 - zfs " + esc(source) + " rw,xattr,posixacl\n"
+}
+
+// addMount mounts source at at on the fake Tower, a folder with one file in it.
+func addMount(t *testing.T, root, source, dir, at string) {
+	t.Helper()
+	mustWrite(t, filepath.Join(root, at, "film.mkv"), "precious")
+	f, err := os.OpenFile(filepath.Join(root, "proc/self/mountinfo"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString(mountLine(t, root, source, dir, at)); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func mustWrite(t *testing.T, path, content string) {
@@ -81,7 +108,7 @@ func inOrder(t *testing.T, hay string, needles ...string) {
 const blankXML = "<domain type='kvm'>\n  <name>ui-test</name>\n  <memory unit='GiB'>1</memory>\n</domain>\n"
 
 func TestArgvCreateVMShape(t *testing.T) {
-	c := tower.CreateSpec{Name: "ui-test", Bytes: 1 << 30, Encrypt: true, ISO: "/mnt/hdd/isos/u.iso", XML: blankXML, Passphrase: "pw"}
+	c := tower.CreateSpec{Name: "ui-test", Bytes: 1 << 30, Encrypt: true, ISO: "/mnt/hdd/isos/u.iso", XML: blankXML, Passphrase: "hunter2"}
 	argv := tower.ArgvCreateVM(c)
 	if argv[0] != "sh" || argv[1] != "-c" || argv[3] != "towerui-create" || !slices.Equal(argv[4:], []string{"ui-test", "1073741824", "1", "/mnt/hdd/isos/u.iso", "new"}) {
 		t.Fatalf("argv %q", argv)
@@ -90,11 +117,11 @@ func TestArgvCreateVMShape(t *testing.T) {
 		t.Fatalf("existing disk argv %q", argv[4:])
 	}
 	for _, a := range argv {
-		if strings.Contains(a, "pw") || strings.Contains(a, "<domain") {
+		if strings.Contains(a, "hunter2") || strings.Contains(a, "<domain") {
 			t.Fatalf("secret or XML in argv: %q", a)
 		}
 	}
-	if got := string(tower.CreateStdin(c)); got != "pw\n"+blankXML {
+	if got := string(tower.CreateStdin(c)); got != "hunter2\n"+blankXML {
 		t.Fatalf("stdin %q", got)
 	}
 	c.Encrypt = false
@@ -859,9 +886,9 @@ func TestDeleteTailStopsAtEachStep(t *testing.T) {
 	}{
 		{"virsh:undefine", "virsh undefine old", "stub: virsh undefine failed", nil, []string{oldNV, oldTPM, oldDir}, "virsh undefine", "zfs destroy"},
 		{"rm:-f:ROOT/" + oldNV, "rm -f /" + oldNV, "stub: rm -f failed", nil, []string{oldNV, oldTPM, oldDir}, "rm -f", "zfs destroy"},
-		{"rm:-rf:ROOT/" + oldTPM, "rm -rf /" + oldTPM, "stub: rm -rf failed", []string{oldNV}, []string{oldTPM, oldDir}, "rm -rf ROOT/" + oldTPM, "zfs destroy"},
-		{"zfs:destroy", "zfs destroy -r nvme/vms/old", "stub: zfs destroy failed", []string{oldNV, oldTPM}, []string{oldDir}, "zfs destroy", "rm -rf ROOT/" + oldDir},
-		{"rm:-rf:ROOT/" + oldDir, "rm -rf /" + oldDir, "stub: rm -rf failed", []string{oldNV, oldTPM}, []string{oldDir}, "rm -rf ROOT/" + oldDir, ""},
+		{"rm:-rf:ROOT/" + oldTPM, "rm -rf /" + oldTPM, "stub: rm -rf failed", []string{oldNV}, []string{oldTPM, oldDir}, "rm -rf --one-file-system --preserve-root=all ROOT/" + oldTPM, "zfs destroy"},
+		{"zfs:destroy", "zfs destroy -r nvme/vms/old", "stub: zfs destroy failed", []string{oldNV, oldTPM}, []string{oldDir}, "zfs destroy", "rm -rf --one-file-system --preserve-root=all ROOT/" + oldDir},
+		{"rm:-rf:ROOT/" + oldDir, "rm -rf /" + oldDir, "stub: rm -rf failed", []string{oldNV, oldTPM}, []string{oldDir}, "rm -rf --one-file-system --preserve-root=all ROOT/" + oldDir, ""},
 	} {
 		t.Run(c.step, func(t *testing.T) {
 			root, calls := deleteTailRoot(t)
@@ -937,6 +964,146 @@ func TestDeleteTailWithoutADataset(t *testing.T) {
 		t.Fatalf("the list failed too: exit %d stderr %s", res.Exit, res.Stderr)
 	}
 	still(t, root, oldDir)
+}
+
+// Whatever is mounted at the VM's directory or in it, but for the VM's own datasets, is not the VM's:
+// the delete refuses before it undefines anything, dataset of its own or not, and says what it is.
+func TestDeleteTailRefusesAForeignMount(t *testing.T) {
+	for name, c := range map[string]struct {
+		vm, source, dir, at string
+		want                string
+	}{
+		"a dataset below":              {"old", "nvme/films", "/", oldDir + "/films", "nvme/films is mounted at /" + oldDir + "/films"},
+		"a dataset deep below":         {"old", "hdd/tank", "/", oldDir + "/a/b/c", "hdd/tank is mounted at /" + oldDir + "/a/b/c"},
+		"a dataset on it":              {"old", "nvme/films", "/", oldDir, "nvme/films is mounted at /" + oldDir},
+		"a dataset with a space":       {"old", "nvme/my films", "/", oldDir + "/my films", "nvme/my films is mounted at /" + oldDir + "/my films"},
+		"below a VM with a space":      {"Desktop 11", "nvme/films", "/", "mnt/nvme/vms/Desktop 11/films", "nvme/films is mounted at /mnt/nvme/vms/Desktop 11/films"},
+		"a folder of another dataset":  {"old", "nvme", "/data", oldDir + "/data", "nvme is mounted at /" + oldDir + "/data"},
+		"a folder of its own dataset":  {"old", "nvme/vms/old", "/x", oldDir + "/y", "nvme/vms/old is mounted at /" + oldDir + "/y"},
+		"a VM's whose name starts so":  {"old", "nvme/vms/old.v2", "/", oldDir + "/v2", "nvme/vms/old.v2 is mounted at /" + oldDir + "/v2"},
+		"a dataset on its TPM's state": {"old", "nvme/films", "/", oldTPM, "nvme/films is mounted at /" + oldTPM},
+	} {
+		for _, datasets := range []string{"nvme/vms", "nvme/vms|nvme/vms/" + c.vm} {
+			t.Run(name+", datasets "+datasets, func(t *testing.T) {
+				root, calls := deleteTailRoot(t)
+				t.Setenv("STUB_DOMAINS", c.vm)
+				t.Setenv("STUB_DATASETS", datasets)
+				if datasets == "nvme/vms" {
+					t.Setenv("STUB_FAIL", "zfs:destroy")
+				}
+				addMount(t, root, c.source, c.dir, c.at)
+				res, err := runner.Local{}.Run(context.Background(), tower.ArgvDeleteTail(c.vm, oldUUID, false), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := strings.ReplaceAll(string(res.Stderr), root, ""); res.Exit != 2 || !strings.HasPrefix(got, "REFUSED: "+c.want+":") || len(res.Stdout) != 0 {
+					t.Errorf("exit %d stderr %q stdout %q", res.Exit, got, res.Stdout)
+				}
+				if strings.Contains(calls(), "undefine") || strings.Contains(calls(), "destroy") {
+					t.Errorf("calls:\n%s", calls())
+				}
+				still(t, root, c.at+"/film.mkv")
+			})
+		}
+	}
+
+	root, _ := deleteTailRoot(t)
+	if err := os.Remove(filepath.Join(root, "proc/self/mountinfo")); err != nil {
+		t.Fatal(err)
+	}
+	if res := runDeleteTail(t); res.Exit != 2 || !strings.Contains(string(res.Stderr), "cannot read Tower's mounts") {
+		t.Errorf("mounts unread: exit %d stderr %q", res.Exit, res.Stderr)
+	}
+	still(t, root, oldNV, oldTPM, oldDir)
+}
+
+// The VM's own mounts, its datasets' and their snapshots', stand in no delete's way: the destroy
+// takes them. Nor does what is mounted beside its directory.
+func TestDeleteTailWithItsOwnMounts(t *testing.T) {
+	root, _ := deleteTailRoot(t)
+	for at, source := range map[string]string{oldDir: "nvme/vms/old", oldDir + "/data": "nvme/vms/old/data", oldDir + "/.zfs/snapshot/ui-1": "nvme/vms/old@ui-1",
+		"mnt/nvme/vms/old.v2": "nvme/vms/old.v2", "mnt/nvme/films": "nvme/films"} {
+		addMount(t, root, source, "/", at)
+	}
+	t.Setenv("STUB_HOOK", "zfs:destroy") // which unmounts them
+	t.Setenv("STUB_HOOK_CMD", "sed -i '/vms.old[ /]/d' '"+filepath.Join(root, "proc/self/mountinfo")+"'")
+	if res := runDeleteTail(t); res.Exit != 0 {
+		t.Fatalf("exit %d stderr %s", res.Exit, res.Stderr)
+	}
+	gone(t, root, oldDir)
+	still(t, root, "mnt/nvme/vms/old.v2/film.mkv", "mnt/nvme/films/film.mkv")
+}
+
+// A dataset mounted there once the VM is undefined stops the removal of the directory: its files stay.
+func TestDeleteTailStopsAtAMountMadeMeanwhile(t *testing.T) {
+	root, _ := deleteTailRoot(t)
+	mustWrite(t, filepath.Join(root, oldDir, "films/film.mkv"), "precious")
+	t.Setenv("STUB_HOOK", "zfs:destroy")
+	t.Setenv("STUB_HOOK_CMD", "printf '%s' '"+mountLine(t, root, "nvme/films", "/", oldDir+"/films")+"' >> '"+filepath.Join(root, "proc/self/mountinfo")+"'")
+	res := runDeleteTail(t)
+	if got := strings.ReplaceAll(string(res.Stderr), root, ""); res.Exit != 1 || !strings.HasPrefix(got, "FAILED at rm -rf /"+oldDir+": nvme/films is mounted at /"+oldDir+"/films") {
+		t.Errorf("exit %d stderr %q", res.Exit, got)
+	}
+	still(t, root, oldDir+"/films/film.mkv")
+}
+
+// A directory that is a link is removed as one: what it leads to stays.
+func TestDeleteTailRemovesALinkNotItsTarget(t *testing.T) {
+	root, _ := deleteTailRoot(t)
+	mustWrite(t, filepath.Join(root, "mnt/hdd/films/film.mkv"), "precious")
+	if err := os.RemoveAll(filepath.Join(root, oldDir)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "mnt/hdd/films"), filepath.Join(root, oldDir)); err != nil {
+		t.Fatal(err)
+	}
+	if res := runDeleteTail(t); res.Exit != 0 {
+		t.Fatalf("exit %d stderr %s", res.Exit, res.Stderr)
+	}
+	gone(t, root, oldDir)
+	still(t, root, "mnt/hdd/films/film.mkv")
+}
+
+// The undos remove no more than the delete does: with a dataset mounted in the new VM's directory
+// meanwhile, its files stay and the report says why the directory does.
+func TestUndoStopsAtAForeignMount(t *testing.T) {
+	const newDir = "mnt/nvme/vms/puck-next"
+	mount := func(t *testing.T, root string) { // while the script waits for the new zvol's node
+		mustWrite(t, filepath.Join(root, "film.mkv"), "precious")
+		at := filepath.Join(root, newDir, "films")
+		t.Setenv("STUB_HOOK", "udevadm:settle")
+		t.Setenv("STUB_HOOK_CMD", "mkdir -p '"+at+"' && cp '"+root+"/film.mkv' '"+at+"' && printf '%s' '"+mountLine(t, root, "nvme/films", "/", newDir+"/films")+"' >> '"+filepath.Join(root, "proc/self/mountinfo")+"'")
+	}
+	const want = "rm -rf /" + newDir + " FAILED (nvme/films is mounted at /" + newDir + "/films"
+
+	root, _ := stubRoot(t)
+	mount(t, root)
+	t.Setenv("STUB_FAIL", "virsh:define")
+	res, _ := runCreate(t, root, tower.CreateSpec{Name: "puck-next", Bytes: 1 << 30, XML: copyXML})
+	if got := strings.ReplaceAll(string(res.Stderr), root, ""); res.Exit != 1 || !strings.Contains(got, want) {
+		t.Errorf("create: exit %d stderr %q", res.Exit, got)
+	}
+	still(t, root, newDir+"/films/film.mkv")
+
+	root, _ = stubRoot(t)
+	mount(t, root)
+	mustWrite(t, filepath.Join(root, "etc/libvirt/qemu/nvram/puck_VARS.fd"), "PUCK-VARS")
+	t.Setenv("STUB_DOMAINS", "puck")
+	t.Setenv("STUB_DATASETS", "nvme/vms/puck/disk0")
+	t.Setenv("STUB_FAIL", "virsh:define")
+	res, _ = runCopy(t, root, copyArgs(false))
+	if got := strings.ReplaceAll(string(res.Stderr), root, ""); res.Exit != 1 || !strings.Contains(got, want) {
+		t.Errorf("copy: exit %d stderr %q", res.Exit, got)
+	}
+	still(t, root, newDir+"/films/film.mkv")
+
+	root, calls := deleteTailRoot(t)
+	addMount(t, root, "nvme/films", "/", oldDir+"/films")
+	res, _ = runner.Local{}.Run(context.Background(), tower.ArgvUndoCreate("old", false), nil)
+	if got := strings.ReplaceAll(string(res.Stderr), root, ""); res.Exit != 2 || !strings.HasPrefix(got, "REFUSED: nvme/films is mounted at /"+oldDir+"/films") || strings.Contains(calls(), "undefine") {
+		t.Errorf("undo of a create: exit %d stderr %q calls %s", res.Exit, got, calls())
+	}
+	still(t, root, oldDir+"/films/film.mkv")
 }
 
 // holdBackupLock holds tower-vm-backup's lock on the fake Tower at root, as a nightly backup does

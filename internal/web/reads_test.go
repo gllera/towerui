@@ -13,8 +13,8 @@ import (
 // Each read asks Tower for what its page or sweep uses, counted on the towertest scene (4 VMs, two
 // folder shares): the idle sweep reads the datasets, the mounts and the shares, and adds the VMs
 // (virsh list and 2 per VM) only while some encryption root's key is loaded; the overview reads the
-// host, the pools, the datasets, the VMs and the boot stick; the Shares tab the shares, with the datasets and the
-// mounts their folders need; Updates the host line, the listing and the boot stick; New VM the ISO directory
+// host, the pools, the datasets, the mounts, the VMs and the boot stick; the Shares tab the shares, with the
+// datasets and the mounts their folders need; Updates the host line, the listing and the boot stick; New VM the ISO directory
 // alone; Storage everything.
 func TestReadsPerPageAndSweep(t *testing.T) {
 	all := towertest.NewFake()
@@ -33,7 +33,7 @@ func TestReadsPerPageAndSweep(t *testing.T) {
 	}{
 		{"idle sweep", false, sweep, 5},
 		{"sweep, a key loaded", true, sweep, 5 + 1 + 2*4},
-		{"overview", false, get("/"), 14},
+		{"overview", false, get("/"), 15},
 		{"shares", false, get("/shares"), 5},
 		{"storage", false, get("/storage"), len(all.Calls())},
 		{"updates", false, get("/updates"), 3},

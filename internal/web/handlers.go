@@ -58,7 +58,7 @@ func (s *Server) routes(handle func(string, http.HandlerFunc)) {
 
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	stick := s.readStick(r.Context())
-	st, _ := s.stateFor(r.Context(), tower.SecHost|tower.SecPools|tower.SecDatasets|tower.SecVMs)
+	st, _ := s.stateFor(r.Context(), tower.SecHost|tower.SecPools|tower.SecDatasets|tower.SecMounts|tower.SecVMs) // the mounts for Delete
 	read := <-stick
 	d := overviewData{Notice: s.goingText(st)}
 	if st != nil {

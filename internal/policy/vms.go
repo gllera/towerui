@@ -316,15 +316,16 @@ func isDisk(p tower.HostPath) bool { return p.Kind == "disk" }
 // CanDelete: a shut-off, unprotected VM whose disks all live in its own nvme/vms/<name>, which no
 // other VM uses (a disk, a shared folder or a boot file there), nor may use: another VM with a
 // path towerui cannot place (a /dev/zd32 could be the very zvol) stops it. Everything under that
-// dataset goes, protected snapshots included.
+// dataset goes, protected snapshots included, and the VM's directory, so a dataset from elsewhere that
+// is mounted in there, or would be by its mountpoint property, stops it too.
 //
 // SAFETY: [VM-7, VM-8] Delete needs the VM shut off, every disk in its own tree (nvme/vms/<name>),
-// no other VM using that tree and none with a disk or path towerui cannot place, and removes the
-// definition, NVRAM, TPM state and everything under nvme/vms/<name>; [vms] protected names VMs that
-// are never deleted from the UI. (The typed name and that no snapshot under nvme/vms/<name> is held
-// are the handler's, the re-check on Tower that the VM is shut off is tower.ArgvDeleteTail's script;
-// that its <nvram> and any <varstore> are its own is this function's own, which docs/SAFETY.md does
-// not spell out.)
+// no other VM using that tree, none with a disk or path towerui cannot place and no other dataset
+// mounted in the VM's directory, and removes the definition, NVRAM, TPM state and everything under
+// nvme/vms/<name>; [vms] protected names VMs that are never deleted from the UI. (The typed name and
+// that no snapshot under nvme/vms/<name> is held are the handler's, the re-check on Tower that the VM
+// is shut off and nothing else is mounted there is tower.ArgvDeleteTail's script; that its <nvram>
+// and any <varstore> are its own is this function's own, which docs/SAFETY.md does not spell out.)
 func CanDelete(st *tower.State, name string, protected []string) error {
 	vm, err := vmOrRefuse(st, name)
 	if err != nil {
@@ -333,11 +334,19 @@ func CanDelete(st *tower.State, name string, protected []string) error {
 	if IsProtectedVM(name, protected) {
 		return refuseProtected(name)
 	}
-	if err := partial(st, true, "vms", "datasets"); err != nil {
+	if err := partial(st, true, "vms", "datasets", "mounts"); err != nil {
 		return err
 	}
 	if vm.Active() {
 		return refuse("%s is %s; shut it off before deleting it", name, vm.State)
+	}
+	home, dir := tower.VMDataset(name), tower.VMDir(name)
+	for _, d := range st.Datasets {
+		for _, p := range []string{d.MountedOn, d.Mountpoint} { // one not mounted now may be by then
+			if tower.Within(p, dir) && !tower.Within(d.Name, home) {
+				return refuse("%s mounts at %s, in %s, which goes with %s; give it another mountpoint first", d.Name, p, dir, name)
+			}
+		}
 	}
 	// undefine --nvram removes the file <nvram> names: it must be this VM's own
 	if vm.NVRAM != "" && vm.NVRAM != tower.NVRAMPath(name) {
@@ -348,7 +357,6 @@ func CanDelete(st *tower.State, name string, protected []string) error {
 		return refuse("%s's <varstore> is %s, not its own (%s): undefine --nvram would delete it; change it by hand on Tower (virsh edit)",
 			name, vm.Varstore, tower.NVRAMPath(name))
 	}
-	home := tower.VMDataset(name)
 	for _, src := range vm.DiskSources() {
 		if !tower.Within(st.DiskDataset(src), home) {
 			return refuse("%s's disk %s is outside %s; remove it in the XML editor first", name, src, home)
@@ -365,7 +373,6 @@ func CanDelete(st *tower.State, name string, protected []string) error {
 		return refuse("%s's %s uses %s; remove it in the XML editor first", o, uses[0], home)
 	}
 	// with no dataset at home, its directory is a plain one on the dataset above, and goes all the same
-	dir := tower.VMDir(name)
 	for _, o := range st.VMs {
 		if o.Name == name {
 			continue

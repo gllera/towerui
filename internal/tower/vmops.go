@@ -39,6 +39,31 @@ destroy_ds() { # DS: zfs destroy -r, retried while the zvol is still busy; one t
 		sleep "$RETRY"
 	done
 }
+only_mounts_of() { # DS DIR: nothing is mounted at DIR or below it but DS, what is below DS and their snapshots; else $mnt says what is. DS may be empty
+	mnt="cannot read Tower's mounts (/proc/self/mountinfo)"
+	[ -r "$R/proc/self/mountinfo" ] || return 1
+	[ -e "${2%/*}" ] || { mnt=; return 0; }
+	_dir=$(cd "${2%/*}" && pwd -P) || return 1
+	# as the kernel writes them there: no symlink in a path, and a space as \040
+	_dir=$(printf '%s/%s' "${_dir%/}" "${2##*/}" | sed 's/ /\\040/g')
+	_ds=$(printf '%s' "$1" | sed 's/ /\\040/g')
+	_n=0
+	while read -r _ _ _ _root _at _rest; do
+		_n=1
+		case $_at in "$_dir" | "$_dir"/*) ;; *) continue ;; esac
+		_src=${_rest#* - * } _src=${_src%% *}
+		# a folder of DS mounted somewhere (its root is not /) is no mount zfs undoes
+		[ -z "$_ds" ] || [ "$_root" != / ] || case $_src in "$_ds" | "$_ds"/* | "$_ds"@*) continue ;; esac
+		mnt="$(printf '%s is mounted at %s' "$_src" "$_at" | sed 's/\\040/ /g'): unmount it, or give it another mountpoint, first"
+		return 1
+	done < "$R/proc/self/mountinfo"
+	[ "$_n" = 1 ] || return 1
+	mnt=
+}
+rm_tree() { # DIR: rm -rf, never into what is mounted at DIR or below it, whose files are not the VM's; $e says why not
+	only_mounts_of "" "$1" || { e=$mnt; return 1; }
+	e=$(rm -rf --one-file-system --preserve-root=all "$1" 2>&1)
+}
 wait_dev() { # DEV: up to 30 s for udev to make the zvol node
 	_i=0
 	while [ "$_i" -lt 30 ]; do
@@ -99,9 +124,8 @@ undo() {
 	rm -f "$KF"
 	if [ "$DISK" = existing ]; then
 		rm -f "$dir/create.xml"
-	else
-		[ "$stage" -ge 1 ] && { destroy_ds "$ds" || u="$u; zfs destroy -r $ds FAILED"; }
-		rm -rf "$dir"
+	elif [ "$stage" -ge 1 ]; then
+		if destroy_ds "$ds"; then rm_tree "$dir" || u="$u; rm -rf $dir FAILED ($e)"; else u="$u; zfs destroy -r $ds FAILED"; fi
 	fi
 	if [ -n "$u" ]; then u=${u#; }; elif [ "$DISK" = existing ]; then u="nothing defined, $zv kept"; elif [ "$stage" -ge 1 ]; then u="nothing defined, $ds destroyed"; else u="nothing created"; fi
 	logl "$VM CREATE FAILED $1 (undone: $u)"
@@ -170,6 +194,7 @@ trap '' HUP PIPE
 fail() { logl "$VM CREATE UNDO FAILED: $1"; echo "FAILED: $1" >&2; exit 1; }
 state=$(virsh domstate "$VM")
 [ "$state" = "shut off" ] || refuse "$VM is not shut off${state:+ ($state)}"
+[ "$DISK" = existing ] || only_mounts_of "$ds" "$dir" || refuse "$mnt"
 e=$(virsh undefine --nvram "$VM" 2>&1 >/dev/null) || fail "virsh undefine $VM: $e"
 rm -f "$R$nv" || fail "rm -f $nv"
 if [ "$DISK" = existing ]; then
@@ -177,7 +202,7 @@ if [ "$DISK" = existing ]; then
 	u="$ds/disk0 kept"
 else
 	destroy_ds "$ds" || fail "zfs destroy -r $ds"
-	rm -rf "$dir" || fail "rm -rf $dir"
+	rm_tree "$dir" || fail "rm -rf $dir: $e"
 	u="$ds destroyed"
 fi
 logl "$VM CREATE UNDONE ($u)"
@@ -259,11 +284,12 @@ undo() {
 			virsh undefine --nvram --tpm "$VM" >/dev/null 2>&1 || u="$u; virsh undefine $VM FAILED"
 		fi
 		rm -f "$R$nv"
-		[ -z "$SUUID" ] || rm -rf "${TPM:?}/$UUID"
+		[ -z "$SUUID" ] || rm_tree "$TPM/$UUID" || u="$u; rm -rf $TPM/$UUID FAILED ($e)"
 	fi
-	[ "$stage" -ge 2 ] && { destroy_ds "$ds" || u="$u; zfs destroy -r $ds FAILED"; }
+	if [ "$stage" -ge 2 ]; then
+		if destroy_ds "$ds"; then rm_tree "$dir" || u="$u; rm -rf $dir FAILED ($e)"; else u="$u; zfs destroy -r $ds FAILED"; fi
+	fi
 	[ "$stage" -ge 1 ] && { zfs destroy "$SDS@$SNAP" 2>/dev/null || u="$u; zfs destroy $SDS@$SNAP FAILED"; }
-	rm -rf "$dir"
 	if [ -n "$u" ]; then u=${u#; }; else u="nothing defined, $ds and $SDS@$SNAP destroyed"; fi
 	logl "$VM COPY FAILED $1 (undone: $u)"
 	echo "FAILED: $1; undone: $u" >&2
@@ -411,9 +437,10 @@ func ArgvListSnapTxg(ds string) []string {
 // (another domain names it), $5 its TPM state directory or "", all from names.go. It refuses unless
 // the domain is shut off: the policy checked that on a fresh read, but towerui's in-process lock
 // does not keep out a VM started by hand or by another towerui instance meanwhile, and undefining a
-// running domain only makes it transient. It refuses too while the nightly backup runs, and keeps
-// it from starting meanwhile: zfs destroys no snapshot being sent, so the domain would go and its
-// disk stay. Then it undefines the domain with its NVRAM and TPM state, removes what libvirt left
+// running domain only makes it transient. It refuses while anything that is not the VM's is mounted
+// in its directory or its TPM state's, whose files the removal would take, and removes neither across
+// a mount made since. It refuses too while the nightly backup runs, and keeps it from starting
+// meanwhile: zfs destroys no snapshot being sent, so the domain would go and its disk stay. Then it undefines the domain with its NVRAM and TPM state, removes what libvirt left
 // of either (libvirt removes the state of a vTPM the definition still has, not of one taken out of
 // it), destroys the dataset, if it has one, retried while the zvol is busy, and removes the
 // directory if the destroy left it. Each step is printed on stdout as it starts. There is no undo:
@@ -426,6 +453,8 @@ trap '' HUP PIPE
 [ -n "$VM" ] && [ -n "$DS" ] && [ -n "$DIR" ] && [ -n "$NV" ] || refuse "the name, dataset, directory and NVRAM file must all be given"
 state=$(virsh domstate "$VM")
 [ "$state" = "shut off" ] || refuse "$VM is not shut off${state:+ ($state)}; shut it off and delete it again"
+only_mounts_of "$DS" "$R$DIR" || refuse "$mnt"
+[ -z "$TPM" ] || only_mounts_of "" "$R$TPM" || refuse "$mnt"
 ` + notDuringBackup + `step=
 at() { step=$1; printf '%s\n' "$1"; }
 failed() { # WHY
@@ -441,13 +470,13 @@ if [ "$NV" != - ] && [ -e "$R$NV" ]; then
 fi
 if [ -n "$TPM" ] && [ -e "$R$TPM" ]; then
 	at "rm -rf $TPM"
-	e=$(rm -rf "$R$TPM" 2>&1) || failed "$e"
+	rm_tree "$R$TPM" || failed "$e"
 fi
 at "zfs destroy -r $DS"
 destroy_ds "$DS" || { e=$(zfs destroy -r "$DS" 2>&1 >/dev/null) || failed "$e"; }
 if [ -e "$R$DIR" ]; then
 	at "rm -rf $DIR"
-	e=$(rm -rf "$R$DIR" 2>&1) || failed "$e"
+	rm_tree "$R$DIR" || failed "$e"
 fi
 logl "$VM DELETED" || : # the VM is gone either way: a log line that could not be written changes nothing
 `

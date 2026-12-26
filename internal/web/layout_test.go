@@ -10,9 +10,9 @@ import (
 )
 
 // What of Tower's state could not be read is a banner per part, at the end of the overview,
-// Storage and Shares, for the parts each reads: the overview reads no mounts and the Shares tab no
-// pools, so the run of banners that ends each page is exactly its own. The VM pages read the state
-// too but do not repeat them.
+// Storage and Shares, for the parts each reads: the Shares tab reads no pools, so the run of
+// banners that ends each page is exactly its own. The VM pages read the state too but do not repeat
+// them.
 func TestStateErrorBanners(t *testing.T) {
 	ts := newTestServer(t)
 	setISOs(ts)
@@ -22,7 +22,7 @@ func TestStateErrorBanners(t *testing.T) {
 	mounts := `<p class="banner err">mounts: cat /proc/mounts: exit 1: no mounts</p>`
 	pools := `<p class="banner err">pools: zpool status -p: exit 1: no pool status</p>`
 	lastBanners := regexp.MustCompile(`(?:<p class="banner err">[^<]*</p>)*\s*$`)
-	for path, banners := range map[string]string{"/": pools, "/storage": mounts + pools, "/shares": mounts} {
+	for path, banners := range map[string]string{"/": mounts + pools, "/storage": mounts + pools, "/shares": mounts} {
 		body := ts.do("GET", path, nil, true).Body.String()
 		main, _, ok := strings.Cut(body, "</main>")
 		if got := strings.TrimSpace(lastBanners.FindString(main)); !ok || got != banners {

@@ -101,7 +101,7 @@ func TestGatherWithSections(t *testing.T) {
 		unread tower.Sections
 	}{
 		{"all", tower.All, 17, 0},
-		{"overview", tower.SecHost | tower.SecPools | tower.SecDatasets | tower.SecVMs, 13, tower.SecMounts | tower.SecShares},
+		{"overview", tower.SecHost | tower.SecPools | tower.SecDatasets | tower.SecMounts | tower.SecVMs, 14, tower.SecShares},
 		{"shares", tower.SecShares, 5, tower.SecHost | tower.SecPools | tower.SecVMs},
 		{"mounts", tower.SecMounts, 2, tower.SecHost | tower.SecPools | tower.SecShares | tower.SecVMs},
 		{"vms", tower.SecVMs, 9, tower.All &^ tower.SecVMs},

@@ -350,6 +350,31 @@ func TestCanDeleteAndRollbackRefuseBesideUnplacedPaths(t *testing.T) {
 
 // A VM with no dataset of its own may still have its directory, a plain one on the dataset above,
 // and the delete removes it whole: not while another VM opens a file there.
+// A dataset outside the VM's tree that is mounted in the VM's directory, or would be once it is mounted,
+// would lose its files with the directory: it stops the delete, whatever dataset the VM has.
+func TestCanDeleteSparesADatasetMountedInTheVMsDirectory(t *testing.T) {
+	for _, vm := range []string{"Desktop 11", "small"} { // with a dataset of its own, and without
+		dir := "/mnt/nvme/vms/" + vm
+		for name, c := range map[string]struct {
+			d    tower.Dataset
+			want string
+		}{
+			"mounted below":                  {tower.Dataset{Name: "nvme/films", Mountpoint: dir + "/films", MountedOn: dir + "/films"}, "nvme/films mounts at " + dir + "/films, in " + dir},
+			"mounted on it":                  {tower.Dataset{Name: "nvme/my films", Mountpoint: dir, MountedOn: dir}, "nvme/my films mounts at " + dir + ", in " + dir},
+			"mounted there by hand":          {tower.Dataset{Name: "nvme/films", Mountpoint: "/mnt/nvme/films", MountedOn: dir + "/films"}, "nvme/films mounts at " + dir + "/films, in " + dir},
+			"would be, by its mountpoint":    {tower.Dataset{Name: "hdd/films", Mountpoint: dir + "/a/films"}, "hdd/films mounts at " + dir + "/a/films, in " + dir},
+			"another VM's":                   {tower.Dataset{Name: "nvme/vms/puck/data", Mountpoint: dir + "/data", MountedOn: dir + "/data"}, "nvme/vms/puck/data mounts at " + dir + "/data, in " + dir},
+			"its own":                        {tower.Dataset{Name: "nvme/vms/" + vm + "/data", Mountpoint: dir + "/data", MountedOn: dir + "/data"}, ""},
+			"beside it, a name that is more": {tower.Dataset{Name: "nvme/films", Mountpoint: dir + ".v2/films", MountedOn: dir + ".v2/films"}, ""},
+			"with no mountpoint of its own":  {tower.Dataset{Name: "nvme/films", Mountpoint: "legacy"}, ""},
+		} {
+			st := scene()
+			st.Datasets = append(st.Datasets, c.d)
+			t.Run(vm+", "+name, func(t *testing.T) { allowed(t, CanDelete(st, vm, protectedVMs), c.want) })
+		}
+	}
+}
+
 func TestCanDeleteWithoutADatasetSparesAnotherVMsFiles(t *testing.T) {
 	st := scene()
 	st.VM("small").Disks = nil
