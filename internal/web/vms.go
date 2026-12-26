@@ -588,7 +588,7 @@ func saveDeletedXML(stateDir, name, stamp, xml string) (string, error) {
 	return path, nil
 }
 
-// noHolds refuses when a snapshot at or below ds is held (zfs hold): zfs would not destroy it, and
+// noHolds refuses when a snapshot that goes with ds is held (zfs hold): zfs would not destroy it, and
 // would say so only once the VM's definition is gone. The state does not carry the holds.
 func (s *Server) noHolds(r *http.Request, st *tower.State, ds string) error {
 	for _, d := range st.Datasets {
@@ -597,17 +597,23 @@ func (s *Server) noHolds(r *http.Request, st *tower.State, ds string) error {
 		}
 		for _, snap := range d.Snapshots {
 			ctx, cancel := detached(r, 10*time.Second)
-			_, holds, err := tower.SnapInfo(ctx, s.opt.Runner, d.Name, snap.Name)
+			clones, holds, err := tower.SnapInfo(ctx, s.opt.Runner, d.Name, snap.Name)
 			cancel()
 			if err != nil {
 				return err
 			}
-			if holds != 0 {
+			if holds != 0 && !movesAway(clones, ds) {
 				return &policy.Refusal{Msg: fmt.Sprintf("%s has %d hold(s), so zfs cannot destroy it; release them first (zfs release), or wait if a zfs send took them: they go when it ends", snap.Full(), holds)}
 			}
 		}
 	}
 	return nil
+}
+
+// movesAway is true for a snapshot that a delete of ds does not destroy, since every one of its clones
+// (SnapInfo's list) is outside ds: the clone's promote takes it along, its holds too.
+func movesAway(clones, ds string) bool {
+	return clones != "" && !slices.ContainsFunc(strings.Split(clones, ","), func(c string) bool { return tower.Within(strings.TrimSpace(c), ds) })
 }
 
 func (s *Server) vmDelete(w http.ResponseWriter, r *http.Request) {

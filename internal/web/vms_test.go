@@ -743,6 +743,36 @@ func TestDeleteVMRefusesAHeldSnapshot(t *testing.T) {
 	}
 }
 
+// A held snapshot that a clone was made from is not destroyed: the promote moves it to the clone, hold
+// and all. One with no clone is, on the clone or with the VM, and so is one whose clone is the VM's own.
+func TestDeleteVMKeepsAHeldOriginOnItsClone(t *testing.T) {
+	const ds = "nvme/vms/Desktop 11"
+	for name, c := range map[string]struct{ cutover, ui, held string }{
+		"the origin":            {"-\n0\n", "nvme/vms/win-copy\n2\n", ""},
+		"one older, pruned":     {"-\n1\n", "nvme/vms/win-copy\n0\n", "cutover"},
+		"the clone is the VM's": {"-\n0\n", ds + "/data\n1\n", "ui-20261010-1200"},
+		"one of the two is":     {"-\n0\n", "nvme/vms/win-copy," + ds + "/data\n1\n", "ui-20261010-1200"},
+		"two clones, both kept": {"-\n0\n", "nvme/vms/win-copy,nvme/vms/win-two\n1\n", ""},
+		"a name that starts so": {"-\n0\n", ds + " b\n1\n", ""},
+	} {
+		ts := newTestServer(t)
+		deleteReady(ts, t)
+		ts.fake.Set(runner.Result{Stdout: []byte(c.cutover)}, tower.ArgvSnapInfo(ds, "cutover")...)
+		ts.fake.Set(runner.Result{Stdout: []byte(c.ui)}, tower.ArgvSnapInfo(ds, "ui-20261010-1200")...)
+		for _, clone := range []string{"nvme/vms/win-copy", "nvme/vms/win-two", ds + " b"} {
+			ts.fake.Set(runner.Result{Stdout: []byte(clone + "@cutover\t50\n" + clone + "@ui-20261010-1200\t100\n")}, tower.ArgvListSnapTxg(clone)...)
+		}
+		w := ts.do("POST", "/vm/Desktop%2011/delete", url.Values{"confirm": {"Desktop 11"}}, true)
+		e := errShown(t, w)
+		if c.held == "" && (errOf(t, w) != "" || len(scriptCalls(ts, "towerui-delete")) != 1) {
+			t.Errorf("%s: err %q", name, e)
+		}
+		if c.held != "" && (!strings.HasPrefix(e, ds+"@"+c.held+" has 1 hold(s)") || ranUnderLock(ts)) {
+			t.Errorf("%s: err %q", name, e)
+		}
+	}
+}
+
 func TestDeleteNearMissConfirmation(t *testing.T) {
 	ts := newTestServer(t)
 	deleteReady(ts, t)
