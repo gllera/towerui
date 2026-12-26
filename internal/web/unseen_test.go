@@ -184,15 +184,37 @@ func TestSweepsAuditAnUnseenEndAsUnknown(t *testing.T) {
 	ts = newTestServer(t)
 	smb := folderArgv("smb", "", "", "", "", "", tower.ModeKeep, false, "")
 	setProbe(ts, staleSMB)
-	ts.fake.SetErr(runner.ErrStillRunning, smb...)
+	answer := func(res runner.Result, err error) {
+		ts.fake.Func = func(_ context.Context, a []string) (runner.Result, bool, error) {
+			return res, slices.Equal(a, smb), err
+		}
+	}
+	answer(runner.Result{}, runner.ErrStillRunning)
 	for d := range 2 { // retried the next minute, as any write Tower never judged
 		if w, _ := repairAt(ts, smb, time.Duration(d)*time.Minute); w != 1 {
 			t.Fatalf("minute %d: the file was not written", d)
 		}
 	}
-	if u, f := audits(ts, "sweep share-repair smb -> unknown: "+runner.ErrStillRunning.Error()), audits(ts, "sweep share-repair smb -> failed"); u != 1 || f != 0 {
-		t.Fatalf("%d unknown and %d failed, want 1 and 0", u, f)
+	repairs := func(when string, unknown, failed int) {
+		t.Helper()
+		if u, f := audits(ts, "sweep share-repair smb -> unknown: "+runner.ErrStillRunning.Error()), audits(ts, "sweep share-repair smb -> failed: "); u != unknown || f != failed {
+			t.Fatalf("%s: %d unknown and %d failed, want %d and %d", when, u, f, unknown, failed)
+		}
 	}
+	repairs("after two unseen ends", 1, 0)
+	// Tower's verdict on the same render is its first failure still; the next ones are repeats.
+	answer(runner.Result{Exit: 1, Stderr: []byte("FAILED: testparm: boom")}, nil)
+	for i, at := range []time.Duration{2 * time.Minute, 2*time.Minute + RepairRetry} {
+		if w, _ := repairAt(ts, smb, at); w != 1 {
+			t.Fatalf("rejection %d: the file was not written", i)
+		}
+		repairs("after a rejection", 1, 1)
+	}
+	answer(runner.Result{}, runner.ErrStillRunning)
+	if w, _ := repairAt(ts, smb, 2*time.Minute+2*RepairRetry); w != 1 {
+		t.Fatal("the rejected render is not retried")
+	}
+	repairs("an unseen end after a rejection", 1, 1)
 	if !errors.Is(runner.ErrStillRunning, runner.ErrTransport) {
 		t.Fatal("an unseen end is no transport failure")
 	}

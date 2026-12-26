@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gllera/towerui/internal/policy"
+	"github.com/gllera/towerui/internal/runner"
 	"github.com/gllera/towerui/internal/tower"
 )
 
@@ -21,8 +22,13 @@ import (
 // write succeeds or the file matches the records.
 type repairState struct {
 	mu         sync.Mutex
-	lastFailed map[string]string    // proto → the render that failed last, audited once
-	failedAt   map[string]time.Time // proto → when Tower rejected it; made on the first failure
+	lastFailed map[string]string    // proto → the render that failed last, or whose write's end was not seen
+	told       map[string]bool      // proto → its failure was audited, not only an end not seen
+	failedAt   map[string]time.Time // proto → when Tower rejected it
+}
+
+func newRepairState() repairState {
+	return repairState{lastFailed: map[string]string{}, told: map[string]bool{}, failedAt: map[string]time.Time{}}
 }
 
 // RepairRetry is how long a render Tower rejected waits before the sweep writes it again: every
@@ -55,28 +61,28 @@ func (r *repairState) written(proto string) {
 // forgetLocked drops proto's failure; r.mu is held.
 func (r *repairState) forgetLocked(proto string) {
 	delete(r.lastFailed, proto)
+	delete(r.told, proto)
 	delete(r.failedAt, proto)
 }
 
-// firstFailure records that writing want, proto's render, failed at now, and reports whether it
-// is that render's first failure: that one is audited, the repeats are only logged. Only a render
+// firstFailure records that writing want, proto's render, failed at now, or that its end was not
+// seen (runner.Unseen), and reports whether it is that render's first: that one is audited, the
+// repeats are only logged. A failure after unseen ends alone is a first one still. Only a render
 // Tower rejected (rejected: the share script's own failure, testparm's refusal among them)
 // waits RepairRetry. A write Tower never judged (its lock refused it, or the link failed before
 // the script answered) says nothing of the render, so it is due again on the next sweep.
-func (r *repairState) firstFailure(proto, want string, now time.Time, rejected bool) bool {
+func (r *repairState) firstFailure(proto, want string, now time.Time, rejected, unseen bool) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.failedAt == nil {
-		r.failedAt = map[string]time.Time{}
-	}
-	first := r.lastFailed[proto] != want
-	r.lastFailed[proto] = want
+	seen := r.lastFailed[proto] == want
+	failed := seen && r.told[proto]
+	r.lastFailed[proto], r.told[proto] = want, failed || !unseen
 	if rejected {
 		r.failedAt[proto] = now
 	} else {
 		delete(r.failedAt, proto)
 	}
-	return first
+	return !seen || !failed && !unseen
 }
 
 // repairFrom is one sweep over a state read without the action lock (nothing is due on most
@@ -100,11 +106,12 @@ func (s *Server) repairFrom(ctx context.Context, st *tower.State) {
 		cctx, cancel := detach(ctx, 60*time.Second)
 		warn, err := tower.ShareFolder(cctx, s.opt.Runner, proto, "", "", "", st.Shares.Paths.File(proto), "", "", tower.ModeKeep, false, "", "", false, want)
 		var rejected *tower.CmdError // the script's own exit; a busy lock or a lost link is none
+		var unseen *runner.Unseen
 		switch {
 		case err == nil:
 			s.repair.written(proto)
 			s.auditSweep(ctx, "share-repair", proto, "ok"+noted(warn))
-		case s.repair.firstFailure(proto, want, now, errors.As(err, &rejected)):
+		case s.repair.firstFailure(proto, want, now, errors.As(err, &rejected), errors.As(err, &unseen)):
 			s.auditSweep(ctx, "share-repair", proto, failedResult(err))
 		default:
 			log.Printf("share-repair %s: again %s", proto, failedResult(err))

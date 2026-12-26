@@ -122,7 +122,7 @@ func New(opt Options) (*Server, error) {
 		opt.Now = time.Now
 	}
 	s := &Server{opt: opt, pages: map[string]*template.Template{}, limiter: newLimiter(5, 15*time.Minute), relock: newRelockState(),
-		repair: repairState{lastFailed: map[string]string{}}}
+		repair: newRepairState()}
 	files, err := fs.Glob(assets, "templates/*.html")
 	if err != nil {
 		return nil, err
