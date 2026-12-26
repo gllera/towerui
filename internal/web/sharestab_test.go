@@ -536,7 +536,8 @@ func TestSharesPanelActsOnItsOwnShare(t *testing.T) {
 		share         string // the name in the record
 	}{
 		"a key on two datasets, the first":  {"nvme\ttowerui:share:tank\tname=tank path=other smb=guest-ro\n", "edit-tank", "hdd/tank", "tank", "tank"},
-		"a key on two datasets, the second": {"nvme\ttowerui:share:tank\tname=tank path=other smb=guest-ro\n", "edit-tank-2", "nvme", "tank", "tank"},
+		"a key on two datasets, the second": {"nvme\ttowerui:share:tank\tname=tank path=other smb=guest-ro\n", "edit-tank/2", "nvme", "tank", "tank"},
+		"a key like a numbered one":         {"nvme\ttowerui:share:tank\tname=tank path=other smb=guest-ro\nnvme\ttowerui:share:tank-2\tname=tank-2 path=third smb=guest-ro\n", "edit-tank-2", "nvme", "tank-2", "tank-2"},
 		"a key that is not the name":        {"nvme\ttowerui:share:old\tname=Other path=other smb=guest-ro\n", "edit-old", "nvme", "old", "Other"},
 		"a key that is another's name":      {"nvme\ttowerui:share:zz\tname=tank path=other smb=guest-ro\n", "edit-zz", "nvme", "zz", "tank"},
 		"a key with a colon":                {"nvme\ttowerui:share:a:b\tname=Other path=other smb=guest-ro\n", "edit-a:b", "nvme", "a:b", "Other"},
@@ -547,6 +548,9 @@ func TestSharesPanelActsOnItsOwnShare(t *testing.T) {
 			allFoldersThere(ts)
 			answerScript(ts, "towerui-share", runner.Result{})
 			body := ts.do("GET", "/shares", nil, true).Body.String()
+			if n := strings.Count(body, `id="`+c.panel+`" popover`); n != 1 {
+				t.Fatalf("%d panels %s", n, c.panel)
+			}
 
 			edit := panelForm(t, body, c.panel, "/shares/edit")
 			edit.Set("smb_on", "1")

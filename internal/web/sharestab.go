@@ -167,8 +167,8 @@ func buildSharesTab(st *tower.State, addr string) sharesTab {
 	ids := map[string]int{}
 	for _, rec := range st.Shares.Records {
 		row := folderRow{ID: rec.Key, Name: rec.Key, Key: rec.Key, Holder: rec.Holder, Folder: rec.Folder, KeptMode: rec.Mode, Flag: st.ShareFlag(rec), ModeLost: keptModeLost(st, &rec)}
-		if ids[rec.Key]++; ids[rec.Key] > 1 { // the same key set by hand on a second dataset
-			row.ID = fmt.Sprintf("%s-%d", rec.Key, ids[rec.Key])
+		if ids[rec.Key]++; ids[rec.Key] > 1 { // the same key set by hand on a second dataset; no key has a "/"
+			row.ID = fmt.Sprintf("%s/%d", rec.Key, ids[rec.Key])
 		}
 		if notRead != "" {
 			row.ID, row.Flag = "", ""
