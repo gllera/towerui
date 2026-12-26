@@ -504,9 +504,10 @@ func ArgvPromote(clone, name, uuid string) []string {
 // first: a busy one stops there and keeps all it had. One that zfs does not destroy even so is
 // mounted back, as mergeScript does. zfs unmount takes no legacy mount: umount does it, and mount
 // puts it back with the options it had. A volume has nothing to unmount, so one that a process has
-// open is refused. Exit 2 = refused, 1 = failed.
+// open is refused. No signal stops it, or it could leave the dataset unmounted and say nothing.
+// Exit 2 = refused, 1 = failed.
 const destroyScript = scriptPrelude + `DS=$1 at= kept="nothing deleted"
-trap '' HUP PIPE
+trap '' HUP INT TERM PIPE
 failed() { echo "FAILED: $*; $kept" >&2; exit 1; }
 snaps() { zfs list -H -o name -t snapshot -d 1 "$DS"; }
 read_mount "$DS"

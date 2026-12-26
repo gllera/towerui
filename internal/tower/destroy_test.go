@@ -102,6 +102,31 @@ func TestDestroyUnmountsALegacyMount(t *testing.T) {
 	}
 }
 
+// Killed between the unmount and the destroy, or in the destroy, it would leave the dataset
+// unmounted and say nothing.
+func TestDestroyIsNotInterrupted(t *testing.T) {
+	for _, sig := range []string{"TERM", "INT"} {
+		for _, at := range []string{"zfs:unmount", "zfs:destroy"} {
+			_, calls := stubRoot(t)
+			t.Setenv("STUB_DATASETS", "nvme/data")
+			t.Setenv("STUB_FAIL_ONCE", "zfs:destroy")
+			t.Setenv("STUB_HOOK", "zfs:unmount") // the first of the two is where STUB_HOOK runs its command
+			if at == "zfs:destroy" {
+				t.Setenv("STUB_FAIL_ONCE", "")
+				t.Setenv("STUB_HOOK", at)
+			}
+			t.Setenv("STUB_HOOK_CMD", `kill -`+sig+` "$(cut -d' ' -f4 "/proc/$PPID/stat")"`)
+			res, err := runner.Local{}.Run(context.Background(), tower.ArgvDestroyRecursive("nvme/data"), nil)
+			switch got := strings.TrimSpace(string(res.Stderr)); {
+			case at == "zfs:destroy" && (err != nil || res.Exit != 0 || got != ""):
+				t.Errorf("%s at %s: exit %d err %v stderr %q", sig, at, res.Exit, err, got)
+			case at == "zfs:unmount" && (err != nil || res.Exit != 1 || !strings.HasSuffix(got, "; nothing deleted") || !strings.HasSuffix(calls(), "zfs mount nvme/data\n")):
+				t.Errorf("%s at %s: exit %d err %v stderr %q calls:\n%s", sig, at, res.Exit, err, got, calls())
+			}
+		}
+	}
+}
+
 // zfs destroys the snapshots it can and then fails: the message does not say that nothing went.
 func TestDestroySaysWhenSnapshotsAreGone(t *testing.T) {
 	root, calls := stubRoot(t)
