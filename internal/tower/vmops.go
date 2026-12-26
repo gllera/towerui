@@ -430,12 +430,14 @@ func DefineVM(ctx context.Context, r runner.Runner, name, stamp, xml string) (ba
 // that on a fresh read, but towerui's in-process lock does not keep out a VM started by hand or by
 // another towerui instance meanwhile, and undefining a running domain only makes it transient. It
 // refuses while anything that is not the VM's is mounted in its directory or its TPM state's, whose
-// files the removal would take. It refuses too while the nightly backup runs, and keeps it from
+// files the removal would take, and when the TPM state's is a link, since virsh undefine --tpm empties
+// what it points to. It refuses too while the nightly backup runs, and keeps it from
 // starting until the script ends: zfs destroys no snapshot being sent, so the domain would go and its
 // disk stay, and promotes no clone of a dataset with one.
 const deleteChecks = `state=$(virsh domstate "$VM")
 [ "$state" = "shut off" ] || refuse "$VM is not shut off${state:+ ($state)}; shut it off and delete it again"
 only_mounts_of "$DS" "$R$DIR" || refuse "$mnt"
+[ -z "$TPM" ] || [ ! -L "$R$TPM" ] || refuse "$TPM is a link, and virsh undefine would empty the directory it points to; replace it with that directory, or remove it, first"
 [ -z "$TPM" ] || only_mounts_of "" "$R$TPM" || refuse "$mnt"
 ` + notDuringBackup
 

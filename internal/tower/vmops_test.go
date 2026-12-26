@@ -1236,6 +1236,30 @@ func TestPromoteRefusesWhatTheTailWould(t *testing.T) {
 	}
 }
 
+// virsh undefine --tpm empties what a linked TPM state directory points to, past any check of the
+// removal's own: a link there refuses the delete, at a promote as at the tail.
+func TestDeleteRefusesALinkedTPMState(t *testing.T) {
+	root, calls := deleteTailRoot(t)
+	at := filepath.Join(root, oldTPM)
+	if err := os.RemoveAll(at); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, filepath.Join(root, "mnt/nvme/tpm/other"), "precious")
+	if err := os.Symlink(filepath.Join(root, "mnt/nvme/tpm"), at); err != nil {
+		t.Fatal(err)
+	}
+	for script, argv := range map[string][]string{"promote": tower.ArgvPromote("nvme/vms/new", "old", oldUUID), "tail": tower.ArgvDeleteTail("old", oldUUID, false)} {
+		res, err := runner.Local{}.Run(context.Background(), argv, nil)
+		if want := "REFUSED: /" + oldTPM + " is a link, and virsh undefine would empty the directory it points to; replace it with that directory, or remove it, first\n"; err != nil || res.Exit != 2 || string(res.Stderr) != want {
+			t.Errorf("%s: exit %d err %v stderr %q", script, res.Exit, err, res.Stderr)
+		}
+	}
+	if c := calls(); strings.Contains(c, "undefine") || strings.Contains(c, "zfs promote") {
+		t.Errorf("calls:\n%s", c)
+	}
+	still(t, root, "mnt/nvme/tpm/other", oldNV, oldDir)
+}
+
 // With no backup running the promote is zfs's, its failure too.
 func TestPromoteScript(t *testing.T) {
 	_, calls := deleteTailRoot(t)
