@@ -160,6 +160,48 @@ func TestASecondCommandWhoseEndWasNotSeen(t *testing.T) {
 	})
 }
 
+// A share change is several runs of the share script. When the end of one after the first was not seen,
+// nothing more is run, since it may still be running, and the page and the audit line say what the ones
+// before it did without calling it a failure.
+func TestAShareRunAfterTheFirstWhoseEndWasNotSeen(t *testing.T) {
+	rejected := runner.Result{Exit: 1, Stderr: []byte("FAILED: exportfs -ra rejected the new exports: boom")}
+	for name, c := range map[string]struct {
+		probe   string
+		answers []runner.Result // the share runs' before the unseen one
+		msg     string          // how the page's message ends before that one's error
+	}{
+		"taking the change back": {nfsUp, []runner.Result{{}, rejected}, "rejected the new exports: boom; putting tank back as it was: "},
+	} {
+		for _, open := range []error{runner.ErrStillRunning, linkLost} {
+			ts := newTestServer(t)
+			setProbe(ts, c.probe)
+			n := 0
+			ts.fake.Func = func(_ context.Context, argv []string) (runner.Result, bool, error) {
+				if !underTowerLock(argv) {
+					return runner.Result{}, false, nil
+				}
+				switch n++; {
+				case n <= len(c.answers):
+					return c.answers[n-1], true, nil
+				case n == len(c.answers)+1:
+					return runner.Result{}, true, open
+				}
+				return runner.Result{Exit: tower.BusyExit}, true, nil // it still runs, and holds the lock
+			}
+			shown := errShown(t, ts.do(http.MethodPost, "/shares/edit", url.Values{"holder": {"hdd/tank"}, "key": {"tank"}, "nfs_on": {"1"}, "clients": {"192.0.2.4"}}, true))
+			if !strings.HasSuffix(shown, c.msg+open.Error()) || strings.Contains(shown, "failed") {
+				t.Errorf("%s: the page says %q", name, shown)
+			}
+			if got := shareScripts(ts); len(got) != len(c.answers)+1 {
+				t.Errorf("%s: runs %q", name, shownCalls(got))
+			}
+			if audits(ts, "password share-edit tank on hdd/tank [name=tank path=. nfs=ro clients=192.0.2.4] -> unknown: "+shown) != 1 {
+				t.Errorf("%s: not audited as unknown: %q", name, shownCalls(ts.fake.Calls()))
+			}
+		}
+	}
+}
+
 // A sweep's command whose end was not seen is audited as unknown, once. It does not count as the relock's
 // first failure: that one, when it comes, is still told on Tower.
 func TestSweepsAuditAnUnseenEndAsUnknown(t *testing.T) {

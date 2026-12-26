@@ -503,7 +503,10 @@ type shareBack struct{ Name, Value, Mode, CutOff string }
 func (s *Server) takeBack(ctx context.Context, st *tower.State, ch tower.ShareChange, back shareBack, smbWas, smb string, err error) error {
 	warn, rerr := tower.ShareFolder(ctx, s.opt.Runner, "smb", ch.Holder, ch.Key, back.Value, st.Shares.Paths.SMB, ch.Folder, st.MountBase(ch.Holder), back.Mode, false, "",
 		ownClients(st, back.CutOff, smb, smbWas), false, smbWas)
+	var unseen *runner.Unseen
 	switch {
+	case errors.As(rerr, &unseen): // it may be back
+		return fmt.Errorf("%w; putting %s back as it was: %w", err, back.Name, rerr)
 	case rerr != nil:
 		return fmt.Errorf("%w; putting %s back as it was failed too: %w", err, back.Name, rerr)
 	case back.Value == "":
