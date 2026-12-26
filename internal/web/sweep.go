@@ -67,22 +67,24 @@ func (r *repairState) forgetLocked(proto string) {
 
 // firstFailure records that writing want, proto's render, failed at now, or that its end was not
 // seen (runner.Unseen), and reports whether it is that render's first: that one is audited, the
-// repeats are only logged. A failure after unseen ends alone is a first one still. Only a render
+// repeats are only logged. After an unseen end Tower's rejection is a first one still, and a write
+// that did not run (Tower's lock refused it, say) is a repeat that does not stand for it. Only a render
 // Tower rejected (rejected: the share script's own failure, testparm's refusal among them)
 // waits RepairRetry. A write Tower never judged (its lock refused it, or the link failed before
 // the script answered) says nothing of the render, so it is due again on the next sweep.
 func (r *repairState) firstFailure(proto, want string, now time.Time, rejected, unseen bool) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	seen := r.lastFailed[proto] == want
-	failed := seen && r.told[proto]
-	r.lastFailed[proto], r.told[proto] = want, failed || !unseen
+	first := r.lastFailed[proto] != want || rejected && !r.told[proto]
+	if first {
+		r.lastFailed[proto], r.told[proto] = want, !unseen
+	}
 	if rejected {
 		r.failedAt[proto] = now
 	} else {
 		delete(r.failedAt, proto)
 	}
-	return !seen || !failed && !unseen
+	return first
 }
 
 // repairFrom is one sweep over a state read without the action lock (nothing is due on most

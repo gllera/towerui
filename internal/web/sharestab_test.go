@@ -1472,6 +1472,40 @@ func TestSweepRetriesABusyRepairNextMinute(t *testing.T) {
 	}
 }
 
+// A write that did not run after one whose end was not seen says nothing of the render either: Tower's
+// verdict, when it comes, is still told there, once.
+func TestSweepAuditsARejectionAfterAnUnseenEnd(t *testing.T) {
+	smb := folderArgv("smb", "", "", "", "", "", tower.ModeKeep, false, "")
+	for name, between := range map[string]struct {
+		res runner.Result
+		err error
+	}{"busy": {runner.Result{Exit: tower.BusyExit}, nil}, "never sent": {runner.Result{}, errNotSent}} {
+		ts := newTestServer(t)
+		setProbe(ts, staleSMB)
+		for i, step := range []struct {
+			res             runner.Result
+			err             error
+			unknown, failed int // the audit lines so far
+		}{
+			{runner.Result{}, runner.ErrStillRunning, 1, 0},
+			{between.res, between.err, 1, 0},
+			{runner.Result{Exit: 1, Stderr: []byte("FAILED: testparm: boom")}, nil, 1, 1},
+			{between.res, between.err, 1, 1},
+			{runner.Result{Exit: 1, Stderr: []byte("FAILED: testparm: boom")}, nil, 1, 1},
+		} {
+			ts.fake.Func = func(_ context.Context, a []string) (runner.Result, bool, error) {
+				return step.res, slices.Equal(a, smb), step.err
+			}
+			if w, _ := repairAt(ts, smb, time.Duration(i)*RepairRetry); w != 1 {
+				t.Fatalf("%s: sweep %d did not write the file", name, i)
+			}
+			if u, f := audits(ts, "sweep share-repair smb -> unknown: "), audits(ts, "sweep share-repair smb -> failed: "); u != step.unknown || f != step.failed {
+				t.Fatalf("%s: after sweep %d: %d unknown and %d failed, want %d and %d", name, i, u, f, step.unknown, step.failed)
+			}
+		}
+	}
+}
+
 // A write the link lost (the session open timed out, the link dropped) never reached Tower's
 // verdict either: it is retried the next minute. Only the share script's own failure (testparm,
 // exportfs -ra) waits RepairRetry.
