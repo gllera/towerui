@@ -130,7 +130,10 @@ func TestCanCreateOnDisk(t *testing.T) {
 	st.VM("small").Disks[0].Device = "lun"
 	refused(t, CanCreateOnDisk(st, "gw"), "small uses nvme/vms/gw/disk0")
 	st.VM("small").Disks[0] = tower.Disk{Device: "disk", Source: "/dev/zd32", Target: "vdb"}
-	refused(t, CanCreateOnDisk(st, "gw"), "towerui cannot place small's disk /dev/zd32 on a dataset, so small may use nvme/vms/gw/disk0")
+	refused(t, CanCreateOnDisk(st, "gw"), "towerui cannot place small's disk /dev/zd32 on a dataset, so small may use nvme/vms/gw/disk0; "+
+		"point it at a path on a dataset towerui knows (a zvol as /dev/zvol/<dataset>), or change it by hand on Tower (virsh edit)")
+	st.VM("small").Disks[0].Source = "" // a volume or network disk has no path to name: its target does
+	refused(t, CanCreateOnDisk(st, "gw"), "towerui cannot place small's disk vdb on a dataset, so small may use nvme/vms/gw/disk0; point it at")
 	st = sceneWithRestored()
 	st.Errors = map[string]string{tower.VMKey("puck"): "boom"}
 	refused(t, CanCreateOnDisk(st, "gw"), "puck could not be read, so it may use nvme/vms/gw/disk0; try again")
