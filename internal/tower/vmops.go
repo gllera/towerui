@@ -425,11 +425,27 @@ func DefineVM(ctx context.Context, r runner.Runner, name, stamp, xml string) (ba
 
 // Delete: the promotes and prunes run one by one under the lock from DeleteVM, then deleteScript.
 
-// ArgvPromote promotes the clone ds, but not during the nightly backup: zfs promotes no clone of a
-// dataset with a snapshot being sent.
-func ArgvPromote(ds string) []string {
-	return []string{"sh", "-c", scriptPrelude + notDuringBackup + `exec zfs promote "$1"
-`, "towerui-promote", ds}
+// deleteChecks is the part of a script (after scriptPrelude, with VM, DS, DIR and TPM set) that refuses
+// a delete before it changes anything. It refuses unless the domain is shut off: the policy checked
+// that on a fresh read, but towerui's in-process lock does not keep out a VM started by hand or by
+// another towerui instance meanwhile, and undefining a running domain only makes it transient. It
+// refuses while anything that is not the VM's is mounted in its directory or its TPM state's, whose
+// files the removal would take. It refuses too while the nightly backup runs, and keeps it from
+// starting until the script ends: zfs destroys no snapshot being sent, so the domain would go and its
+// disk stay, and promotes no clone of a dataset with one.
+const deleteChecks = `state=$(virsh domstate "$VM")
+[ "$state" = "shut off" ] || refuse "$VM is not shut off${state:+ ($state)}; shut it off and delete it again"
+only_mounts_of "$DS" "$R$DIR" || refuse "$mnt"
+[ -z "$TPM" ] || only_mounts_of "" "$R$TPM" || refuse "$mnt"
+` + notDuringBackup
+
+// ArgvPromote promotes clone, made from a snapshot of the VM name that is being deleted (uuid as in
+// ArgvDeleteTail). It makes the tail's checks first: the prune after a promote destroys the VM's
+// older snapshots, and a VM that the tail alone refused to delete would have lost them.
+func ArgvPromote(clone, name, uuid string) []string {
+	return []string{"sh", "-c", scriptPrelude + `CLONE=$1 VM=$2 DS=$3 DIR=$4 TPM=$5
+` + deleteChecks + `exec zfs promote "$CLONE"
+`, "towerui-promote", clone, name, VMDataset(name), VMDir(name), TPMStateDir(uuid)}
 }
 func ArgvDestroyRecursive(ds string) []string {
 	return []string{"zfs", "destroy", "-r", ds}
@@ -440,16 +456,12 @@ func ArgvListSnapTxg(ds string) []string {
 
 // deleteScript is a delete's tail, once DeleteVM has promoted the clones and pruned what the
 // promotes moved: $1 name, $2 its dataset, $3 its directory, $4 its NVRAM file or "-" to keep it
-// (another domain names it), $5 its TPM state directory or "", all from names.go. It refuses unless
-// the domain is shut off: the policy checked that on a fresh read, but towerui's in-process lock
-// does not keep out a VM started by hand or by another towerui instance meanwhile, and undefining a
-// running domain only makes it transient. It refuses while anything that is not the VM's is mounted
-// in its directory or its TPM state's, whose files the removal would take, and removes neither across
-// a mount made since. It refuses too while the nightly backup runs, and keeps it from starting
-// meanwhile: zfs destroys no snapshot being sent, so the domain would go and its disk stay. Then it undefines the domain with its NVRAM and TPM state, removes what libvirt left
-// of either (libvirt removes the state of a vTPM the definition still has, not of one taken out of
-// it), destroys the dataset, if it has one, retried while the zvol is busy, and removes the
-// directory if the destroy left it. Each step is printed on stdout as it starts. There is no undo:
+// (another domain names it), $5 its TPM state directory or "", all from names.go. It makes
+// deleteChecks' checks again. Then it undefines the domain with its NVRAM and TPM state, removes what
+// libvirt left of either (libvirt removes the state of a vTPM the definition still has, not of one
+// taken out of it), destroys the dataset, if it has one, retried while the zvol is busy, and removes
+// the directory if the destroy left it; it removes neither directory across a mount made since the
+// checks. Each step is printed on stdout as it starts. There is no undo:
 // a failure stops it, with "FAILED at <step>: <why>" on stderr and "<name> DELETE FAILED at <step>"
 // in vm-zvol.log. A dropped link does not stop it: a mutation runs on after its session closes, and
 // SIGHUP and SIGPIPE are ignored, so a step printed to a closed session is lost rather than fatal.
@@ -457,11 +469,7 @@ func ArgvListSnapTxg(ds string) []string {
 const deleteScript = scriptPrelude + `VM=$1 DS=$2 DIR=$3 NV=$4 TPM=$5
 trap '' HUP PIPE
 [ -n "$VM" ] && [ -n "$DS" ] && [ -n "$DIR" ] && [ -n "$NV" ] || refuse "the name, dataset, directory and NVRAM file must all be given"
-state=$(virsh domstate "$VM")
-[ "$state" = "shut off" ] || refuse "$VM is not shut off${state:+ ($state)}; shut it off and delete it again"
-only_mounts_of "$DS" "$R$DIR" || refuse "$mnt"
-[ -z "$TPM" ] || only_mounts_of "" "$R$TPM" || refuse "$mnt"
-` + notDuringBackup + `step=
+` + deleteChecks + `step=
 at() { step=$1; printf '%s\n' "$1"; }
 failed() { # WHY
 	logl "$VM DELETE FAILED at $step"
@@ -499,9 +507,8 @@ func ArgvDeleteTail(name, uuid string, keepNVRAM bool) []string {
 }
 
 // DeleteRefused reports whether err is a script of the delete refusing on Tower, saying what to do
-// before another delete (the VM is not shut off there, or the nightly backup runs): it touched
-// nothing of the VM, and that other delete picks up from there, since a clone it promoted is no
-// longer the VM's.
+// before another delete (deleteChecks): it touched nothing of the VM, and that other delete picks up
+// from there, since a clone it promoted is no longer the VM's.
 func DeleteRefused(err error) bool {
 	var ce *CmdError
 	return errors.As(err, &ce) && ce.Exit == 2 && len(ce.Argv) > 3 && (ce.Argv[3] == "towerui-delete" || ce.Argv[3] == "towerui-promote")
@@ -567,11 +574,11 @@ func listSnapTxg(ctx context.Context, r runner.Runner, ds string) ([]SnapTxg, er
 	return ParseSnapTxg(out)
 }
 
-// DeleteVM removes a shut-off VM: every clone of one of its snapshots is promoted first and the
-// snapshots that the promote moved onto the clone (older than the clone's origin: the deleted
-// VM's own history, protected ones included) are destroyed there, each command under Tower's lock
-// on its own; then deleteScript, under the lock once, checks again that the VM is shut off and
-// removes the domain with its NVRAM and TPM state, its datasets and its directory; its NVRAM path
+// DeleteVM removes a shut-off VM: every clone of one of its snapshots is promoted first (after
+// deleteChecks, so that a delete that is refused leaves the VM its snapshots) and the snapshots that
+// the promote moved onto the clone (older than the clone's origin: the deleted VM's own history,
+// protected ones included) are destroyed there, each command under Tower's lock on its own; then
+// deleteScript, under the lock once, makes the checks again and removes the domain with its NVRAM and TPM state, its datasets and its directory; its NVRAM path
 // is kept when another VM names it, which the delete's policy checks only for the VM's own <nvram>,
 // so a VM with none would otherwise take another's UEFI variables with it. steps names
 // what ran, in words, for the failure message, the script's steps as it printed them, so the
@@ -579,6 +586,10 @@ func listSnapTxg(ctx context.Context, r runner.Runner, ds string) ([]SnapTxg, er
 // Tower could not be reached, and there was no clone). A failure stops the sequence.
 func DeleteVM(ctx context.Context, r runner.Runner, st *State, name string) (steps []string, err error) {
 	ds := VMDataset(name)
+	uuid := ""
+	if vm := st.VM(name); vm != nil {
+		uuid = vm.UUID
+	}
 	step := func(format string, a ...any) { steps = append(steps, fmt.Sprintf(format, a...)) }
 	for _, d := range st.Datasets {
 		if !Within(d.Name, ds) {
@@ -595,7 +606,7 @@ func DeleteVM(ctx context.Context, r runner.Runner, st *State, name string) (ste
 					continue
 				}
 				step("zfs promote %s", clone)
-				if _, err := Mutate(ctx, r, ArgvPromote(clone)); err != nil {
+				if _, err := Mutate(ctx, r, ArgvPromote(clone, name, uuid)); err != nil {
 					if didNotRun(err) {
 						steps = steps[:len(steps)-1]
 					}
@@ -627,10 +638,6 @@ func DeleteVM(ctx context.Context, r runner.Runner, st *State, name string) (ste
 				}
 			}
 		}
-	}
-	uuid := ""
-	if vm := st.VM(name); vm != nil {
-		uuid = vm.UUID
 	}
 	keepNVRAM := nvramNamedElsewhere(st, name)
 	res, err := Mutate(ctx, r, ArgvDeleteTail(name, uuid, keepNVRAM))

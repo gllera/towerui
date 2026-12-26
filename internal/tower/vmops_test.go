@@ -688,7 +688,8 @@ func TestParseSnapTxg(t *testing.T) {
 }
 
 func TestDeleteArgvs(t *testing.T) {
-	if argv := tower.ArgvPromote("nvme/vms/new/disk0"); !slices.Equal(argv[3:], []string{"towerui-promote", "nvme/vms/new/disk0"}) {
+	if argv := tower.ArgvPromote("nvme/vms/new/disk0", "Desktop 11", oldUUID); !slices.Equal(argv[3:], []string{"towerui-promote", "nvme/vms/new/disk0", "Desktop 11",
+		tower.VMDataset("Desktop 11"), tower.VMDir("Desktop 11"), "/var/lib/libvirt/swtpm/" + oldUUID}) {
 		t.Errorf("promote %q", argv)
 	}
 	if argv := tower.ArgvDestroyRecursive("nvme/vms/old"); !slices.Equal(argv, []string{"zfs", "destroy", "-r", "nvme/vms/old"}) {
@@ -1171,11 +1172,11 @@ func TestDeleteRefusedDuringTheNightlyBackup(t *testing.T) {
 		t.Fatalf("exit %d stderr %q stdout %q", res.Exit, res.Stderr, res.Stdout)
 	}
 	still(t, root, oldNV, oldTPM, oldDir)
-	res, err := runner.Local{}.Run(context.Background(), tower.ArgvPromote("nvme/vms/new"), nil)
+	res, err := runner.Local{}.Run(context.Background(), tower.ArgvPromote("nvme/vms/new", "old", oldUUID), nil)
 	if err != nil || res.Exit != 2 || string(res.Stderr) != refusal {
 		t.Fatalf("promote: exit %d err %v stderr %q", res.Exit, err, res.Stderr)
 	}
-	if c := calls(); c != "virsh domstate old\n" {
+	if c := calls(); c != "virsh domstate old\nvirsh domstate old\n" {
 		t.Fatalf("calls:\n%s", c)
 	}
 }
@@ -1183,7 +1184,7 @@ func TestDeleteRefusedDuringTheNightlyBackup(t *testing.T) {
 // A lock file that cannot be opened is refused in words, before anything runs: the shell itself would
 // stop at the redirection, with its own message and exit code, which read as a step that failed.
 func TestRefusedWhenTheBackupsLockCannotBeOpened(t *testing.T) {
-	for name, argv := range map[string][]string{"delete": tower.ArgvDeleteTail("old", oldUUID, false), "promote": tower.ArgvPromote("nvme/vms/new"), "restore": tower.ArgvRestoreDisk(replica, bk, "gw")} {
+	for name, argv := range map[string][]string{"delete": tower.ArgvDeleteTail("old", oldUUID, false), "promote": tower.ArgvPromote("nvme/vms/new", "old", oldUUID), "restore": tower.ArgvRestoreDisk(replica, bk, "gw")} {
 		root, calls := deleteTailRoot(t)
 		t.Setenv("STUB_DATASETS", "nvme/vms|nvme/vms/old|"+replica+"@"+bk)
 		if err := os.MkdirAll(filepath.Join(root, tower.BackupLock), 0o755); err != nil { // a directory in its place
@@ -1199,14 +1200,50 @@ func TestRefusedWhenTheBackupsLockCannotBeOpened(t *testing.T) {
 	}
 }
 
+// What would refuse the delete at its tail refuses it before a promote: the prune after one destroys the
+// VM's older snapshots, which a VM that then stays would have lost.
+func TestPromoteRefusesWhatTheTailWould(t *testing.T) {
+	for name, c := range map[string]struct{ state, source, dir, at, want string }{
+		"running":                          {"running", "", "", "", "old is not shut off (running); shut it off and delete it again"},
+		"a folder bound in its directory":  {"", "nvme", "/data", oldDir + "/data", "nvme is mounted at /" + oldDir + "/data: unmount it, or give it another mountpoint, first"},
+		"a tmpfs in its directory":         {"", "tmpfs", "/", oldDir + "/t", "tmpfs is mounted at /" + oldDir + "/t: unmount it, or give it another mountpoint, first"},
+		"a dataset mounted on its TPM's":   {"", "nvme/films", "/", oldTPM + "/m", "nvme/films is mounted at /" + oldTPM + "/m: unmount it, or give it another mountpoint, first"},
+		"the VM's own dataset, no refusal": {"", "nvme/vms/old", "/", oldDir, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, calls := deleteTailRoot(t)
+			t.Setenv("STUB_DOMSTATE", c.state)
+			if c.at != "" {
+				addMount(t, root, c.source, c.dir, c.at)
+			}
+			for script, argv := range map[string][]string{"promote": tower.ArgvPromote("nvme/vms/new", "old", oldUUID), "tail": tower.ArgvDeleteTail("old", oldUUID, false)} {
+				if script == "tail" && c.want == "" {
+					continue
+				}
+				res, err := runner.Local{}.Run(context.Background(), argv, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := strings.ReplaceAll(string(res.Stderr), root, "")
+				if c.want == "" && (res.Exit != 0 || got != "") || c.want != "" && (res.Exit != 2 || got != "REFUSED: "+c.want+"\n") {
+					t.Errorf("%s: exit %d stderr %q", script, res.Exit, got)
+				}
+			}
+			if c.want != "" && (strings.Contains(calls(), "zfs promote") || strings.Contains(calls(), "undefine")) {
+				t.Errorf("calls:\n%s", calls())
+			}
+		})
+	}
+}
+
 // With no backup running the promote is zfs's, its failure too.
 func TestPromoteScript(t *testing.T) {
-	_, calls := stubRoot(t)
-	if res, err := (runner.Local{}).Run(context.Background(), tower.ArgvPromote("nvme/vms/a b"), nil); err != nil || res.Exit != 0 || calls() != "zfs promote nvme/vms/a b\n" {
+	_, calls := deleteTailRoot(t)
+	if res, err := (runner.Local{}).Run(context.Background(), tower.ArgvPromote("nvme/vms/a b", "old", oldUUID), nil); err != nil || res.Exit != 0 || calls() != "virsh domstate old\nzfs promote nvme/vms/a b\n" {
 		t.Fatalf("exit %d err %v stderr %q calls %q", res.Exit, err, res.Stderr, calls())
 	}
 	t.Setenv("STUB_FAIL", "zfs:promote")
-	if res, _ := (runner.Local{}).Run(context.Background(), tower.ArgvPromote("nvme/vms/new"), nil); res.Exit != 1 || string(res.Stderr) != "stub: zfs promote failed\n" {
+	if res, _ := (runner.Local{}).Run(context.Background(), tower.ArgvPromote("nvme/vms/new", "old", oldUUID), nil); res.Exit != 1 || string(res.Stderr) != "stub: zfs promote failed\n" {
 		t.Fatalf("exit %d stderr %q", res.Exit, res.Stderr)
 	}
 }
@@ -1324,7 +1361,7 @@ func TestDeleteVMPromotesAndPrunes(t *testing.T) {
 		t.Fatalf("%v (steps %q)", err, steps)
 	}
 	want := []string{
-		strings.Join(tower.ArgvPromote("nvme/vms/new"), " "),
+		strings.Join(tower.ArgvPromote("nvme/vms/new", "old", oldUUID), " "),
 		"zfs destroy nvme/vms/new@p0",
 		"zfs destroy nvme/vms/new@cutover",
 		strings.Join(tower.ArgvDeleteTail("old", oldUUID, false), " "),
@@ -1347,7 +1384,7 @@ func TestDeleteVMFailsClosedWithoutTheOrigin(t *testing.T) {
 	if err == nil {
 		t.Fatalf("no error (steps %q)", steps)
 	}
-	if got := lockedCalls(f); !slices.Equal(got, []string{strings.Join(tower.ArgvPromote("nvme/vms/new"), " ")}) {
+	if got := lockedCalls(f); !slices.Equal(got, []string{strings.Join(tower.ArgvPromote("nvme/vms/new", "old", oldUUID), " ")}) {
 		t.Fatalf("locked calls %q", got)
 	}
 }
@@ -1413,7 +1450,7 @@ func TestDeleteRefused(t *testing.T) {
 	for _, err := range []error{
 		nil, tower.ErrBusy, errors.New("REFUSED"),
 		&tower.CmdError{Argv: tower.ArgvDeleteTail("old", "", false), Exit: 1, Stderr: "FAILED at virsh undefine old: x"},
-		&tower.CmdError{Argv: tower.ArgvPromote("nvme/vms/new"), Exit: 1, Stderr: "cannot promote"},
+		&tower.CmdError{Argv: tower.ArgvPromote("nvme/vms/new", "old", oldUUID), Exit: 1, Stderr: "cannot promote"},
 	} {
 		if tower.DeleteRefused(err) {
 			t.Errorf("%v reads as the tail's refusal", err)
