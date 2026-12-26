@@ -157,6 +157,17 @@ func (st *State) poolToCome(folder string) (toCome, imported bool) {
 	return false, false
 }
 
+// AwaitedShare is the folder of the share that the SMB file has under name on a pool that is not
+// imported yet, "" when it has none: its record cannot be read, and is back with the pool.
+func (st *State) AwaitedShare(name string) string {
+	for _, m := range reShareBlock["smb"].FindAllStringSubmatch(st.Shares.SMBText, -1) {
+		if toCome, imported := st.poolToCome(m[2]); toCome && !imported && strings.EqualFold(m[1], name) {
+			return m[2]
+		}
+	}
+	return ""
+}
+
 // recorded is true when one of recs has a share for proto on folder, under name for SMB.
 func recorded(recs []ShareRecord, proto, name, folder string) bool {
 	return slices.ContainsFunc(recs, func(r ShareRecord) bool {

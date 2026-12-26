@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -117,6 +118,66 @@ func TestCanShareNew(t *testing.T) {
 	refused(t, CanShareNew(st, "a", "/mnt/hdd/tank/a", "name=a path=a nfs=ro clients=*"), "NFS is not running")
 	st.Shares.NFSTools = false
 	refused(t, CanShareNew(st, "a", "/mnt/hdd/tank/a", "name=a path=a nfs=ro clients=*"), "NFS is not installed")
+}
+
+// While hdd is not imported its shares' records cannot be read, but the SMB file keeps the shares. A
+// new share does not take the name of one: once hdd is back that one is served by the name again,
+// and what is written to the new share would land in its folder. Nor does a share that goes to SMB
+// only then. With the pool imported the records tell, and a share the file alone has is gone.
+func TestShareNameOfAPoolToCome(t *testing.T) {
+	const absent, imported, mounted = "not imported", "imported", "mounted"
+	scene := func(hdd string) *tower.State {
+		st := sceneWithFolders()
+		st.Shares.SMBText = "# t\n[Docs]\n\tpath = /mnt/hdd/tank/Docs\n\tguest ok = yes\n[Pics]\n\tpath = /mnt/nvme/pics\n"
+		st.Shares.Records = []tower.ShareRecord{{Holder: "nvme", Key: "docs", Value: "name=docs path=d nfs=ro clients=*", Folder: "/mnt/nvme/d"}}
+		onHDD := func(d tower.Dataset) bool { return tower.Within(d.Name, "hdd") }
+		switch hdd {
+		case absent:
+			st.Datasets = slices.DeleteFunc(st.Datasets, onHDD)
+		case imported:
+			for i, d := range st.Datasets {
+				if onHDD(d) {
+					st.Datasets[i].Mounted, st.Datasets[i].MountedOn = false, ""
+				}
+			}
+		}
+		return st
+	}
+	const why = "is taken by the share of /mnt/hdd/tank/Docs, whose pool is not imported yet"
+	for _, c := range []struct {
+		hdd, name, protos string
+		refused           bool
+	}{
+		{absent, "Docs", "smb=guest-rw", true},
+		{absent, "DOCS", "smb=users users=studio", true},
+		{absent, "docs", "nfs=ro clients=*", true},
+		{absent, "Doc", "smb=guest-rw", false},
+		{absent, "Pics", "smb=guest-rw", false},
+		{imported, "Docs", "smb=guest-rw", false},
+		{mounted, "Docs", "smb=guest-rw", false},
+	} {
+		st := scene(c.hdd)
+		st.Shares.Records = nil
+		err := CanShareNew(st, c.name, "/mnt/nvme/new", "name="+c.name+" path=new "+c.protos)
+		if c.refused {
+			refused(t, err, why)
+		} else if err != nil {
+			t.Errorf("hdd %s, %s %s: %v", c.hdd, c.name, c.protos, err)
+		}
+	}
+	const nfs, both = "name=docs path=d nfs=rw clients=*", "name=docs path=d smb=guest-rw nfs=ro clients=*"
+	refused(t, CanShareEdit(scene(absent), "nvme", "docs", both), why)
+	if err := CanShareEdit(scene(absent), "nvme", "docs", nfs); err != nil {
+		t.Errorf("an edit that leaves SMB off: %v", err)
+	}
+	if err := CanShareEdit(scene(imported), "nvme", "docs", both); err != nil {
+		t.Errorf("SMB on, hdd imported: %v", err)
+	}
+	st := scene(absent)
+	st.Shares.Records[0].Value = both // it has the name in the SMB file already
+	if err := CanShareEdit(st, "nvme", "docs", "name=docs path=d smb=guest-ro"); err != nil {
+		t.Errorf("an edit of a share SMB serves: %v", err)
+	}
 }
 
 func TestCanShareNewRootOfHolder(t *testing.T) {

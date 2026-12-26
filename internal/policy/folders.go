@@ -183,13 +183,24 @@ func checkShareValue(st *tower.State, name, value string, isNew bool) (tower.Fol
 	return s, ownerOnTower(st, s.Owner)
 }
 
+// nameAwaited refuses a name that the SMB file has for a share of a pool still to be imported: that
+// one is served by it again once the pool is back, and whoever connects to the new share would be
+// reading and writing in its folder.
+func nameAwaited(st *tower.State, name string) error {
+	if folder := st.AwaitedShare(name); folder != "" {
+		return refuse("the share name %q is taken by the share of %s, whose pool is not imported yet", name, folder)
+	}
+	return nil
+}
+
 // CanShareNew checks sharing folder as name with value (a towerui:share value).
 //
 // SAFETY: [SH-3, SH-4, SH-8, SH-7, SH-9, SH-10, SH-15] the folder, holder and name rules
 // (FolderShareable: an absolute path under /mnt/hdd or /mnt/nvme, on a mounted, unencrypted
 // filesystem outside nvme/vms, nvme/sys and hdd/backups, not at or below where another dataset
 // mounts, or would mount, under its holder (MountOnTheWay), containing no other filesystem, and
-// not a folder another share has; a name no other share and no section of towerOS's smb.conf has);
+// not a folder another share has; a name no other share, nor one whose pool is not imported yet, and
+// no section of towerOS's smb.conf has);
 // SMB or NFS only while Tower serves it; users and readers in Samba's passdb; an owner Tower has;
 // nothing on an incomplete read.
 func CanShareNew(st *tower.State, name, folder, value string) error {
@@ -199,6 +210,9 @@ func CanShareNew(st *tower.State, name, folder, value string) error {
 	}
 	if r := FindShare(st, name); r != nil {
 		return refuse("the share name %q is already taken (by %s's %s)", name, r.Holder, r.Key)
+	}
+	if err := nameAwaited(st, name); err != nil {
+		return err
 	}
 	s, err := checkShareValue(st, name, value, true)
 	if err != nil {
@@ -216,10 +230,11 @@ func CanShareNew(st *tower.State, name, folder, value string) error {
 // root), and the value keeps its name and its path (the folder is the share's identity; moving
 // it is a new share).
 //
-// SAFETY: [SH-12, SH-7, SH-9, SH-10, SH-15] a share left out of the files can still be unshared;
+// SAFETY: [SH-12, SH-7, SH-8, SH-9, SH-10, SH-15] a share left out of the files can still be unshared;
 // one flagged unreadable, holder not mounted, on another dataset now, or containing another
 // dataset can only be unshared, and one whose folder is missing may be edited (saving makes it
-// again); the protocol, user and owner rules as for a new share; nothing on an incomplete read.
+// again); the protocol, user and owner rules as for a new share, and the name's when SMB comes on
+// while a pool is not imported; nothing on an incomplete read.
 func CanShareEdit(st *tower.State, holder, key, value string) error {
 	if err := partial(st, false, "datasets", "mounts", "shares"); err != nil {
 		return err
@@ -239,6 +254,11 @@ func CanShareEdit(st *tower.State, holder, key, value string) error {
 	s, err := checkShareValue(st, cur.Name, value, false)
 	if err != nil {
 		return err
+	}
+	if s.SMB != nil && cur.SMB == nil { // it takes the name in the SMB file only now
+		if err := nameAwaited(st, cur.Name); err != nil {
+			return err
+		}
 	}
 	if s.Path != cur.Path {
 		return refuse("the share %s's path is %q; a changed path (%q) is a new share", name, cur.Path, s.Path)
