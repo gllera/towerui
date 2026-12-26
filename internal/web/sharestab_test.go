@@ -508,6 +508,24 @@ func panelForm(t *testing.T, body, panel, action string) url.Values {
 	return form
 }
 
+// allFoldersThere makes the folders round find every folder it asks for.
+func allFoldersThere(ts *testServer) {
+	prev := ts.fake.Func
+	ts.fake.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
+		if len(argv) > 3 && argv[3] == "towerui-folders" {
+			var out strings.Builder
+			for i := 5; i < len(argv); i += 2 {
+				out.WriteString("dir " + argv[i] + "\n")
+			}
+			return runner.Result{Stdout: []byte(out.String())}, true, nil
+		}
+		if prev != nil {
+			return prev(ctx, argv)
+		}
+		return runner.Result{}, false, nil
+	}
+}
+
 // The panel pressed is the share that goes, or is changed, whatever a person set by hand: the same
 // key on a second dataset, a key that is not the share's name, one with a colon.
 func TestSharesPanelActsOnItsOwnShare(t *testing.T) {
@@ -525,20 +543,7 @@ func TestSharesPanelActsOnItsOwnShare(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ts := newTestServer(t)
 			ts.fake.Set(runner.Result{Stdout: []byte(towertest.ShareRecordsOut + c.record)}, tower.ArgvShareRecords...)
-			prev := ts.fake.Func
-			ts.fake.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
-				if len(argv) > 3 && argv[3] == "towerui-folders" { // every folder is there, in whatever order they are asked
-					var out strings.Builder
-					for i := 5; i < len(argv); i += 2 {
-						out.WriteString("dir " + argv[i] + "\n")
-					}
-					return runner.Result{Stdout: []byte(out.String())}, true, nil
-				}
-				if prev != nil {
-					return prev(ctx, argv)
-				}
-				return runner.Result{}, false, nil
-			}
+			allFoldersThere(ts)
 			answerScript(ts, "towerui-share", runner.Result{})
 			body := ts.do("GET", "/shares", nil, true).Body.String()
 
@@ -614,6 +619,59 @@ func TestSharesNFSWithoutSamba(t *testing.T) {
 			for i, argv := range got {
 				if file := argv[12]; argv[8] == "smb" && file != "" || argv[8] == "nfs" && file != tower.DefaultNFSFile {
 					t.Errorf("%s: run %d writes the %s file %q", path, i, argv[8], file)
+				}
+			}
+		}
+	}
+}
+
+// A rejected export is told from another share's by what the previous file draws, so that file must
+// have the other share: one the file lacks (an earlier towerui put the file back and left the
+// record) is written first, as the sweep would, and then the change is judged alone.
+func TestSharesWriteTheRecordedExportsFirst(t *testing.T) {
+	const bad = `"/mnt/nvme/bad" nas.lan(ro,sync,no_subtree_check,all_squash,anonuid=65534,anongid=100) 192.0.2.4(ro,sync,no_subtree_check,all_squash,anonuid=65534,anongid=100)` + "\n"
+	forms := map[string]url.Values{
+		"/shares/new":     {"name": {"New"}, "path": {"/mnt/hdd/tank/New"}, "nfs_on": {"1"}, "clients": {"192.0.2.9"}},
+		"/shares/edit":    {"holder": {"hdd/tank"}, "key": {"tank"}, "nfs_on": {"1"}, "clients": {"192.0.2.9"}},
+		"/shares/unshare": {"holder": {"hdd/tank"}, "key": {"tank"}},
+	}
+	for path, form := range forms {
+		for _, lacks := range []bool{true, false} {
+			for _, fails := range []bool{true, false} {
+				ts := newTestServer(t)
+				ts.fake.Set(runner.Result{Stdout: []byte(towertest.ShareRecordsOut + "nvme\ttowerui:share:bad\tname=bad path=bad nfs=ro clients=nas.lan;192.0.2.4\n")}, tower.ArgvShareRecords...)
+				allFoldersThere(ts)
+				probe := nfsUp
+				if !lacks {
+					probe = strings.Replace(probe, "== nfs\n"+towertest.NFSFileText, "== nfs\n"+strings.Replace(towertest.NFSFileText, `"/mnt`, bad+`"/mnt`, 1), 1)
+				}
+				setProbe(ts, probe)
+				answerScript(ts, "towerui-share", runner.Result{})
+				prev := ts.fake.Func
+				ts.fake.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
+					if fails && path != "/shares/unshare" && slices.Equal(argv, nfsFileOnly) {
+						return runner.Result{Exit: 1, Stderr: []byte("FAILED: exportfs died")}, true, nil
+					}
+					return prev(ctx, argv)
+				}
+				w := ts.do("POST", path, form, true)
+				if e := errShown(t, w); e != "" {
+					t.Fatalf("%s: %q", path, e)
+				}
+				want := [][]string{nfsFileOnly, takingBack(nfsFileOnly)}
+				switch {
+				case path == "/shares/unshare":
+					want = want[:1]
+				case !lacks:
+					want = want[1:]
+				}
+				got := shareScripts(ts)[1:]
+				if !slices.EqualFunc(got, want, slices.Equal) {
+					t.Errorf("%s, the file lacks the bad share: %v: runs %q, want %q", path, lacks, shownCalls(got), shownCalls(want))
+					continue
+				}
+				if first := string(ts.fake.Stdin(nfsFileOnly...)); len(want) == 2 && (!strings.Contains(first, bad+`"/mnt/hdd/tank" 192.0.2.0/24(`) || strings.Contains(first, "New")) {
+					t.Errorf("%s: written first:\n%s", path, first)
 				}
 			}
 		}
@@ -793,7 +851,7 @@ func TestSharesCutOffWhoLosesAccess(t *testing.T) {
 		if c.path == "/shares/new" {
 			c.form.Set("name", "New")
 		}
-		setProbe(ts, strings.Replace(withAna, "nfs-tools=0\nnfs=0", "nfs-tools=1\nnfs=1", 1))
+		setProbe(ts, strings.Replace(nfsUp, towertest.NFSFileText[strings.Index(towertest.NFSFileText, `"/mnt`):], "", 1)) // the exports as recorded
 		answerScript(ts, "towerui-share", runner.Result{})
 		if w := ts.do("POST", c.path, c.form, true); errOf(t, w) != "" {
 			t.Fatalf("%s of %s: %q", name, value, errShown(t, w))
@@ -867,7 +925,7 @@ func TestSharesRejectedExportsTakeTheChangeBack(t *testing.T) {
 
 	// A read-only share made writable gets its folder's mode back.
 	ts := newTestServer(t)
-	setProbe(ts, nfsUp)
+	setProbe(ts, strings.Replace(nfsUp, "192.0.2.0/24(rw,", "192.0.2.0/24(ro,", 1))
 	ts.fake.Set(runner.Result{Stdout: []byte(strings.Replace(towertest.ShareRecordsOut, tank, "name=tank path=. nfs=ro clients=192.0.2.0/24", 1))}, tower.ArgvShareRecords...)
 	answerExports(ts, rejected)
 	ts.do("POST", "/shares/edit", url.Values{"holder": {"hdd/tank"}, "key": {"tank"}, "nfs_on": {"1"}, "nfs_access": {"rw"}, "clients": {"nas.lan 192.0.2.4"}}, true)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -408,7 +409,8 @@ func ownerID(st *tower.State, owner string) string {
 // writeShare applies ch: the share script runs for SMB with the record (ch's holder, key, value
 // and folder, the holder's base (st.MountBase), the mode action, create, the owner and the share
 // whose clients are cut off), then for NFS with the file alone, each file rendered from st with ch
-// applied and written where st's probe read it. A failed SMB run stops there, and the NFS file is
+// applied and written where st's probe read it (an exports file behind the records twice: as
+// recorded, then with ch). A failed SMB run stops there, and the NFS file is
 // left to the sweep; an unshare goes on, as its record may be gone, and the row to try it again
 // from. back undoes the change when Tower rejects its exports (takeBack); nil for an
 // unshare, which nothing undoes. While Tower serves no SMB the first run is the record alone
@@ -430,7 +432,18 @@ func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChan
 	if serr != nil && (ch.Value != "" || nothingRan(serr)) {
 		return "", serr
 	}
-	warn, err := tower.ShareFolder(ctx, s.opt.Runner, "nfs", "", "", "", st.Shares.Paths.NFS, "", "", tower.ModeKeep, false, "", "", back != nil, nfs)
+	writeNFS := func(back bool, text string) (warn string, err error) {
+		return tower.ShareFolder(ctx, s.opt.Runner, "nfs", "", "", "", st.Shares.Paths.NFS, "", "", tower.ModeKeep, false, "", "", back, text)
+	}
+	// The script tells this change's bad export from another share's by what the file before it
+	// draws: one that is behind the records (a bad export it lacks) is brought up to them first, as
+	// the sweep would.
+	if was, werr := tower.RenderFolderShares(st, "nfs", nil); back != nil && werr == nil && was != st.Shares.NFSText {
+		if _, werr := writeNFS(false, was); werr != nil {
+			log.Printf("share exports as recorded: %v", werr)
+		}
+	}
+	warn, err := writeNFS(back != nil, nfs)
 	var rejected *tower.CmdError // the script's own exit; a busy lock or a lost link is none, and the sweep writes the file
 	if back != nil && errors.As(err, &rejected) {
 		err = s.takeBack(ctx, st, ch, *back, err)
