@@ -19,9 +19,12 @@
 # argument (recorded in $STUB_LOG.unloaded), and mounted as the unmounts and mounts since leave it
 # ($STUB_LOG.unmounted). STUB_KEYBUSY is a dataset whose zfs unmount -u is refused as zfs refuses one with a
 # filesystem below it still mounted: with the message of its key, everything mounted as it was. STUB_HELD is a
-# dataset another mount namespace holds read-only: zfs mount is refused without -o ro. A dataset
-# zfs create or zfs clone made exists for zfs list ($STUB_LOG.made). STUB_ORIGIN is what zfs get origin prints
-# (- unless set). STUB_LIBVIRT_HAS is what keeps virsh from undefining a domain: managed-save or snapshot.
+# dataset another mount namespace holds read-only: zfs mount is refused without -o ro. STUB_MNT, when set, is the
+# folder a dataset is mounted at: zfs unmount takes its files away (into $STUB_LOG.mnt) and leaves what lies under it,
+# the empty files STUB_UNDER names ("|"-separated); zfs mount brings them back, and zfs destroy of the dataset, not of
+# its snapshots, removes them and the folder if it is empty. A dataset zfs create or zfs clone made exists for
+# zfs list ($STUB_LOG.made). STUB_ORIGIN is what zfs get origin prints (- unless set). STUB_LIBVIRT_HAS is what
+# keeps virsh from undefining a domain: managed-save or snapshot.
 tool=$(basename "$0")
 sub=${1:-}
 for a; do last=$a; done
@@ -83,7 +86,12 @@ case "$tool $sub" in
 		else printf '%s' "${STUB_TREE:-}" | awk -F "$(printf '\t')" -v d="$last" '$1 == d { print $3; f = 1 } END { if (!f) print "available" }'; fi ;;
 	*" origin "*) echo "${STUB_ORIGIN:--}" ;;
 	esac ;;
-"zfs destroy") [ -z "${STUB_DESTROY_RM:-}" ] || rm -rf "$STUB_DESTROY_RM" ;;
+"zfs unmount") if [ -n "${STUB_MNT:-}" ]; then
+	mv "$STUB_MNT" "$STUB_LOG.mnt"; mkdir "$STUB_MNT"
+	printf '%s' "${STUB_UNDER:-}" | tr '|' '\n' | while IFS= read -r f || [ -n "$f" ]; do : > "$STUB_MNT/$f"; done; fi ;;
+"zfs mount") if [ -e "$STUB_LOG.mnt" ]; then rm -r "$STUB_MNT"; mv "$STUB_LOG.mnt" "$STUB_MNT"; fi ;;
+"zfs destroy") case "$last" in *@*) ;; *) if [ -n "${STUB_MNT:-}" ]; then rm -rf "$STUB_LOG.mnt"; rmdir "$STUB_MNT" 2>/dev/null; fi ;; esac
+	[ -z "${STUB_DESTROY_RM:-}" ] || rm -rf "$STUB_DESTROY_RM" ;;
 "pdbedit "*) printf '%s\n' "${STUB_USERS:-studio:1002:studio}" ;;
 "mountpoint -q") if [ -n "${STUB_MOUNTPOINTS+x}" ]; then
 	r=; [ -z "${TOWERUI_R:-}" ] || r=$(cd "$TOWERUI_R" && pwd -P)
