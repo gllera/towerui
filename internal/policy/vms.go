@@ -314,7 +314,7 @@ func CanHostPaths(st *tower.State, vm tower.VM) error {
 func isDisk(p tower.HostPath) bool { return p.Kind == "disk" }
 
 // CanDelete: a shut-off, unprotected VM whose disks all live in its own nvme/vms/<name>, which no
-// other VM uses (a disk, a shared folder or a boot file there), nor may use: another VM with a
+// other VM uses (a disk, a CD-ROM's ISO, a shared folder or a boot file there), nor may use: another VM with a
 // path towerui cannot place (a /dev/zd32 could be the very zvol) stops it. Everything under that
 // dataset goes, protected snapshots included, and the VM's directory, so a dataset from elsewhere that
 // is mounted in there, or would be by its mountpoint property, stops it too.
@@ -380,6 +380,16 @@ func CanDelete(st *tower.State, name string, protected []string) error {
 		for _, p := range o.HostPaths() {
 			if tower.Within(p.Path, dir) {
 				return refuse("%s's %s is in %s, which goes with %s; move it elsewhere first", o.Name, p, dir, name)
+			}
+		}
+		for _, d := range o.Disks { // HostPaths leaves the CD-ROMs out
+			if d.Device != "cdrom" || d.Source == "" {
+				continue
+			}
+			for _, in := range []struct{ at, tree string }{{d.Source, dir}, {st.DiskDataset(d.Source), home}} {
+				if tower.Within(in.at, in.tree) {
+					return refuse("%s's CD-ROM %s is in %s, which goes with %s; take it out in the XML editor, or move it elsewhere first", o.Name, d.Source, in.tree, name)
+				}
 			}
 		}
 	}

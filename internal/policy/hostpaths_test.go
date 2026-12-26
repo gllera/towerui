@@ -350,6 +350,30 @@ func TestCanDeleteAndRollbackRefuseBesideUnplacedPaths(t *testing.T) {
 
 // A VM with no dataset of its own may still have its directory, a plain one on the dataset above,
 // and the delete removes it whole: not while another VM opens a file there.
+// The ISO in another VM's CD-ROM is not a disk of its, but it goes with the directory or the dataset it
+// is in all the same.
+func TestCanDeleteSparesAnotherVMsISO(t *testing.T) {
+	for _, vm := range []string{"Desktop 11", "small"} { // with a dataset of its own, and without
+		iso := "/mnt/nvme/vms/" + vm + "/isos/setup.iso"
+		st := scene()
+		st.VMs = append(st.VMs, tower.VM{Name: "guest", State: "shut off", Disks: []tower.Disk{{Device: "cdrom", Target: "hda"}, {Device: "cdrom", Target: "hdb", Source: iso}}})
+		refused(t, CanDelete(st, vm, protectedVMs), "guest's CD-ROM "+iso+" is in /mnt/nvme/vms/"+vm+", which goes with "+vm+"; take it out in the XML editor, or move it elsewhere first")
+		st.VM("guest").Disks[1].Source = "/mnt/nvme/isos/setup.iso"
+		if err := CanDelete(st, vm, protectedVMs); err != nil {
+			t.Errorf("%s, the ISO elsewhere: %v", vm, err)
+		}
+	}
+	st := scene() // the VM's dataset, mounted elsewhere
+	st.Datasets = append(st.Datasets, tower.Dataset{Name: "nvme/vms/small", Mountpoint: "/mnt/nvme/small"})
+	st.VMs = append(st.VMs, tower.VM{Name: "guest", State: "shut off", Disks: []tower.Disk{{Device: "cdrom", Target: "hda", Source: "/mnt/nvme/small/setup.iso"}}})
+	refused(t, CanDelete(st, "small", protectedVMs), "guest's CD-ROM /mnt/nvme/small/setup.iso is in nvme/vms/small, which goes with small")
+	st = scene() // its own ISO is no reason
+	st.VM("small").Disks = append(st.VM("small").Disks, tower.Disk{Device: "cdrom", Target: "hda", Source: "/mnt/nvme/vms/small/a.iso"})
+	if err := CanDelete(st, "small", protectedVMs); err != nil {
+		t.Errorf("its own ISO: %v", err)
+	}
+}
+
 // A dataset outside the VM's tree that is mounted in the VM's directory, or would be once it is mounted,
 // would lose its files with the directory: it stops the delete, whatever dataset the VM has.
 func TestCanDeleteSparesADatasetMountedInTheVMsDirectory(t *testing.T) {
