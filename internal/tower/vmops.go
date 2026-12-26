@@ -502,22 +502,32 @@ func ArgvPromote(clone, name, uuid string) []string {
 // destroyScript deletes the dataset $1 with its snapshots. zfs destroy -r destroys those before it
 // finds the dataset busy (a file open in it, something mounted in it), so a mounted one is unmounted
 // first: a busy one stops there and keeps all it had. One that zfs does not destroy even so is
-// mounted back, as mergeScript does. zfs unmount takes no legacy mount, which goes straight to the
-// destroy. Exit 2 = refused, 1 = failed.
-const destroyScript = scriptPrelude + `DS=$1 unmounted= kept="nothing deleted"
+// mounted back, as mergeScript does. zfs unmount takes no legacy mount: umount does it, and mount
+// puts it back with the options it had. A volume has nothing to unmount, so one that a process has
+// open is refused. Exit 2 = refused, 1 = failed.
+const destroyScript = scriptPrelude + `DS=$1 at= kept="nothing deleted"
 trap '' HUP PIPE
 failed() { echo "FAILED: $*; $kept" >&2; exit 1; }
 snaps() { zfs list -H -o name -t snapshot -d 1 "$DS"; }
 read_mount "$DS"
 [ "$mounted" != yes ] || mounted_once "$DS"
 had=$(snaps) || refuse "could not list the snapshots of $DS"
-if [ "$mounted" = yes ] && [ "$mp" != legacy ]; then
-	e=$(zfs unmount "$DS" 2>&1) || failed "zfs unmount $DS: $e"
-	unmounted=1
-fi
+case $mounted:$mp in
+-:*) e=$(fuser "$(zdev "$DS")" 2>/dev/null) && refuse "$DS is open (process $(echo $e)): close it there first" ;;
+yes:legacy | yes:none)
+	while read -r _src _at _ _opts _; do
+		[ "$_src" != "$_ds" ] || at=$(printf '%s' "$_at" | sed 's/\\040/ /g') opts=$_opts # $_ds is mounted_once's
+	done < "$R/proc/mounts"
+	e=$(umount "$at" 2>&1) || failed "umount $at: $e" ;;
+yes:*) e=$(zfs unmount "$DS" 2>&1) || failed "zfs unmount $DS: $e" ;;
+esac
 e=$(zfs destroy -r "$DS" 2>&1) && exit 0
 [ "$(snaps)" = "$had" ] || kept="snapshots of it are destroyed; the dataset and its files stay"
-[ -z "$unmounted" ] || zfs mount "$DS" 2>/dev/null || zfs mount -o ro "$DS" 2>/dev/null || kept="$kept; zfs mount $DS failed"
+if [ -n "$at" ]; then
+	mount -t zfs -o "$opts" "$DS" "$at" 2>/dev/null || kept="$kept; mount -t zfs $DS $at failed"
+elif [ "$mounted" = yes ]; then
+	zfs mount "$DS" 2>/dev/null || zfs mount -o ro "$DS" 2>/dev/null || kept="$kept; zfs mount $DS failed"
+fi
 failed "zfs destroy -r $DS: $e"
 `
 

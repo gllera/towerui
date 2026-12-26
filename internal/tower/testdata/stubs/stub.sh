@@ -1,5 +1,5 @@
 #!/bin/sh
-# A stand-in for virsh, zfs, chown, mountpoint, udevadm, testparm, smbcontrol, exportfs, pdbedit and smbpasswd in the
+# A stand-in for virsh, zfs, mount, umount, fuser, chown, mountpoint, udevadm, testparm, smbcontrol, exportfs, pdbedit and smbpasswd in the
 # script tests: logs every call to $STUB_LOG and answers from the environment. STUB_FAIL="tool:sub ..."
 # fails those always, STUB_FAIL_ONCE the first time only; "tool:sub:last" fails only the calls whose last
 # argument is last (zfs:destroy:nvme/data, not nvme/data@%). STUB_DOMAINS and STUB_DATASETS are
@@ -25,7 +25,7 @@
 # the empty files STUB_UNDER names ("|"-separated); zfs mount brings them back, and zfs destroy of the dataset, not of
 # its snapshots, removes them and the folder if it is empty. A dataset zfs create or zfs clone made exists for
 # zfs list ($STUB_LOG.made). STUB_ORIGIN is what zfs get origin prints (- unless set). STUB_LIBVIRT_HAS is what
-# keeps virsh from undefining a domain: managed-save or snapshot.
+# keeps virsh from undefining a domain: managed-save or snapshot. STUB_OPEN is the processes fuser finds (none unless set).
 tool=$(basename "$0")
 sub=${1:-}
 for a; do last=$a; done
@@ -94,6 +94,7 @@ case "$tool $sub" in
 "zfs mount") if [ -e "$STUB_LOG.mnt" ]; then rm -r "$STUB_MNT"; mv "$STUB_LOG.mnt" "$STUB_MNT"; fi ;;
 "zfs destroy") case "$last" in *@*) ;; *) if [ -n "${STUB_MNT:-}" ]; then rm -rf "$STUB_LOG.mnt"; rmdir "$STUB_MNT" 2>/dev/null; fi ;; esac
 	[ -z "${STUB_DESTROY_RM:-}" ] || rm -rf "$STUB_DESTROY_RM" ;;
+"fuser "*) [ -n "${STUB_OPEN:-}" ] || exit 1; printf '%s ' "$STUB_OPEN" ;;
 "pdbedit "*) printf '%s\n' "${STUB_USERS:-studio:1002:studio}" ;;
 "mountpoint -q") if [ -n "${STUB_MOUNTPOINTS+x}" ]; then
 	r=; [ -z "${TOWERUI_R:-}" ] || r=$(cd "$TOWERUI_R" && pwd -P)

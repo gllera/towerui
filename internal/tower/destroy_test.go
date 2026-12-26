@@ -18,6 +18,7 @@ func TestDestroyUnmountsFirst(t *testing.T) {
 	const (
 		read, unmount, destroy = "zfs get -H -o value mountpoint,mounted,canmount nvme/data\n", "zfs unmount nvme/data\n", "zfs destroy -r nvme/data\n"
 		list, mount, mountRO   = "zfs list -H -o name -t snapshot -d 1 nvme/data\n", "zfs mount nvme/data\n", "zfs mount -o ro nvme/data\n"
+		fuser                  = "fuser /dev/zvol/nvme/data\n"
 	)
 	for name, c := range map[string]struct {
 		env   map[string]string
@@ -27,13 +28,13 @@ func TestDestroyUnmountsFirst(t *testing.T) {
 	}{
 		"mounted":               {nil, read + list + unmount + destroy, 0, ""},
 		"not mounted":           {map[string]string{"STUB_MOUNTED": "no"}, read + list + destroy, 0, ""},
-		"a volume":              {map[string]string{"STUB_MOUNTED": "-", "STUB_MOUNTPOINT": "-"}, read + list + destroy, 0, ""},
-		"a legacy mount":        {map[string]string{"STUB_MOUNTPOINT": "legacy"}, read + list + destroy, 0, ""}, // zfs unmounts none by itself, but for a destroy
+		"a volume":              {map[string]string{"STUB_MOUNTED": "-", "STUB_MOUNTPOINT": "-"}, read + list + fuser + destroy, 0, ""},
+		"a volume, open":        {map[string]string{"STUB_MOUNTED": "-", "STUB_MOUNTPOINT": "-", "STUB_OPEN": "812 945"}, read + list + fuser, 2, "REFUSED: nvme/data is open (process 812 945): close it there first"},
 		"busy":                  {map[string]string{"STUB_FAIL": "zfs:unmount"}, read + list + unmount, 1, "FAILED: zfs unmount nvme/data: stub: zfs unmount failed; nothing deleted"},
 		"the destroy fails":     {map[string]string{"STUB_FAIL": "zfs:destroy"}, read + list + unmount + destroy + list + mount, 1, "FAILED: zfs destroy -r nvme/data: stub: zfs destroy failed; nothing deleted"},
 		"held elsewhere":        {map[string]string{"STUB_FAIL": "zfs:destroy", "STUB_HELD": "nvme/data"}, read + list + unmount + destroy + list + mount + mountRO, 1, "FAILED: zfs destroy -r nvme/data: stub: zfs destroy failed; nothing deleted"},
 		"nor mounts back":       {map[string]string{"STUB_FAIL": "zfs:destroy zfs:mount"}, read + list + unmount + destroy + list + mount + mountRO, 1, "FAILED: zfs destroy -r nvme/data: stub: zfs destroy failed; nothing deleted; zfs mount nvme/data failed"},
-		"a volume, busy":        {map[string]string{"STUB_MOUNTED": "-", "STUB_MOUNTPOINT": "-", "STUB_FAIL": "zfs:destroy"}, read + list + destroy + list, 1, "FAILED: zfs destroy -r nvme/data: stub: zfs destroy failed; nothing deleted"},
+		"a volume, busy":        {map[string]string{"STUB_MOUNTED": "-", "STUB_MOUNTPOINT": "-", "STUB_FAIL": "zfs:destroy"}, read + list + fuser + destroy + list, 1, "FAILED: zfs destroy -r nvme/data: stub: zfs destroy failed; nothing deleted"},
 		"its snapshots unknown": {map[string]string{"STUB_FAIL": "zfs:list"}, read + list, 2, "stub: zfs list failed\nREFUSED: could not list the snapshots of nvme/data"},
 		"its mounts unknown":    {map[string]string{"STUB_FAIL": "zfs:get"}, read, 2, "stub: zfs get failed\nREFUSED: could not read where nvme/data mounts"},
 	} {
@@ -49,7 +50,52 @@ func TestDestroyUnmountsFirst(t *testing.T) {
 			if err != nil || res.Exit != c.exit || strings.TrimSpace(string(res.Stderr)) != c.want {
 				t.Errorf("exit %d err %v stderr %q, want %d %q", res.Exit, err, res.Stderr, c.exit, c.want)
 			}
-			if got := calls(); got != c.calls {
+			if got := strings.ReplaceAll(calls(), root, ""); got != c.calls {
+				t.Errorf("calls:\n%swant:\n%s", got, c.calls)
+			}
+		})
+	}
+}
+
+// zfs unmount takes no legacy mount (nor one of a dataset with mountpoint=none), so umount does it,
+// and mount puts it back where it was, with the options it had.
+func TestDestroyUnmountsALegacyMount(t *testing.T) {
+	const (
+		read    = "zfs get -H -o value mountpoint,mounted,canmount nvme/my data\nzfs list -H -o name -t snapshot -d 1 nvme/my data\n"
+		umount  = "umount /srv/my films\n"
+		destroy = "zfs destroy -r nvme/my data\n"
+		back    = "zfs list -H -o name -t snapshot -d 1 nvme/my data\nmount -t zfs -o ro,noatime,xattr,posixacl nvme/my data /srv/my films\n"
+		failed  = "FAILED: zfs destroy -r nvme/my data: stub: zfs destroy failed; nothing deleted"
+	)
+	for name, c := range map[string]struct {
+		mountpoint, fail string // fail: as STUB_FAIL, UMOUNT for the umount
+		calls            string
+		exit             int
+		want             string
+	}{
+		"legacy":            {"legacy", "", read + umount + destroy, 0, ""},
+		"none":              {"none", "", read + umount + destroy, 0, ""},
+		"busy":              {"legacy", "UMOUNT", read + umount, 1, "FAILED: umount /srv/my films: stub: umount /srv/my films failed; nothing deleted"},
+		"the destroy fails": {"legacy", "zfs:destroy", read + umount + destroy + back, 1, failed},
+		"nor mounts back":   {"legacy", "zfs:destroy mount:-t", read + umount + destroy + back, 1, failed + "; mount -t zfs nvme/my data /srv/my films failed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, calls := stubRoot(t)
+			real, err := filepath.EvalSymlinks(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("STUB_DATASETS", "nvme/my data")
+			t.Setenv("STUB_MOUNTPOINT", c.mountpoint)
+			t.Setenv("STUB_FAIL", strings.Replace(c.fail, "UMOUNT", "umount:"+real+"/srv/my films", 1))
+			addMount(t, root, "nvme/my data", "/", "srv/my films")
+			mustWrite(t, filepath.Join(root, "proc/mounts"), "nvme/my /elsewhere zfs rw 0 0\n"+
+				`nvme/my\040data `+real+`/srv/my\040films zfs ro,noatime,xattr,posixacl 0 0`+"\nnvme/my\\040data.v2 /v2 zfs rw 0 0\n")
+			res, err := runner.Local{}.Run(context.Background(), tower.ArgvDestroyRecursive("nvme/my data"), nil)
+			if got := strings.TrimSpace(strings.ReplaceAll(string(res.Stderr), real, "")); err != nil || res.Exit != c.exit || got != c.want {
+				t.Errorf("exit %d err %v stderr %q, want %d %q", res.Exit, err, got, c.exit, c.want)
+			}
+			if got := strings.ReplaceAll(calls(), real, ""); got != c.calls {
 				t.Errorf("calls:\n%swant:\n%s", got, c.calls)
 			}
 		})
