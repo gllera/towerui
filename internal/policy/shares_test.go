@@ -1,7 +1,6 @@
 package policy
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/gllera/towerui/internal/tower"
@@ -92,52 +91,4 @@ func TestCanRepairShares(t *testing.T) {
 	st.Shares.Paths.SMB = "/etc/samba/x.conf"
 	refused(t, CanRepairShares(st, "smb"), "towerOS's smb.conf does not include /etc/samba/x.conf")
 	refused(t, SMBServed(st), "towerOS's smb.conf does not include /etc/samba/x.conf")
-}
-
-// At a boot hdd is imported after nvme, and mounted after that: until a filesystem of it is, its
-// records are not read or read as not mounted, and a rewrite would drop every share of hdd from a
-// file that has them. With the pool up, a share whose dataset is gone is not kept.
-func TestCanRepairSharesWaitsForThePool(t *testing.T) {
-	const (
-		smb = "[Docs]\n\tpath = /mnt/hdd/tank/Docs\n"
-		nfs = "\"/mnt/hdd/tank/Docs\" *(ro)\n"
-	)
-	onHDD := func(d tower.Dataset) bool { return tower.Within(d.Name, "hdd") }
-	for name, c := range map[string]struct {
-		smb, nfs string
-		set      func(*tower.State)
-		waits    bool
-	}{
-		"not imported": {smb, nfs, func(st *tower.State) {
-			st.Datasets, st.Shares.Records = slices.DeleteFunc(st.Datasets, onHDD), nil
-		}, true},
-		"imported, nothing mounted yet": {smb, nfs, func(st *tower.State) {
-			for i, d := range st.Datasets {
-				if onHDD(d) {
-					st.Datasets[i].Mounted, st.Datasets[i].MountedOn = false, ""
-				}
-			}
-		}, true},
-		"not imported, no share of it in the files": {"[x]\n\tpath = /mnt/nvme/x\n", "\"/mnt/nvme/x\" *(ro)\n", func(st *tower.State) {
-			st.Datasets, st.Shares.Records = slices.DeleteFunc(st.Datasets, onHDD), nil
-		}, false},
-		"the share's dataset deleted": {smb, nfs, func(st *tower.State) {
-			st.Datasets, st.Shares.Records = slices.DeleteFunc(st.Datasets, func(d tower.Dataset) bool { return d.Name == "hdd/tank" }), nil
-		}, false},
-		"the share's dataset not mounted": {smb, nfs, func(st *tower.State) {
-			st.Dataset("hdd/tank").Mounted, st.Dataset("hdd/tank").MountedOn = false, ""
-		}, false},
-	} {
-		st := sceneWithFolders()
-		st.Shares.SMBText, st.Shares.NFSText = c.smb, c.nfs
-		c.set(st)
-		for _, proto := range []string{"smb", "nfs"} {
-			err := CanRepairShares(st, proto)
-			if c.waits {
-				refused(t, err, "hdd is not mounted")
-			} else if err != nil {
-				t.Errorf("%s, %s: %v", name, proto, err)
-			}
-		}
-	}
 }

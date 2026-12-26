@@ -1487,11 +1487,9 @@ func TestSweepRetriesARepairTheLinkLostNextMinute(t *testing.T) {
 	}
 }
 
-// A share whose folder went missing is left out of the files: the sweep writes them once without
-// it and then finds nothing to do (no repair loop).
-// At a boot towerui may read Tower before hdd is imported: the sweep leaves the files, which hold
-// hdd's shares, as they are.
-func TestSweepWaitsForThePoolAtBoot(t *testing.T) {
+// beforeHDD sets what Tower answers at a boot while hdd is not imported yet: nothing of it is there
+// but its shares in the two files.
+func beforeHDD(ts *testServer) {
 	without := func(out string) string {
 		var b strings.Builder
 		for line := range strings.Lines(out) {
@@ -1501,19 +1499,52 @@ func TestSweepWaitsForThePoolAtBoot(t *testing.T) {
 		}
 		return b.String()
 	}
-	ts := newTestServer(t)
-	ts.opt.ShareRepair = true
-	setProbe(ts, nfsUp)
-	answerScript(ts, "towerui-share", runner.Result{})
 	ts.fake.Set(runner.Result{Stdout: []byte(without(towertest.ZfsListOut))}, tower.ArgvZfsList...)
 	ts.fake.Set(runner.Result{Stdout: []byte(without(towertest.MountsOut))}, tower.ArgvMounts...)
 	ts.fake.Set(runner.Result{}, tower.ArgvShareRecords...)
-	ts.Sweep(context.Background())
-	if got := shareScripts(ts); len(got) != 0 {
-		t.Fatalf("hdd is not imported, and the sweep ran %q", shownCalls(got))
+}
+
+// At a boot towerui may read Tower before hdd is imported: the sweep leaves the files, which hold
+// hdd's shares, as they are, and takes only what is wrong of nvme's out of them.
+func TestSweepBeforeThePoolAtBoot(t *testing.T) {
+	const gone = "\"/mnt/nvme/gone\" *(rw,sync,no_subtree_check,all_squash,anonuid=65534,anongid=100)\n"
+	for extra, runs := range map[string][][]string{"": nil, gone: {nfsFileOnly}} {
+		ts := newTestServer(t)
+		ts.opt.ShareRepair = true
+		setProbe(ts, nfsUp+extra)
+		answerScript(ts, "towerui-share", runner.Result{})
+		beforeHDD(ts)
+		ts.Sweep(context.Background())
+		if got := shareScripts(ts); !slices.EqualFunc(got, runs, slices.Equal) {
+			t.Fatalf("hdd is not imported, the exports also have %q, and the sweep ran %q", extra, shownCalls(got))
+		}
+		if text := string(ts.fake.Stdin(nfsFileOnly...)); runs != nil && text != towertest.NFSFileText {
+			t.Errorf("the exports written:\n%s", text)
+		}
 	}
 }
 
+// A share made in that window is written beside hdd's, which stay in the files.
+func TestSharesNewBeforeThePoolAtBoot(t *testing.T) {
+	ts := newTestServer(t)
+	setProbe(ts, nfsUp)
+	answerScript(ts, "towerui-share", runner.Result{})
+	beforeHDD(ts)
+	w := ts.do("POST", "/shares/new", url.Values{"name": {"New"}, "path": {"/mnt/nvme/New"}, "smb_on": {"1"}, "access": {"guest-rw"}, "browseable": {"1"}, "nfs_on": {"1"}, "clients": {"*"}}, true)
+	got := shareScripts(ts)
+	if errOf(t, w) != "" || len(got) != 2 {
+		t.Fatalf("err %q runs %q", errOf(t, w), shownCalls(got))
+	}
+	for i, want := range []string{towertest.SMBFileText, towertest.NFSFileText} {
+		_, shares, _ := strings.Cut(want, "\n")
+		if text := string(ts.fake.Stdin(got[i]...)); !strings.Contains(text, shares) || !strings.Contains(text, "/mnt/nvme/New") {
+			t.Errorf("written:\n%s", text)
+		}
+	}
+}
+
+// A share whose folder went missing is left out of the files: the sweep writes them once without
+// it and then finds nothing to do (no repair loop).
 func TestSweepNoLoopOnMissingFolder(t *testing.T) {
 	ts := newTestServer(t)
 	setFolders(ts, "missing /mnt/hdd/studio/Gallery Frames\ndir /mnt/hdd/tank\n")

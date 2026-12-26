@@ -2,6 +2,7 @@ package tower
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -72,15 +73,42 @@ func ParseFolders(b []byte) (map[string]bool, error) {
 // since the script creates it.
 type ShareChange struct{ Holder, Key, Value, Folder string }
 
+// reShareBlock matches one share in a rendered file, as renderSMB and renderNFS write one: its name
+// ("" in the exports) and its folder are the groups.
+var reShareBlock = map[string]*regexp.Regexp{
+	"smb": regexp.MustCompile(`(?m)^\[([^\]\n]+)\]\n\tpath = (.*)\n(?:\t.*\n)*`),
+	"nfs": regexp.MustCompile(`(?m)^()"([^"\n]*)" .*\n`),
+}
+
 // SMBSection is the share name's section of a rendered SMB file, "" when it has none. smbd tells
 // names apart without case.
 func SMBSection(text, name string) string {
-	for _, sec := range strings.Split("\n"+text, "\n[")[1:] {
-		if n, _, _ := strings.Cut(sec, "]"); strings.EqualFold(n, name) {
-			return strings.TrimSuffix(sec, "\n")
+	for _, m := range reShareBlock["smb"].FindAllStringSubmatch(text, -1) {
+		if strings.EqualFold(m[1], name) {
+			return m[0]
 		}
 	}
 	return ""
+}
+
+// poolToCome is true for a folder on a pool that has no filesystem mounted, and imported when the
+// pool's datasets, and so its records, are read all the same. towerOS imports hdd in the background
+// of a boot, then mounts it.
+func (st *State) poolToCome(folder string) (toCome, imported bool) {
+	for _, pool := range []string{"nvme", "hdd"} {
+		if top := "/mnt/" + pool; Within(folder, top) {
+			return !slices.ContainsFunc(st.Datasets, func(d Dataset) bool { return Within(d.MountedOn, top) }), st.Dataset(pool) != nil
+		}
+	}
+	return false, false
+}
+
+// recorded is true when one of recs has a share for proto on folder, under name for SMB.
+func recorded(recs []ShareRecord, proto, name, folder string) bool {
+	return slices.ContainsFunc(recs, func(r ShareRecord) bool {
+		s, err := ParseShare(r.Value)
+		return err == nil && r.Folder == folder && (proto == "nfs" && s.NFS != nil || proto == "smb" && s.SMB != nil && strings.EqualFold(s.Name, name))
+	})
 }
 
 // RenderFolderShares renders the file for proto ("smb" or "nfs") from the recorded folder shares,
@@ -89,6 +117,11 @@ func SMBSection(text, name string) string {
 // towerOS's own smb.conf already took (final review M4); the policy keeps these from being set,
 // this keeps one set by hand, or a section the image gained since, from breaking the file. st is
 // not changed.
+//
+// The shares of a pool that is still to come (poolToCome) are taken over from the file as it is on
+// Tower: a render without them would drop them from the file Samba is about to start with. Not one
+// that is known to be gone, its pool being imported and no record having it, nor one whose name is
+// another's now.
 func RenderFolderShares(st *State, proto string, ch *ShareChange) (string, error) {
 	if proto != "smb" && proto != "nfs" {
 		return "", fmt.Errorf("unknown share protocol %q", proto)
@@ -137,6 +170,19 @@ func RenderFolderShares(st *State, proto string, ch *ShareChange) (string, error
 		} else if s.NFS != nil {
 			renderNFS(&b, `"`+r.Folder+`"`, *s.NFS, acct)
 		}
+	}
+	have, re, n := st.Shares.Text(proto), reShareBlock[proto], b.Len()
+	for _, m := range re.FindAllStringSubmatch(have, -1) {
+		toCome, imported := st.poolToCome(m[2])
+		if !toCome || imported && !recorded(recs, proto, m[1], m[2]) || taken[strings.ToLower(m[1])] || st.Shares.HasSection(m[1]) {
+			continue
+		}
+		b.WriteString(m[0])
+	}
+	// the same shares in another order are no change: the sweep would write them for nothing
+	if b.Len() > n && b.Len() == len(have) &&
+		!slices.ContainsFunc(re.FindAllString(b.String(), -1), func(share string) bool { return !strings.Contains(have, share) }) {
+		return have, nil
 	}
 	return b.String(), nil
 }

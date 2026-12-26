@@ -2,7 +2,6 @@ package policy
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/gllera/towerui/internal/tower"
 )
@@ -33,45 +32,21 @@ func NFSServed(st *tower.State) error {
 // CanRepairShares checks the repair sweep's rewrite of proto's file ("smb" or "nfs") from the
 // folder shares' records: the datasets, the mounts and the shares were read completely (without
 // the mounts every folder share would read as on another dataset now, and the render would drop
-// them all), Tower serves proto, and no pool whose shares the file has is still to come (poolToCome).
+// them all), and Tower serves proto.
 //
-// SAFETY: [SH-16, SH-15] the repair sweep rewrites a file only for a protocol Tower can serve, not
-// while a pool the file has shares of has nothing mounted, and never on an incomplete read.
+// SAFETY: [SH-16, SH-15] the repair sweep rewrites a file only for a protocol Tower can serve, and
+// never on an incomplete read.
 func CanRepairShares(st *tower.State, proto string) error {
 	if err := partial(st, false, "datasets", "mounts", "shares"); err != nil {
 		return err
 	}
-	var err error
 	switch proto {
 	case "smb":
-		err = SMBServed(st)
+		return SMBServed(st)
 	case "nfs":
-		err = NFSServed(st)
-	default:
-		err = refuse("no share protocol %q", proto)
+		return NFSServed(st)
 	}
-	if err != nil {
-		return err
-	}
-	if pool := poolToCome(st, proto); pool != "" {
-		return refuse("%s is not mounted, and %s has shares of it", pool, st.Shares.Paths.File(proto))
-	}
-	return nil
-}
-
-// poolToCome names a pool that proto's file on Tower has shares of and that has no filesystem
-// mounted, "" when there is none. towerOS imports hdd in the background of a boot, then mounts it:
-// until then its shares have no record to render from, or one on a holder that is not mounted, and
-// a rewrite would drop them from the file Samba is about to start with.
-func poolToCome(st *tower.State, proto string) string {
-	for _, pool := range []string{"nvme", "hdd"} {
-		top := "/mnt/" + pool
-		if strings.Contains(st.Shares.Text(proto), top) &&
-			!slices.ContainsFunc(st.Datasets, func(d tower.Dataset) bool { return tower.Within(d.MountedOn, top) }) {
-			return pool
-		}
-	}
-	return ""
+	return refuse("no share protocol %q", proto)
 }
 
 // ownerOnTower refuses an owner Tower has no account for ("" is the default, nobody:users): the

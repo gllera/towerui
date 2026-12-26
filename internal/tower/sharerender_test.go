@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -261,6 +262,92 @@ func TestRenderFolderSharesHeader(t *testing.T) {
 		got, _ := tower.RenderFolderShares(st, proto, nil)
 		if !strings.HasPrefix(got, header) {
 			t.Errorf("%s: %q", proto, got)
+		}
+	}
+}
+
+// At a boot hdd is imported after nvme, and mounted after that: until a filesystem of it is, its
+// records are not read, or read as not mounted, and a file rendered without its shares would lose
+// them. They are taken over from the file, but for one that is known to be gone, and the shares of
+// a pool that is up go by their records alone.
+func TestRenderFolderSharesOfAPoolToCome(t *testing.T) {
+	const (
+		header    = "# towerui writes this file from the towerui:share:* properties of the folder shares; do not edit.\n"
+		opts      = "\tforce user = nobody\n\tforce group = users\n\tguest ok = yes\n\tread only = no\n"
+		movies    = "[Movies]\n\tpath = /mnt/nvme/Movies\n" + opts
+		moviesNFS = "\"/mnt/nvme/Movies\" *(ro,sync,no_subtree_check,all_squash,anonuid=65534,anongid=100)\n"
+		gone      = "[gone]\n\tpath = /mnt/nvme/gone\n" + opts
+		goneNFS   = "\"/mnt/nvme/gone\" *(rw,sync,no_subtree_check,all_squash,anonuid=65534,anongid=100)\n"
+	)
+	fileSMB, fileNFS := strings.TrimPrefix(towertest.SMBFileText, header), strings.TrimPrefix(towertest.NFSFileText, header)
+	i := strings.Index(fileSMB, "[tank]")
+	frames, tank := fileSMB[:i], fileSMB[i:]
+	drop := func(key string) func(*tower.State) {
+		return func(st *tower.State) {
+			st.Shares.Records = slices.DeleteFunc(st.Shares.Records, func(r tower.ShareRecord) bool { return r.Key == key })
+		}
+	}
+	const absent, imported, mounted = "not imported", "imported, nothing mounted", "mounted"
+	for _, c := range []struct {
+		name, hdd, smb, nfs string // the files before, without their header
+		set                 func(*tower.State)
+		ch                  *tower.ShareChange
+		wantSMB, wantNFS    string
+	}{
+		{name: "as the records have it, in another order", hdd: absent, smb: tank + movies + frames, nfs: fileNFS + moviesNFS,
+			wantSMB: tank + movies + frames, wantNFS: fileNFS + moviesNFS},
+		{name: "as the records have it, in another order", hdd: imported, smb: tank + movies + frames, nfs: fileNFS + moviesNFS,
+			wantSMB: tank + movies + frames, wantNFS: fileNFS + moviesNFS},
+		{name: "a share of the pool that is up is gone", hdd: absent, smb: frames + gone + tank + movies, nfs: goneNFS + fileNFS + moviesNFS,
+			wantSMB: movies + frames + tank, wantNFS: moviesNFS + fileNFS},
+		{name: "a share of the pool that is up is missing", hdd: absent, smb: frames + tank, nfs: fileNFS,
+			wantSMB: movies + frames + tank, wantNFS: moviesNFS + fileNFS},
+		{name: "a new share", hdd: absent, smb: frames + movies + tank, nfs: moviesNFS + fileNFS,
+			ch:      &tower.ShareChange{Holder: "nvme", Key: "gone", Value: "name=gone path=gone smb=guest-rw nfs=rw clients=*", Folder: "/mnt/nvme/gone"},
+			wantSMB: gone + movies + frames + tank, wantNFS: goneNFS + moviesNFS + fileNFS},
+		{name: "a new share takes the name", hdd: absent, smb: frames + movies + tank, nfs: moviesNFS + fileNFS,
+			ch:      &tower.ShareChange{Holder: "nvme", Key: "tank", Value: "name=Tank path=gone smb=guest-rw", Folder: "/mnt/nvme/gone"},
+			wantSMB: movies + strings.Replace(gone, "[gone]", "[Tank]", 1) + frames, wantNFS: moviesNFS + fileNFS},
+		{name: "towerOS takes the name", hdd: absent, smb: frames + movies + tank, nfs: moviesNFS + fileNFS,
+			set:     func(st *tower.State) { st.Shares.Sections = append(st.Shares.Sections, "frames") },
+			wantSMB: movies + tank, wantNFS: moviesNFS + fileNFS},
+		{name: "unshared", hdd: imported, smb: frames + movies + tank, nfs: moviesNFS + fileNFS,
+			ch:      &tower.ShareChange{Holder: "hdd/tank", Key: "tank", Folder: "/mnt/hdd/tank"},
+			wantSMB: movies + frames, wantNFS: moviesNFS},
+		{name: "unshared before the boot, the files not written", hdd: imported, smb: frames + movies + tank, nfs: moviesNFS + fileNFS,
+			set: drop("tank"), wantSMB: movies + frames, wantNFS: moviesNFS},
+		{name: "SMB or NFS alone by the records", hdd: imported, smb: frames + movies + tank, nfs: moviesNFS + "\"/mnt/hdd/studio/Gallery Frames\" *(ro)\n" + fileNFS,
+			set: func(st *tower.State) {
+				for i, r := range st.Shares.Records {
+					st.Shares.Records[i].Value = strings.Replace(r.Value, "smb=guest-ro users=studio ", "", 1)
+				}
+			}, wantSMB: movies + frames, wantNFS: moviesNFS + fileNFS},
+		{name: "the dataset deleted", hdd: mounted, smb: frames + movies + tank, nfs: moviesNFS + fileNFS,
+			set: drop("tank"), wantSMB: frames + movies, wantNFS: moviesNFS},
+	} {
+		st := gather(t, towertest.NewFake())
+		st.Shares.Records = append(st.Shares.Records, tower.ShareRecord{Holder: "nvme", Key: "movies", Value: "name=Movies path=Movies smb=guest-rw nfs=ro clients=*", Folder: "/mnt/nvme/Movies"})
+		slices.SortFunc(st.Shares.Records, func(a, b tower.ShareRecord) int { return strings.Compare(a.Key, b.Key) })
+		onHDD := func(d tower.Dataset) bool { return tower.Within(d.Name, "hdd") }
+		switch c.hdd {
+		case absent:
+			st.Datasets = slices.DeleteFunc(st.Datasets, onHDD)
+			st.Shares.Records = slices.DeleteFunc(st.Shares.Records, func(r tower.ShareRecord) bool { return tower.Within(r.Holder, "hdd") })
+		case imported:
+			for i, d := range st.Datasets {
+				if onHDD(d) {
+					st.Datasets[i].Mounted, st.Datasets[i].MountedOn = false, ""
+				}
+			}
+		}
+		st.Shares.SMBText, st.Shares.NFSText = header+c.smb, header+c.nfs
+		if c.set != nil {
+			c.set(st)
+		}
+		for proto, want := range map[string]string{"smb": header + c.wantSMB, "nfs": header + c.wantNFS} {
+			if got, err := tower.RenderFolderShares(st, proto, c.ch); err != nil || got != want {
+				t.Errorf("%s, hdd %s, %s: %v\n%s\nwant\n%s", c.name, c.hdd, proto, err, got, want)
+			}
 		}
 	}
 }

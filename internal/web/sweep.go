@@ -14,11 +14,11 @@ import (
 
 // The repair sweep renders both files from the folder shares' records and rewrites the one on
 // Tower that differs (edited by hand, a holder deleted, a folder gone, an exports run that broke
-// off; not a boot, which both files outlive on nvme/sys, and which policy.CanRepairShares waits out
-// while a pool they have shares of is not mounted yet), for a protocol Tower can serve. The pool
-// holds the record; the files are derived. A share the renderer leaves out (flagged) is left out of
-// the file it writes, so a file that already lacks it is not rewritten again. A failed write is
-// remembered until a write succeeds or the file matches the records.
+// off; not a boot, which both files outlive on nvme/sys, the render taking over their shares of a
+// pool that is not mounted yet), for a protocol Tower can serve. The pool holds the record; the
+// files are derived. A share the renderer leaves out (flagged) is left out of the file it writes,
+// so a file that already lacks it is not rewritten again. A failed write is remembered until a
+// write succeeds or the file matches the records.
 type repairState struct {
 	mu         sync.Mutex
 	lastFailed map[string]string    // proto → the render that failed last, audited once
