@@ -1189,6 +1189,30 @@ func TestDeleteRefusesAForeignMountInItsOwnDataset(t *testing.T) {
 	}
 }
 
+// The folder a VM's dataset was mounted over shows once that is destroyed. What it holds was hidden,
+// so it is not the VM's: it stays, and the delete says so. An empty one goes.
+func TestDeleteTailKeepsWhatLayUnderTheDataset(t *testing.T) {
+	for under, want := range map[string]string{
+		"/disk.img": "FAILED at rmdir /" + oldDir + ": the VM and its dataset are gone, but the folder that was mounted over holds files, hidden until now, which are not the VM's: look before you remove them",
+		"":          "",
+	} {
+		root, _ := deleteTailRoot(t)
+		dir := filepath.Join(root, oldDir)
+		addMount(t, root, "nvme/vms/old", "/", oldDir)
+		t.Setenv("STUB_HOOK", "zfs:destroy") // which unmounts it, and removes the folder if it is empty
+		t.Setenv("STUB_HOOK_CMD", "sed -i '/vms.old /d' '"+filepath.Join(root, "proc/self/mountinfo")+"'; mv '"+dir+"' '"+root+"/destroyed'; mkdir '"+dir+"'; [ -z '"+under+"' ] || echo precious > '"+dir+under+"'")
+		res := runDeleteTail(t)
+		if got := strings.TrimSpace(string(res.Stderr)); got != want || (res.Exit == 1) != (want != "") {
+			t.Errorf("under %q: exit %d stderr %q", under, res.Exit, got)
+		}
+		if under == "" {
+			gone(t, root, oldDir)
+		} else {
+			still(t, root, oldDir+under)
+		}
+	}
+}
+
 func TestDeleteTailWithItsOwnMounts(t *testing.T) {
 	root, _ := deleteTailRoot(t)
 	for at, source := range map[string]string{oldDir: "nvme/vms/old", oldDir + "/data": "nvme/vms/old/data", oldDir + "/.zfs/snapshot/ui-1": "nvme/vms/old@ui-1",
