@@ -425,8 +425,9 @@ func ownerID(st *tower.State, owner string) string {
 // exports file behind the records twice: as recorded, then with ch). A failed SMB run stops there,
 // and the NFS file is left to the sweep; an unshare goes on, as its record may be gone, and the row
 // to try it again from. back undoes the change when Tower rejects its exports (takeBack), and is not
-// used when ch leaves them as they are; nil for an unshare, which nothing undoes. note is what the
-// message and the audit line add: what the runs warn of, "" for nothing.
+// used when ch leaves them as they are; nil for an unshare, which nothing undoes. There is no NFS run
+// for a share without NFS while the exports file matches the records. note is what the message and
+// the audit line add: what the runs warn of, "" for nothing.
 func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChange, mode string, create bool, owner, cutOff string, back *shareBack) (note string, err error) {
 	base := st.MountBase(ch.Holder)
 	smb, err := tower.RenderFolderShares(st, "smb", &ch)
@@ -477,7 +478,13 @@ func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChan
 			log.Printf("share exports as recorded: %v", werr)
 		}
 	}
-	warn, err := writeNFS(back != nil, nfs)
+	// exportfs -ra looks every client name up again, some 10 s for one that nobody answers for: not for
+	// a change that has nothing to do with NFS, when the file is right as it is. A share with an NFS
+	// part saved as it is has its names looked up again.
+	warn := ""
+	if v, verr := tower.ParseShare(ch.Value); nfs != nfsWas || nfs != st.Shares.NFSText || verr == nil && v.NFS != nil {
+		warn, err = writeNFS(back != nil, nfs)
+	}
 	var rejected *tower.CmdError // the script's own exit; a busy lock or a lost link is none, and the sweep writes the file
 	if back != nil && errors.As(err, &rejected) {
 		err = s.takeBack(ctx, st, ch, *back, smbWas, smb, err)
