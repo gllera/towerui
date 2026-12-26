@@ -569,11 +569,12 @@ func ArgvListSnapTxg(ds string) []string {
 // what libvirt left of either (libvirt removes the state of a vTPM the definition still has, not of
 // one taken out of it), destroys the dataset, if it has one, retried while the zvol is busy, and
 // removes the directory if the destroy left it; it removes neither directory across a mount made
-// since the checks, nor the files of a folder that the dataset was mounted over and hid. Each step
-// is printed on stdout as it starts. There is no undo: a failure stops it, with "FAILED at <step>:
-// <why>" on stderr and "<name> DELETE FAILED at <step>" in vm-zvol.log. A dropped link does not
-// stop it: a mutation runs on after its session closes, and SIGHUP and SIGPIPE are ignored, so a
-// step printed to a closed session is lost rather than fatal. Exit 2 = refused, 1 = failed.
+// since the checks, nor the files of a folder that the dataset was mounted over and hid, nor any
+// but towerui's own XML files from one where it was not mounted. Each step is printed on stdout as
+// it starts. There is no undo: a failure stops it, with "FAILED at <step>: <why>" on stderr and
+// "<name> DELETE FAILED at <step>" in vm-zvol.log. A dropped link does not stop it: a mutation runs
+// on after its session closes, and SIGHUP and SIGPIPE are ignored, so a step printed to a closed
+// session is lost rather than fatal. Exit 2 = refused, 1 = failed.
 const deleteScript = scriptPrelude + `VM=$1 DS=$2 DIR=$3 NV=$4 TPM=$5
 trap '' HUP PIPE
 [ -n "$VM" ] && [ -n "$DS" ] && [ -n "$DIR" ] && [ -n "$NV" ] || refuse "the name, dataset, directory and NVRAM file must all be given"
@@ -595,13 +596,20 @@ if [ -n "$TPM" ] && [ -e "$R$TPM" ]; then
 	rm_tree "$R$TPM" || failed "$e"
 fi
 at "zfs destroy -r $DS"
-was=$(stat -c %d:%i "$R$DIR" 2>/dev/null)
+was=$(stat -c %d:%i "$R$DIR" 2>/dev/null) own=1
+no_ds "$DS" && own= # its directory is all it has, and goes whole
 destroy_ds "$DS" || { e=$(zfs destroy -r "$DS" 2>&1 >/dev/null) || failed "$e"; }
 if [ -e "$R$DIR" ] && [ "$(stat -c %d:%i "$R$DIR")" != "$was" ]; then # the folder the dataset was mounted over
 	rmdir "$R$DIR" 2>/dev/null || {
 		at "rmdir $DIR"
 		failed "the VM and its dataset are gone, but the folder that was mounted over holds files, hidden until now, which are not the VM's: look before you remove them"
 	}
+elif [ -n "$own" ] && [ -d "$R$DIR" ] && [ ! -L "$R$DIR" ]; then # the dataset was not mounted here: a plain folder of the pool's
+	at "rmdir $DIR"
+	only_mounts_of "" "$R$DIR" || failed "$mnt"
+	e=$(rm -f "$R$DIR/create.xml" "$R$DIR"/towerui-[0-9]*.xml 2>&1) || failed "$e" # what towerui puts there
+	rmdir "$R$DIR" 2>/dev/null ||
+		failed "the VM and its dataset are gone, but the folder holds files that are not the VM's, whose dataset was not mounted there: look before you remove them"
 elif [ -e "$R$DIR" ]; then
 	at "rm -rf $DIR"
 	rm_tree "$R$DIR" || failed "$e"

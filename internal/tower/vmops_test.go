@@ -889,7 +889,7 @@ func TestDeleteTailScript(t *testing.T) {
 		t.Fatalf("exit %d stderr %s\n%s", res.Exit, res.Stderr, calls())
 	}
 	inOrder(t, calls(), "virsh domstate old\n", "virsh undefine --nvram --tpm old\n", "zfs destroy -r nvme/vms/old\n")
-	if want := "virsh undefine old\nrm -f /" + oldNV + "\nrm -rf /" + oldTPM + "\nzfs destroy -r nvme/vms/old\nrm -rf /" + oldDir + "\n"; string(res.Stdout) != want {
+	if want := "virsh undefine old\nrm -f /" + oldNV + "\nrm -rf /" + oldTPM + "\nzfs destroy -r nvme/vms/old\nrmdir /" + oldDir + "\n"; string(res.Stdout) != want {
 		t.Fatalf("steps %q, want %q", res.Stdout, want)
 	}
 	gone(t, root, oldNV, oldTPM, oldDir)
@@ -1017,8 +1017,8 @@ func TestDeleteTailStopsAtEachStep(t *testing.T) {
 		{"virsh:undefine", "virsh undefine old", "stub: virsh undefine failed", nil, []string{oldNV, oldTPM, oldDir}, "virsh undefine", "zfs destroy"},
 		{"rm:-f:ROOT/" + oldNV, "rm -f /" + oldNV, "stub: rm -f failed", nil, []string{oldNV, oldTPM, oldDir}, "rm -f", "zfs destroy"},
 		{"rm:-rf:ROOT/" + oldTPM, "rm -rf /" + oldTPM, "stub: rm -rf failed", []string{oldNV}, []string{oldTPM, oldDir}, "rm -rf --one-file-system --preserve-root=all ROOT/" + oldTPM, "zfs destroy"},
-		{"zfs:destroy", "zfs destroy -r nvme/vms/old", "stub: zfs destroy failed", []string{oldNV, oldTPM}, []string{oldDir}, "zfs destroy", "rm -rf --one-file-system --preserve-root=all ROOT/" + oldDir},
-		{"rm:-rf:ROOT/" + oldDir, "rm -rf /" + oldDir, "stub: rm -rf failed", []string{oldNV, oldTPM}, []string{oldDir}, "rm -rf --one-file-system --preserve-root=all ROOT/" + oldDir, ""},
+		{"zfs:destroy", "zfs destroy -r nvme/vms/old", "stub: zfs destroy failed", []string{oldNV, oldTPM}, []string{oldDir}, "zfs destroy", "rm -f ROOT/" + oldDir},
+		{"rm:-f:ROOT/" + oldDir + "/towerui-[0-9]*.xml", "rmdir /" + oldDir, "stub: rm -f failed", []string{oldNV, oldTPM}, []string{oldDir}, "rm -f ROOT/" + oldDir, ""},
 	} {
 		t.Run(c.step, func(t *testing.T) {
 			root, calls := deleteTailRoot(t)
@@ -1215,6 +1215,35 @@ func TestDeleteTailKeepsWhatLayUnderTheDataset(t *testing.T) {
 	}
 }
 
+// A VM's dataset that is not mounted at its folder leaves that a plain one of the pool's: of what it
+// holds, only the XML files are towerui's. The rest stays, and the delete says so.
+func TestDeleteTailOfAnUnmountedDatasetKeepsOtherFiles(t *testing.T) {
+	kept := "FAILED at rmdir /" + oldDir + ": the VM and its dataset are gone, but the folder holds files that are not the VM's, whose dataset was not mounted there: look before you remove them"
+	for name, others := range map[string][]string{"none": nil, "files": {"disk.img", "notes.xml", "towerui-notes.xml", ".hidden", "sub/create.xml"}} {
+		root, _ := deleteTailRoot(t)
+		own := []string{"create.xml", "towerui-20261201-000000.xml", "towerui-20261201-000000-new.xml"}
+		for _, f := range append(own, others...) {
+			mustWrite(t, filepath.Join(root, oldDir, f), "precious")
+		}
+		want, exit := "", 0
+		if others != nil {
+			want, exit = kept, 1
+		}
+		if res := runDeleteTail(t); res.Exit != exit || strings.TrimSpace(string(res.Stderr)) != want {
+			t.Errorf("%s: exit %d stderr %q, want %q", name, res.Exit, res.Stderr, want)
+		}
+		if others == nil {
+			gone(t, root, oldDir)
+		}
+		for _, f := range own {
+			gone(t, root, oldDir+"/"+f)
+		}
+		for _, f := range others {
+			still(t, root, oldDir+"/"+f)
+		}
+	}
+}
+
 func TestDeleteTailWithItsOwnMounts(t *testing.T) {
 	root, _ := deleteTailRoot(t)
 	for at, source := range map[string]string{oldDir: "nvme/vms/old", oldDir + "/data": "nvme/vms/old/data", oldDir + "/.zfs/snapshot/ui-1": "nvme/vms/old@ui-1",
@@ -1223,6 +1252,7 @@ func TestDeleteTailWithItsOwnMounts(t *testing.T) {
 	}
 	t.Setenv("STUB_HOOK", "zfs:destroy") // which unmounts them
 	t.Setenv("STUB_HOOK_CMD", "sed -i '/vms.old[ /]/d' '"+filepath.Join(root, "proc/self/mountinfo")+"'")
+	t.Setenv("STUB_DESTROY_RM", filepath.Join(root, oldDir))
 	if res := runDeleteTail(t); res.Exit != 0 {
 		t.Fatalf("exit %d stderr %s", res.Exit, res.Stderr)
 	}
@@ -1237,7 +1267,7 @@ func TestDeleteTailStopsAtAMountMadeMeanwhile(t *testing.T) {
 	t.Setenv("STUB_HOOK", "zfs:destroy")
 	t.Setenv("STUB_HOOK_CMD", "printf '%s' '"+mountLine(t, root, "nvme/films", "/", oldDir+"/films")+"' >> '"+filepath.Join(root, "proc/self/mountinfo")+"'")
 	res := runDeleteTail(t)
-	if got := strings.ReplaceAll(string(res.Stderr), root, ""); res.Exit != 1 || !strings.HasPrefix(got, "FAILED at rm -rf /"+oldDir+": nvme/films is mounted at /"+oldDir+"/films") {
+	if got := strings.ReplaceAll(string(res.Stderr), root, ""); res.Exit != 1 || !strings.HasPrefix(got, "FAILED at rmdir /"+oldDir+": nvme/films is mounted at /"+oldDir+"/films") {
 		t.Errorf("exit %d stderr %q", res.Exit, got)
 	}
 	still(t, root, oldDir+"/films/film.mkv")
