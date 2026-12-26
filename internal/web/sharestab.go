@@ -398,6 +398,16 @@ func losing(prev, next *tower.FolderShare) string {
 	return ""
 }
 
+// ownClients is cutOff, or "" when the share smbd serves under that name is not the one changed: it
+// is towerOS's own, or another record's, whose section is the same in the SMB file before the change
+// and after it.
+func ownClients(st *tower.State, cutOff, before, after string) string {
+	if sec := tower.SMBSection(before, cutOff); st.Shares.HasSection(cutOff) || sec != "" && sec == tower.SMBSection(after, cutOff) {
+		return ""
+	}
+	return cutOff
+}
+
 // ownerID is an owner's uid:gid, what a folder the script makes is chowned to.
 func ownerID(st *tower.State, owner string) string {
 	if a := st.Shares.Account(owner); a != nil {
@@ -422,13 +432,17 @@ func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChan
 	if err != nil {
 		return "", err
 	}
+	smbWas, err := tower.RenderFolderShares(st, "smb", nil)
+	if err != nil {
+		return "", err
+	}
 	nfs, err := tower.RenderFolderShares(st, "nfs", &ch)
 	if err != nil {
 		return "", err
 	}
 	ctx, cancel := detached(r, 120*time.Second)
 	defer cancel()
-	swarn, serr := tower.ShareFolder(ctx, s.opt.Runner, "smb", ch.Holder, ch.Key, ch.Value, smbFile(st), ch.Folder, base, mode, create, owner, cutOff, false, smb)
+	swarn, serr := tower.ShareFolder(ctx, s.opt.Runner, "smb", ch.Holder, ch.Key, ch.Value, smbFile(st), ch.Folder, base, mode, create, owner, ownClients(st, cutOff, smbWas, smb), false, smb)
 	if serr != nil && (ch.Value != "" || nothingRan(serr)) {
 		return "", serr
 	}
@@ -446,7 +460,7 @@ func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChan
 	warn, err := writeNFS(back != nil, nfs)
 	var rejected *tower.CmdError // the script's own exit; a busy lock or a lost link is none, and the sweep writes the file
 	if back != nil && errors.As(err, &rejected) {
-		err = s.takeBack(ctx, st, ch, *back, err)
+		err = s.takeBack(ctx, st, ch, *back, smbWas, smb, err)
 	}
 	switch {
 	case serr != nil && err != nil:
@@ -487,13 +501,10 @@ type shareBack struct{ Name, Value, Mode, CutOff string }
 
 // takeBack undoes ch, whose exports Tower rejected with err: with its record left, every render
 // after it would carry the same exports, whatever share it is for. The share script puts the
-// exports file back itself; its SMB run, as it was before ch, does the rest.
-func (s *Server) takeBack(ctx context.Context, st *tower.State, ch tower.ShareChange, back shareBack, err error) error {
-	warn := ""
-	smb, rerr := tower.RenderFolderShares(st, "smb", nil)
-	if rerr == nil {
-		warn, rerr = tower.ShareFolder(ctx, s.opt.Runner, "smb", ch.Holder, ch.Key, back.Value, smbFile(st), ch.Folder, st.MountBase(ch.Holder), back.Mode, false, "", back.CutOff, false, smb)
-	}
+// exports file back itself; its SMB run does the rest, from smb, the SMB file with ch, to smbWas.
+func (s *Server) takeBack(ctx context.Context, st *tower.State, ch tower.ShareChange, back shareBack, smbWas, smb string, err error) error {
+	warn, rerr := tower.ShareFolder(ctx, s.opt.Runner, "smb", ch.Holder, ch.Key, back.Value, smbFile(st), ch.Folder, st.MountBase(ch.Holder), back.Mode, false, "",
+		ownClients(st, back.CutOff, smb, smbWas), false, smbWas)
 	switch {
 	case rerr != nil:
 		return fmt.Errorf("%w; putting %s back as it was failed too: %w", err, back.Name, rerr)

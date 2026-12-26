@@ -869,6 +869,58 @@ func TestSharesCutOffWhoLosesAccess(t *testing.T) {
 	}
 }
 
+// A record may have the name of a share that is served by another record, or by towerOS's own
+// smb.conf: nobody is connected to it, and a change of it leaves the clients of that name alone. The
+// record that is served still cuts them off, though the other takes the name over.
+func TestSharesCutOffOnlyTheirOwnClients(t *testing.T) {
+	const (
+		tank   = "nvme\ttowerui:share:zz\tname=tank path=other smb=guest-rw\n"
+		studio = "nvme\ttowerui:share:zz\tname=Studio path=other smb=guest-rw\n"
+	)
+	zz := func(form url.Values) url.Values {
+		form.Set("holder", "nvme")
+		form.Set("key", "zz")
+		return form
+	}
+	for name, c := range map[string]struct {
+		record, path string
+		form         url.Values
+		cutOff       string
+	}{
+		"unshare, another's name":             {tank, "/shares/unshare", zz(url.Values{}), ""},
+		"unshare, another's name and folder":  {"hdd/tank\ttowerui:share:zz\tname=TANK path=. smb=guest-rw\n", "/shares/unshare", url.Values{"holder": {"hdd/tank"}, "key": {"zz"}}, ""},
+		"unshare, towerOS's name":             {studio, "/shares/unshare", zz(url.Values{}), ""},
+		"made read-only, another's name":      {tank, "/shares/edit", zz(url.Values{"smb_on": {"1"}, "access": {"guest-ro"}}), ""},
+		"unshare, the one served":             {tank, "/shares/unshare", url.Values{"holder": {"hdd/tank"}, "key": {"tank"}}, "tank"},
+		"unshare, left out for its owner":     {"nvme\ttowerui:share:zz\tname=zz path=other owner=gone smb=guest-rw\n", "/shares/unshare", zz(url.Values{}), "zz"},
+		"unshare, unreadable, another's name": {"nvme\ttowerui:share:tank\tgarbage\n", "/shares/unshare", url.Values{"holder": {"nvme"}, "key": {"tank"}}, ""},
+	} {
+		ts := newTestServer(t)
+		ts.fake.Set(runner.Result{Stdout: []byte(towertest.ShareRecordsOut + c.record)}, tower.ArgvShareRecords...)
+		allFoldersThere(ts)
+		answerScript(ts, "towerui-share", runner.Result{})
+		w := ts.do("POST", c.path, c.form, true)
+		got := shareScripts(ts)
+		if len(got) != 2 {
+			t.Fatalf("%s: %q ran %q", name, errShown(t, w), shownCalls(got))
+		}
+		if cut := got[0][len(got[0])-2]; cut != c.cutOff {
+			t.Errorf("%s: cuts off the clients of %q, want %q", name, cut, c.cutOff)
+		}
+	}
+
+	// an edit of the unserved record that is taken back leaves them alone too
+	ts := newTestServer(t)
+	setProbe(ts, nfsUp)
+	ts.fake.Set(runner.Result{Stdout: []byte(towertest.ShareRecordsOut + strings.Replace(tank, "guest-rw", "guest-ro", 1))}, tower.ArgvShareRecords...)
+	allFoldersThere(ts)
+	answerExports(ts, runner.Result{Exit: 1, Stderr: []byte("FAILED: exportfs -ra rejected the new exports")})
+	ts.do("POST", "/shares/edit", zz(url.Values{"smb_on": {"1"}, "access": {"guest-rw"}, "browseable": {"1"}, "nfs_on": {"1"}, "clients": {"192.0.2.4"}}), true)
+	if got := shareScripts(ts); len(got) != 3 || got[2][len(got[2])-2] != "" {
+		t.Errorf("taken back: ran %q", shownCalls(got))
+	}
+}
+
 // answerExports answers the share script: its SMB runs pass, and its NFS runs give res.
 func answerExports(ts *testServer, res runner.Result) {
 	answerScript(ts, "towerui-share", runner.Result{})

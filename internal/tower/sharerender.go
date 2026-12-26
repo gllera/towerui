@@ -72,6 +72,17 @@ func ParseFolders(b []byte) (map[string]bool, error) {
 // since the script creates it.
 type ShareChange struct{ Holder, Key, Value, Folder string }
 
+// SMBSection is the share name's section of a rendered SMB file, "" when it has none. smbd tells
+// names apart without case.
+func SMBSection(text, name string) string {
+	for _, sec := range strings.Split("\n"+text, "\n[")[1:] {
+		if n, _, _ := strings.Cut(sec, "]"); strings.EqualFold(n, name) {
+			return strings.TrimSuffix(sec, "\n")
+		}
+	}
+	return ""
+}
+
 // RenderFolderShares renders the file for proto ("smb" or "nfs") from the recorded folder shares,
 // with ch applied when it is not nil (nil renders as recorded, for the repair). Left out: a record
 // with a ShareFlag, an owner Tower lacks and, for SMB, a name an earlier key or a section of
