@@ -108,7 +108,7 @@ func (s *Server) repairFrom(ctx context.Context, st *tower.State) {
 		want, _ := tower.RenderFolderShares(st, proto, nil)
 		cutOff := ""
 		if proto == "smb" { // a change that could not write the file cut nobody off
-			cutOff = strings.Join(tower.SMBNarrowed(st.Shares.SMBText, want), "/")
+			cutOff = strings.Join(tower.SMBNarrowed(st, nil, want), "/")
 		}
 		cctx, cancel := detach(ctx, 60*time.Second)
 		warn, err := tower.ShareFolder(cctx, s.opt.Runner, proto, "", "", "", st.Shares.Paths.File(proto), "", "", tower.ModeKeep, false, "", cutOff, false, want)

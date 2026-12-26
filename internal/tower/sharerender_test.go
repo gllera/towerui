@@ -384,9 +384,9 @@ func TestRenderFolderSharesOptions(t *testing.T) {
 }
 
 // What smbd serves is what its file had, so who loses something is told from the file before a
-// write and the one after it, whatever the records say: a share gone from it, or serving fewer
-// people, another folder or as another owner. A section towerui did not write so is taken to give
-// more than it reads as.
+// write and the one after it: a share gone from it with its record, or serving fewer people, another
+// folder or as another owner. A section towerui did not write so is taken to give more than it reads
+// as.
 func TestSMBNarrowed(t *testing.T) {
 	st := gather(t, towertest.NewFake())
 	st.Shares.Accounts = append(st.Shares.Accounts, tower.Account{Name: "anne", UID: 1004, GID: 100, Group: "users"})
@@ -407,33 +407,36 @@ func TestSMBNarrowed(t *testing.T) {
 	}
 	const a, b = "name=A path=a ", "name=B path=b "
 	for _, c := range []struct {
-		name, before, after string
-		want                []string
+		name, before string
+		after        []string // the records
+		want         []string
 	}{
-		{"nothing changes", file(a+"smb=guest-rw", b+"smb=guest-ro"), file(a+"smb=guest-rw", b+"smb=guest-ro"), nil},
-		{"both gone", file(a+"smb=guest-rw", b+"smb=guest-ro"), file(), []string{"A", "B"}},
-		{"no file", "", file(a + "smb=guest-rw"), nil},
-		{"made read-only, the other gets a comment", file(a+"smb=guest-rw", b+"smb=guest-ro"), file(a+"smb=guest-ro", b+"smb=guest-ro comment=x browseable=no"), []string{"A"}},
-		{"guests shut out", file(a + "smb=guest-ro users=anne"), file(a + "smb=users users=anne"), []string{"A"}},
-		{"a writer less", file(a + "smb=guest-ro users=anne;bob"), file(a + "smb=guest-ro users=anne"), []string{"A"}},
-		{"a member less", file(a + "smb=users users=anne;bob"), file(a + "smb=users users=anne"), []string{"A"}},
-		{"a member only reads", file(a + "smb=users users=anne;bob"), file(a + "smb=users users=anne readers=bob"), []string{"A"}},
-		{"a reader less", file(a + "smb=users users=anne readers=bob"), file(a + "smb=users users=anne"), []string{"A"}},
-		{"a member more", file(a + "smb=users users=anne"), file(a + "smb=users users=anne;bob"), nil},
-		{"a reader more", file(a + "smb=users users=anne"), file(a + "smb=users users=anne readers=bob"), nil},
-		{"a reader writes", file(a + "smb=users users=anne readers=bob"), file(a + "smb=users users=anne;bob"), nil},
-		{"opened to all", file(a + "smb=users users=anne"), file(a + "smb=guest-rw"), nil},
-		{"another owner", file(a + "smb=guest-rw"), file(a + "smb=guest-rw owner=anne"), []string{"A"}},
-		{"another folder", file(a + "smb=guest-rw"), file("name=A path=c smb=guest-rw"), []string{"A"}},
-		{"another case of the name", file(a + "smb=guest-rw"), file("name=a path=a smb=guest-rw"), nil},
-		{"by hand: a section of its own", "[My Share]\npath=/srv\n" + file(a+"smb=guest-rw"), file(a + "smb=guest-rw"), []string{"My Share"}},
-		{"by hand: an option of its own", file(a+"smb=guest-ro") + "\twritable = yes\n", file(a + "smb=guest-ro"), []string{"A"}},
-		{"by hand: writable", strings.Replace(file(a+"smb=guest-ro"), "read only = yes", "read only=no", 1), file(a + "smb=guest-ro"), []string{"A"}},
-		{"by hand: no newline at the end", strings.TrimSuffix(file(a+"smb=guest-rw"), "\n"), file(a + "smb=guest-ro"), []string{"A"}},
-		{"by hand: a comment, and no newline at the end", file(a+"smb=guest-ro") + "\n# mine", file(a + "smb=guest-ro"), nil},
+		{"nothing changes", file(a+"smb=guest-rw", b+"smb=guest-ro"), []string{a + "smb=guest-rw", b + "smb=guest-ro"}, nil},
+		{"both gone", file(a+"smb=guest-rw", b+"smb=guest-ro"), []string{}, []string{"A", "B"}},
+		{"no file", "", []string{a + "smb=guest-rw"}, nil},
+		{"made read-only, the other gets a comment", file(a+"smb=guest-rw", b+"smb=guest-ro"), []string{a + "smb=guest-ro", b + "smb=guest-ro comment=x browseable=no"}, []string{"A"}},
+		{"guests shut out", file(a + "smb=guest-ro users=anne"), []string{a + "smb=users users=anne"}, []string{"A"}},
+		{"a writer less", file(a + "smb=guest-ro users=anne;bob"), []string{a + "smb=guest-ro users=anne"}, []string{"A"}},
+		{"a member less", file(a + "smb=users users=anne;bob"), []string{a + "smb=users users=anne"}, []string{"A"}},
+		{"a member only reads", file(a + "smb=users users=anne;bob"), []string{a + "smb=users users=anne readers=bob"}, []string{"A"}},
+		{"a reader less", file(a + "smb=users users=anne readers=bob"), []string{a + "smb=users users=anne"}, []string{"A"}},
+		{"a member more", file(a + "smb=users users=anne"), []string{a + "smb=users users=anne;bob"}, nil},
+		{"a reader more", file(a + "smb=users users=anne"), []string{a + "smb=users users=anne readers=bob"}, nil},
+		{"a reader writes", file(a + "smb=users users=anne readers=bob"), []string{a + "smb=users users=anne;bob"}, nil},
+		{"opened to all", file(a + "smb=users users=anne"), []string{a + "smb=guest-rw"}, nil},
+		{"another owner", file(a + "smb=guest-rw"), []string{a + "smb=guest-rw owner=anne"}, []string{"A"}},
+		{"another folder", file(a + "smb=guest-rw"), []string{"name=A path=c smb=guest-rw"}, []string{"A"}},
+		{"another case of the name", file(a + "smb=guest-rw"), []string{"name=a path=a smb=guest-rw"}, nil},
+		{"by hand: a section of its own", "[My Share]\npath=/srv\n" + file(a+"smb=guest-rw"), []string{a + "smb=guest-rw"}, []string{"My Share"}},
+		{"by hand: an option of its own", file(a+"smb=guest-ro") + "\twritable = yes\n", []string{a + "smb=guest-ro"}, []string{"A"}},
+		{"by hand: writable", strings.Replace(file(a+"smb=guest-ro"), "read only = yes", "read only=no", 1), []string{a + "smb=guest-ro"}, []string{"A"}},
+		{"by hand: no newline at the end", strings.TrimSuffix(file(a+"smb=guest-rw"), "\n"), []string{a + "smb=guest-ro"}, []string{"A"}},
+		{"by hand: a comment, and no newline at the end", file(a+"smb=guest-ro") + "\n# mine", []string{a + "smb=guest-ro"}, nil},
 	} {
-		if got := tower.SMBNarrowed(c.before, c.after); !slices.Equal(got, c.want) {
-			t.Errorf("%s: %q, want %q\n%s\nto\n%s", c.name, got, c.want, c.before, c.after)
+		after := file(c.after...)
+		st.Shares.SMBText = c.before
+		if got := tower.SMBNarrowed(st, nil, after); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q\n%s\nto\n%s", c.name, got, c.want, c.before, after)
 		}
 	}
 }

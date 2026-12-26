@@ -95,22 +95,47 @@ func SMBSection(text, name string) string {
 // its lines are the groups.
 var reSMBAnySection = regexp.MustCompile(`(?m)^[ \t]*\[([^\]\n]+)\].*\n((?:[ \t]*[^\[\s].*\n|[ \t]*\n)*)`)
 
-// SMBNarrowed names the sections of before, the SMB file smbd serves, that after gives less of: gone,
-// read or written by fewer people, on another folder or as another owner. smbd goes on serving their
-// clients under before.
-func SMBNarrowed(before, after string) []string {
+// SMBNarrowed names the sections of the SMB file on Tower, which smbd serves, that after, the render
+// with ch applied, gives less of: read or written by fewer people, on another folder, as another
+// owner, or gone. smbd goes on serving their clients as the file had it. One that is gone while its
+// record stands (its folder is away for a moment, its owner's account missing) goes by what the
+// record gives: nobody lost access, and cutting its clients off would break off a copy in progress.
+func SMBNarrowed(st *State, ch *ShareChange, after string) []string {
+	recs := withChange(st.Shares.Records, ch)
 	var out []string
-	for _, m := range reSMBAnySection.FindAllStringSubmatch(before+"\n", -1) {
-		is := reSMBAnySection.FindStringSubmatch(SMBSection(after, m[1]))
-		if is == nil {
+	for _, m := range reSMBAnySection.FindAllStringSubmatch(st.Shares.SMBText+"\n", -1) {
+		was, wasFor, known := readSMB(m[2])
+		now := []string{SMBSection(after, m[1])}
+		if now[0] == "" {
+			now = st.recordedSections(recs, m[1], wasFor[2])
+		}
+		if !slices.ContainsFunc(now, func(section string) bool {
+			is := reSMBAnySection.FindStringSubmatch(section)
+			now, nowFor, _ := readSMB(is[2])
+			return (m[2] == is[2] || known) && wasFor == nowFor && !was.Narrows(&now)
+		}) {
 			out = append(out, m[1])
+		}
+	}
+	return out
+}
+
+// recordedSections renders the SMB share that each of recs has under name, also one that is left out
+// of the file. group stands for the group of an owner Tower lacks.
+func (st *State) recordedSections(recs []ShareRecord, name, group string) []string {
+	var out []string
+	for _, r := range recs {
+		s, err := ParseShare(r.Value)
+		if err != nil || s.SMB == nil || !strings.EqualFold(s.Name, name) {
 			continue
 		}
-		was, wasFor, known := readSMB(m[2])
-		now, nowFor, _ := readSMB(is[2])
-		if m[2] != is[2] && !known || wasFor != nowFor || was.Narrows(&now) {
-			out = append(out, m[1])
+		acct := st.Shares.Account(s.Owner)
+		if acct == nil {
+			acct = &Account{Name: s.Owner, Group: group}
 		}
+		var b strings.Builder
+		renderSMB(&b, s.Name, r.Folder, *s.SMB, acct)
+		out = append(out, b.String())
 	}
 	return out
 }
@@ -176,6 +201,27 @@ func recorded(recs []ShareRecord, proto, name, folder string) bool {
 	})
 }
 
+// withChange is recs with ch applied, when it is not nil: a copy, in the order they are rendered.
+func withChange(recs []ShareRecord, ch *ShareChange) []ShareRecord {
+	recs = slices.Clone(recs)
+	if ch == nil {
+		return recs
+	}
+	i := slices.IndexFunc(recs, func(r ShareRecord) bool { return r.Holder == ch.Holder && r.Key == ch.Key })
+	switch {
+	case ch.Value != "":
+		if i < 0 {
+			recs = append(recs, ShareRecord{Holder: ch.Holder, Key: ch.Key})
+			i = len(recs) - 1
+		}
+		recs[i].Value, recs[i].Folder, recs[i].Missing = ch.Value, ch.Folder, false
+	case i >= 0:
+		recs = slices.Delete(recs, i, i+1)
+	}
+	sortRecords(recs)
+	return recs
+}
+
 // RenderFolderShares renders the file for proto ("smb" or "nfs") from the recorded folder shares,
 // with ch applied when it is not nil (nil renders as recorded, for the repair). Left out: a record
 // with a ShareFlag, an owner Tower lacks and, for SMB, a name an earlier key or a section of
@@ -191,26 +237,12 @@ func RenderFolderShares(st *State, proto string, ch *ShareChange) (string, error
 	if proto != "smb" && proto != "nfs" {
 		return "", fmt.Errorf("unknown share protocol %q", proto)
 	}
-	recs := slices.Clone(st.Shares.Records)
-	if ch != nil {
-		i := slices.IndexFunc(recs, func(r ShareRecord) bool { return r.Holder == ch.Holder && r.Key == ch.Key })
-		switch ch.Value {
-		case "":
-			if i >= 0 {
-				recs = slices.Delete(recs, i, i+1)
-			}
-		default:
-			if _, err := ParseShare(ch.Value); err != nil {
-				return "", err
-			}
-			if i < 0 {
-				recs = append(recs, ShareRecord{Holder: ch.Holder, Key: ch.Key})
-				i = len(recs) - 1
-			}
-			recs[i].Value, recs[i].Folder, recs[i].Missing = ch.Value, ch.Folder, false
+	if ch != nil && ch.Value != "" {
+		if _, err := ParseShare(ch.Value); err != nil {
+			return "", err
 		}
-		sortRecords(recs)
 	}
+	recs := withChange(st.Shares.Records, ch)
 	var b strings.Builder
 	b.WriteString(fileHeader)
 	taken := map[string]bool{}

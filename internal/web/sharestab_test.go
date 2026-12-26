@@ -1741,12 +1741,101 @@ func TestSharesNewBeforeThePoolAtBoot(t *testing.T) {
 	}
 }
 
+// A share that is left out of the SMB file while its record stands (its folder is away for a moment,
+// its dataset not mounted, its owner's account missing) loses nobody their access: whoever writes
+// the file without it, the sweep or another share's change, lets its clients finish. They are cut
+// off when the record gives them less than the file did, and by an edit or an unshare of the share
+// itself, the file having it still or not.
+func TestSharesLeftOutCutsNobodyOff(t *testing.T) {
+	const (
+		file   = "[Frames]\n\tpath = /mnt/hdd/studio/Gallery Frames\n\tforce user = nobody\n\tforce group = users\n\tguest ok = yes\n\tread only = no\n"
+		record = "hdd/studio\ttowerui:share:frames\tname=Frames path=Gallery%20Frames smb=guest-rw"
+	)
+	missing := func(ts *testServer) {
+		ts.fake.Func = func(_ context.Context, argv []string) (runner.Result, bool, error) {
+			if len(argv) < 4 || argv[3] != "towerui-folders" {
+				return runner.Result{}, false, nil
+			}
+			var out strings.Builder
+			for i := 5; i < len(argv); i += 2 {
+				out.WriteString(cond(strings.HasPrefix(argv[i], "/mnt/hdd/studio/"), "missing ", "dir ") + argv[i] + "\n")
+			}
+			return runner.Result{Stdout: []byte(out.String())}, true, nil
+		}
+	}
+	noOwner := func(ts *testServer) {
+		allFoldersThere(ts)
+		setProbe(ts, strings.Replace(nfsUp, file, strings.Replace(file, "nobody", "gone", 1), 1))
+	}
+	dropped := func(ts *testServer) {
+		missing(ts)
+		setProbe(ts, strings.Replace(nfsUp, file, "", 1))
+	}
+	frames := func(form url.Values) url.Values {
+		form.Set("holder", "hdd/studio")
+		form.Set("key", "frames")
+		return form
+	}
+	writable := frames(url.Values{"smb_on": {"1"}, "access": {"guest-rw"}, "browseable": {"1"}, "comment": {"x"}})
+	readOnly := frames(url.Values{"smb_on": {"1"}, "access": {"guest-ro"}, "browseable": {"1"}})
+	tank := url.Values{"holder": {"hdd/tank"}, "key": {"tank"}, "smb_on": {"1"}, "access": {"guest-ro"}, "users": {"studio"}, "browseable": {"1"},
+		"nfs_on": {"1"}, "nfs_access": {"rw"}, "clients": {"192.0.2.0/24"}, "comment": {"x"}}
+	for name, c := range map[string]struct {
+		away   func(*testServer)
+		record string
+		path   string // none: the sweep
+		form   url.Values
+		cutOff string
+	}{
+		"folder missing, the sweep":                      {missing, record, "", nil, ""},
+		"folder missing, another share changed":          {missing, record, "/shares/edit", tank, ""},
+		"not mounted, the sweep":                         {unmountStudio, record, "", nil, ""},
+		"not mounted, another share changed":             {unmountStudio, record, "/shares/edit", tank, ""},
+		"no owner account, the sweep":                    {noOwner, record + " owner=gone", "", nil, ""},
+		"no owner account, another share changed":        {noOwner, record + " owner=gone", "/shares/edit", tank, ""},
+		"folder missing, the record opened up":           {missing, strings.Replace(record, "smb=guest-rw", "smb=guest-rw comment=x", 1), "", nil, ""},
+		"folder missing, the record read-only by now":    {missing, strings.Replace(record, "guest-rw", "guest-ro", 1), "", nil, "Frames"},
+		"not mounted, the record read-only by now":       {unmountStudio, strings.Replace(record, "guest-rw", "guest-ro", 1), "/shares/edit", tank, "Frames"},
+		"no owner account, the record read-only by now":  {noOwner, strings.Replace(record, "guest-rw", "guest-ro", 1) + " owner=gone", "", nil, "Frames"},
+		"no owner account, which the file does not have": {missing, record + " owner=gone", "", nil, "Frames"},
+		"folder missing, the record without SMB by now":  {missing, strings.Replace(record, "smb=guest-rw", "nfs=ro clients=*", 1), "", nil, "Frames"},
+		"another folder in the record, missing":          {missing, strings.Replace(record, "Gallery%20Frames", "Other", 1), "", nil, "Frames"},
+		"folder missing, the record under another name":  {missing, strings.Replace(record, "name=Frames", "name=Photos", 1), "", nil, "Frames"},
+		"folder missing, edited, its access as it was":   {missing, record, "/shares/edit", writable, ""},
+		"folder missing, made read-only":                 {missing, record, "/shares/edit", readOnly, "Frames"},
+		"folder missing, unshared":                       {missing, record, "/shares/unshare", frames(url.Values{}), "Frames"},
+		"not mounted, unshared":                          {unmountStudio, record, "/shares/unshare", frames(url.Values{}), "Frames"},
+		"left out already, edited, its access as it was": {dropped, record, "/shares/edit", writable, ""},
+		"left out already, made read-only":               {dropped, record, "/shares/edit", readOnly, "Frames"},
+		"left out already, unshared":                     {dropped, record, "/shares/unshare", frames(url.Values{}), "Frames"},
+	} {
+		ts := newTestServer(t)
+		setProbe(ts, nfsUp)
+		c.away(ts)
+		ts.fake.Set(runner.Result{Stdout: []byte(strings.SplitAfter(towertest.ShareRecordsOut, "\n")[0] + c.record + "\n")}, tower.ArgvShareRecords...)
+		answerScript(ts, "towerui-share", runner.Result{})
+		if c.path == "" {
+			ts.repairOnce(context.Background())
+		} else if w := ts.do("POST", c.path, c.form, true); errOf(t, w) != "" || w.Code != 303 {
+			t.Fatalf("%s: %q", name, errShown(t, w))
+		}
+		got := shareScripts(ts)
+		if len(got) == 0 || got[0][8] != "smb" {
+			t.Errorf("%s: runs %q", name, shownCalls(got))
+			continue
+		}
+		if cut := got[0][len(got[0])-2]; cut != c.cutOff {
+			t.Errorf("%s: cuts off the clients of %q, want %q", name, cut, c.cutOff)
+		}
+	}
+}
+
 // A share whose folder went missing is left out of the files: the sweep writes them once without
 // it and then finds nothing to do (no repair loop).
 func TestSweepNoLoopOnMissingFolder(t *testing.T) {
 	ts := newTestServer(t)
 	setFolders(ts, "missing /mnt/hdd/studio/Gallery Frames\ndir /mnt/hdd/tank\n")
-	smb := cuttingOff(folderArgv("smb", "", "", "", "", "", tower.ModeKeep, false, ""), "Frames")
+	smb := folderArgv("smb", "", "", "", "", "", tower.ModeKeep, false, "")
 	ts.fake.Set(runner.Result{}, smb...)
 	ts.repairOnce(context.Background())
 	written := string(ts.fake.Stdin(smb...))

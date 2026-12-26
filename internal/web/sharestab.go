@@ -451,7 +451,7 @@ func (s *Server) writeShare(r *http.Request, st *tower.State, ch tower.ShareChan
 	}
 	// smbd serves the file, which is behind the records when a change could not write it: whoever lost
 	// access by that one is cut off too.
-	cut := tower.SMBNarrowed(st.Shares.SMBText, smb)
+	cut := tower.SMBNarrowed(st, &ch, smb)
 	if own := ownClients(st, cutOff, smbWas, smb); own != "" && !slices.ContainsFunc(cut, func(n string) bool { return strings.EqualFold(n, own) }) {
 		cut = append(cut, own)
 	}
@@ -518,7 +518,7 @@ func (s *Server) halfUnshared(st *tower.State, ch tower.ShareChange, smb, nfs, s
 		}
 		now = append(now, proto+" "+does+" until "+cond(s.opt.ShareRepair, "the repair sweep", "a share change")+" writes the "+file)
 	}
-	state(slices.ContainsFunc(tower.SMBNarrowed(st.Shares.SMBText, smb), func(n string) bool { return strings.EqualFold(n, name) }),
+	state(slices.ContainsFunc(tower.SMBNarrowed(st, &ch, smb), func(n string) bool { return strings.EqualFold(n, name) }),
 		"SMB", "still serves it", "may still serve it", "SMB file", serr)
 	exported := func(text string) bool { return strings.Contains("\n"+text, "\n\""+ch.Folder+"\" ") }
 	state(exported(st.Shares.NFSText) && !exported(nfs), "NFS", "still exports "+ch.Folder, "may still export "+ch.Folder, "exports file", nerr)
