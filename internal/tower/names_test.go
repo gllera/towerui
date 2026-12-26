@@ -79,7 +79,8 @@ func TestVirshNameIsNoIDOrUUID(t *testing.T) {
 func TestVirshNameSaysHowToReachTheVM(t *testing.T) {
 	const uuid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
 	got := fmt.Sprint(VirshName("3", uuid))
-	for _, want := range []string{"virsh shutdown " + uuid, "virsh destroy " + uuid, "once it is shut off, virsh domrename " + uuid + " NEW-NAME"} {
+	for _, want := range []string{"virsh shutdown " + uuid, "virsh destroy " + uuid, "once it is shut off, virsh domrename " + uuid + " NEW-NAME",
+		"Its disk stays where it is, so towerui will start the renamed VM but not delete or copy it"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%q does not say %q", got, want)
 		}

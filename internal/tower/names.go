@@ -47,7 +47,7 @@ func VirshName(name, uuid string) error {
 	if uuid == "" {
 		uuid, where = "UUID", " (virsh list --all --uuid --name shows it)"
 	}
-	return fmt.Errorf("virsh takes the name %q for the ID or the UUID of a VM, so a command could act on another VM. On Tower, its UUID reaches it%s: virsh shutdown %s (or virsh destroy %[3]s, which forces it off), and once it is shut off, virsh domrename %[3]s NEW-NAME", name, where, uuid)
+	return fmt.Errorf("virsh takes the name %q for the ID or the UUID of a VM, so a command could act on another VM. On Tower, its UUID reaches it%s: virsh shutdown %s (or virsh destroy %[3]s, which forces it off), and once it is shut off, virsh domrename %[3]s NEW-NAME. Its disk stays where it is, so towerui will start the renamed VM but not delete or copy it", name, where, uuid)
 }
 
 func ValidDataset(s string) error {
