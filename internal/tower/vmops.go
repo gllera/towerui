@@ -524,8 +524,8 @@ func listSnapTxg(ctx context.Context, r runner.Runner, ds string) ([]SnapTxg, er
 // is kept when another VM names it, which the delete's policy checks only for the VM's own <nvram>,
 // so a VM with none would otherwise take another's UEFI variables with it. steps names
 // what ran, in words, for the failure message, the script's steps as it printed them, so the
-// failed one is last; none when nothing ran (the script refused, or another action held Tower's
-// lock, and there was no clone). A failure stops the sequence.
+// failed one is last; none when nothing ran (the script refused, another action held Tower's lock, or
+// Tower could not be reached, and there was no clone). A failure stops the sequence.
 func DeleteVM(ctx context.Context, r runner.Runner, st *State, name string) (steps []string, err error) {
 	ds := VMDataset(name)
 	step := func(format string, a ...any) { steps = append(steps, fmt.Sprintf(format, a...)) }
@@ -578,7 +578,8 @@ func DeleteVM(ctx context.Context, r runner.Runner, st *State, name string) (ste
 	keepNVRAM := nvramNamedElsewhere(st, name)
 	res, err := Mutate(ctx, r, ArgvDeleteTail(name, uuid, keepNVRAM))
 	steps = append(steps, lines(res.Stdout)...)
-	if errors.Is(err, runner.ErrTransport) { // the script may have run, in part or whole, unseen
+	var unseen *runner.Unseen
+	if errors.As(err, &unseen) { // the script may have run, in part or whole
 		could := []string{"virsh undefine " + name}
 		if !keepNVRAM {
 			could = append(could, "rm -f "+NVRAMPath(name))

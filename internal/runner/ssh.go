@@ -377,8 +377,8 @@ var errOpenTimeout = errors.New("session open timed out")
 // (io.EOF, or the transport's write error), an open sent as it ends included: the command was never
 // sent, and Run tries it on a fresh connection. A command on its way when the transport ends is
 // answered at once, its channel gone with the transport.
-// sent reports a failure of the exec request itself, which sshd may have received: the command
-// may be running on Tower, so it must not be sent again.
+// sent reports a failure once the exec request was on its way, which sshd may have received: the
+// command may be running on Tower, so it must not be sent again.
 func (s *SSH) start(ctx context.Context, c *conn, cmd string, stdin []byte, out, errb *bytes.Buffer) (sess *ssh.Session, sent bool, err error) {
 	type opened struct {
 		sess *ssh.Session
@@ -433,11 +433,12 @@ func (s *SSH) start(ctx context.Context, c *conn, cmd string, stdin []byte, out,
 		timer.Stop()
 		return o.sess, o.sent, o.err
 	case <-timer.C:
-		if !settle() { // the command is on its way: close its session once the start is answered
+		sent := !settle()
+		if sent { // the command is on its way: close its session once the start is answered
 			go func() { late(<-ch) }()
 		}
 		giveUp()
-		return nil, false, errOpenTimeout
+		return nil, sent, errOpenTimeout
 	case <-ctx.Done():
 		gaveUp := settle() // as at the timer
 		go func() {
@@ -452,7 +453,7 @@ func (s *SSH) start(ctx context.Context, c *conn, cmd string, stdin []byte, out,
 				}
 			}
 		}()
-		return nil, false, ctx.Err()
+		return nil, !gaveUp, ctx.Err()
 	}
 }
 
@@ -498,7 +499,10 @@ func (s *SSH) Run(ctx context.Context, argv []string, stdin []byte) (Result, err
 		}
 		// Never resend a failed exec request (sent): sshd may have run it. Only a session that
 		// never opened is retried.
-		if sent || ctx.Err() != nil || errors.Is(err, errOpenTimeout) {
+		if sent {
+			return Result{}, unseen(ctx, err)
+		}
+		if ctx.Err() != nil || errors.Is(err, errOpenTimeout) {
 			return Result{}, transport(err)
 		}
 		var oce *ssh.OpenChannelError
@@ -520,7 +524,7 @@ func (s *SSH) Run(ctx context.Context, argv []string, stdin []byte) (Result, err
 		// Only this session: other commands share the connection. A read is killed; anything else,
 		// a mutation past its deadline included, keeps running on Tower, under the lock.
 		s.end(c, sess, IsRead(ctx))
-		return Result{}, transport(ctx.Err())
+		return Result{}, unseen(ctx, ctx.Err())
 	case err := <-done:
 		s.end(c, sess, false)
 		res := Result{Stdout: out.Bytes(), Stderr: errb.Bytes()}
@@ -529,8 +533,8 @@ func (s *SSH) Run(ctx context.Context, argv []string, stdin []byte) (Result, err
 		case err == nil:
 		case errors.As(err, &ee):
 			res.Exit = ee.ExitStatus()
-		default:
-			return res, transport(err)
+		default: // the session ended with no exit status: the link went, most likely
+			return res, unseen(ctx, err)
 		}
 		return res, nil
 	}

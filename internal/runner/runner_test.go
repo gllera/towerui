@@ -133,8 +133,8 @@ func TestLocalChangingCommandRunsOnPastItsDeadline(t *testing.T) {
 while [ ! -e "$1/go" ]; do sleep 0.05; done
 head -c 200000 /dev/zero && head -c 200000 /dev/zero >&2 && : >"$1/ended"`
 	res, err := localGivenUp(t, context.Background(), dir, script)
-	if !errors.Is(err, ErrTransport) || len(res.Stdout)+len(res.Stderr) != 0 {
-		t.Errorf("got %+v, %v, want ErrTransport and no output", res, err)
+	if !errors.Is(err, ErrStillRunning) || !errors.Is(err, ErrTransport) || len(res.Stdout)+len(res.Stderr) != 0 {
+		t.Errorf("got %+v, %v, want ErrStillRunning, an ErrTransport, and no output", res, err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -153,14 +153,20 @@ func TestLocalKillsAReadWithItsChildren(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	const script = `sleep 20 & echo $! >"$1/child"; : >"$1/begun"; wait`
-	if _, err := localGivenUp(t, WithRead(context.Background()), dir, script); !errors.Is(err, ErrTransport) {
-		t.Fatalf("got %v, want ErrTransport", err)
+	if _, err := localGivenUp(t, WithRead(context.Background()), dir, script); !errors.Is(err, ErrTransport) || isUnseen(err) {
+		t.Fatalf("got %v, want a plain ErrTransport", err)
 	}
 	child, err := os.ReadFile(filepath.Join(dir, "child"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	within(t, 10*time.Second, "the read's child to end", func() bool { return !running(strings.TrimSpace(string(child))) })
+}
+
+// isUnseen reports whether err leaves open what the command did.
+func isUnseen(err error) bool {
+	var u *Unseen
+	return errors.As(err, &u)
 }
 
 // running reports whether the process pid runs: one that has ended and is not reaped yet does not.

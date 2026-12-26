@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gllera/towerui/internal/policy"
+	"github.com/gllera/towerui/internal/runner"
 	"github.com/gllera/towerui/internal/tower"
 )
 
@@ -29,9 +30,10 @@ const (
 
 // relockState remembers, per loaded VM disk, since when its key is loaded and whether an owning
 // VM has run since: either makes the disk due once every owner is shut off. For a due disk, failed
-// marks an unload that failed and was audited, until one succeeds or the disk is no longer due,
-// and waited is since when it has waited on a running job (or since its last try meanwhile), until
-// the job ends or the disk is no longer due.
+// holds an unload that was audited, true once one failed and false while the end of one was only not
+// seen (runner.Unseen), until one succeeds or the disk is no longer due, and waited is since when it
+// has waited on a running job (or since its last try meanwhile), until the job ends or the disk is no
+// longer due.
 type relockState struct {
 	mu     sync.Mutex
 	since  map[string]time.Time
@@ -65,14 +67,15 @@ func (r *relockState) forgetLocked(ds string) {
 	delete(r.waited, ds)
 }
 
-// firstFailure records a failed unload of ds and reports whether it is the first since the disk
-// became due: that one is audited, the repeats are only logged.
-func (r *relockState) firstFailure(ds string) bool {
+// firstFailure records a failed unload of ds, or one whose end was not seen, and reports whether it is
+// the first since the disk became due: that one is audited, the repeats are only logged. A failure
+// after unseen ends alone is a first one still.
+func (r *relockState) firstFailure(ds string, unseen bool) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	first := !r.failed[ds]
-	r.failed[ds] = true
-	return first
+	failed, told := r.failed[ds]
+	r.failed[ds] = failed || !unseen
+	return !told || !failed && !unseen
 }
 
 // waitJob records that the due disks wait on a running background job. It returns the disks to
@@ -139,7 +142,8 @@ func (r *relockState) due(disks []policy.LoadedDisk, now time.Time) []string {
 // re-read is skipped, and the first sweep after the job unloads; a disk that has waited
 // RelockJobWait on the job is tried all the same, in case its end went unrecorded), or Tower's
 // lock refusing an unload (logged here); none is audited, as none is a failure of the relock. A
-// failed unload is audited the first time, then only logged while the disk stays due.
+// failed unload is audited the first time, then only logged while the disk stays due; one whose end
+// was not seen is audited as unknown, once too.
 func (s *Server) relockFrom(ctx context.Context, st *tower.State) {
 	disks, err := policy.LoadedDisks(st)
 	if err != nil {
@@ -178,16 +182,17 @@ func (s *Server) relockFrom(ctx context.Context, st *tower.State) {
 		cctx, cancel := detach(ctx, 60*time.Second)
 		err := tower.Lock(cctx, s.opt.Runner, *st.Dataset(ds))
 		busy := errors.Is(err, tower.ErrBusy)
+		var unseen *runner.Unseen
 		switch {
 		case err == nil:
 			s.relock.forget(ds)
 			s.auditSweep(ctx, "lock", ds, "ok")
 		case busy:
 			log.Printf("relock %s: %v", ds, err)
-		case s.relock.firstFailure(ds):
-			s.auditSweep(ctx, "lock", ds, "failed: "+err.Error())
+		case s.relock.firstFailure(ds, errors.As(err, &unseen)):
+			s.auditSweep(ctx, "lock", ds, failedResult(err))
 		default:
-			log.Printf("relock %s: still failing: %v", ds, err)
+			log.Printf("relock %s: again %s", ds, failedResult(err))
 		}
 		cancel()
 		if busy { // Tower's lock is held: the other disks wait for the next sweep too

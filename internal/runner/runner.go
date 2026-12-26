@@ -15,6 +15,29 @@ var ErrTransport = errors.New("transport")
 // transport marks err as a failure to reach Tower or to run the command at all (ErrTransport).
 func transport(err error) error { return fmt.Errorf("%w: %v", ErrTransport, err) }
 
+// Unseen is the ErrTransport of a changing command that was sent to Tower and whose end Run did not see.
+// It may run on there, or have done all it was asked, so whoever reports it must not call it a failure,
+// nor say what it left.
+type Unseen struct{ Why string }
+
+func (e *Unseen) Error() string        { return e.Why + "; its result is not known" }
+func (e *Unseen) Is(target error) bool { return target == ErrTransport }
+
+// ErrStillRunning is the Unseen of a command that had not ended at its deadline: nothing kills it.
+var ErrStillRunning error = &Unseen{Why: "the command was still running on Tower when towerui stopped waiting for it"}
+
+// unseen is the error of a command that was sent to Tower and whose end Run did not see, for err: a
+// read's is a plain transport failure, since it changes nothing.
+func unseen(ctx context.Context, err error) error {
+	switch {
+	case IsRead(ctx):
+		return transport(err)
+	case ctx.Err() != nil:
+		return ErrStillRunning
+	}
+	return &Unseen{Why: fmt.Sprintf("the command was sent to Tower, but its end was not seen (%v)", err)}
+}
+
 // Result is what a command left behind.
 type Result struct {
 	Stdout []byte
@@ -22,8 +45,9 @@ type Result struct {
 	Exit   int
 }
 
-// Runner runs one argv. err is non-nil only for transport failures (wrapping ErrTransport);
-// a command that ran and failed returns err == nil and a non-zero Exit.
+// Runner runs one argv. err is non-nil only for transport failures (wrapping ErrTransport), an *Unseen
+// for a changing command that may have run all the same; a command that ran and failed returns
+// err == nil and a non-zero Exit.
 type Runner interface {
 	Run(ctx context.Context, argv []string, stdin []byte) (Result, error)
 }

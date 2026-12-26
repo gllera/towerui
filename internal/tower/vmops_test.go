@@ -1147,18 +1147,23 @@ func TestDeleteVMTailBusy(t *testing.T) {
 }
 
 // A tail that Tower never answered (the link failed or the budget ran out) may have run in part:
-// steps says so rather than leave it out.
+// steps says so rather than leave it out. One that was never sent did nothing, and is left out.
 func TestDeleteVMTailUnanswered(t *testing.T) {
 	f := deleteFake(t)
+	answer := runner.ErrStillRunning
 	prev := f.Func
 	f.Func = func(ctx context.Context, argv []string) (runner.Result, bool, error) {
 		if isTail(argv) {
-			return runner.Result{}, true, runner.ErrTransport
+			return runner.Result{}, true, answer
 		}
 		return prev(ctx, argv)
 	}
 	steps, err := tower.DeleteVM(context.Background(), f, deleteScene(), "old")
 	if !errors.Is(err, runner.ErrTransport) || !strings.Contains(steps[len(steps)-1], "virsh undefine old, rm -f /etc/libvirt/qemu/nvram/old_VARS.fd, rm -rf /var/lib/libvirt/swtpm/"+oldUUID+", zfs destroy -r nvme/vms/old and rm -rf /mnt/nvme/vms/old, some or none of them (Tower did not answer)") {
 		t.Fatalf("err %v steps %q", err, steps)
+	}
+	answer = runner.ErrTransport
+	if steps, err := tower.DeleteVM(context.Background(), f, deleteScene(), "old"); !errors.Is(err, runner.ErrTransport) || steps[len(steps)-1] != "zfs destroy nvme/vms/new@cutover" {
+		t.Fatalf("never sent: err %v steps %q", err, steps)
 	}
 }

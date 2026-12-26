@@ -280,7 +280,12 @@ func (s *Server) afterNew(ctx context.Context, name string, undo func(context.Co
 	case err == nil:
 		return nil
 	case errors.As(err, &up):
-		if uerr := undo(ctx); uerr != nil {
+		uerr := undo(ctx)
+		var unseen *runner.Unseen
+		switch {
+		case errors.As(uerr, &unseen):
+			return fmt.Errorf("%v; removing %s again: %v", err, name, uerr)
+		case uerr != nil:
 			return fmt.Errorf("%v; %s could not be removed again (%v): delete it by hand", err, name, uerr)
 		}
 		return fmt.Errorf("%v; %s was removed again", err, name)
@@ -544,9 +549,14 @@ func (s *Server) vmXMLPost(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			accept := func(vm tower.VM) error { return policy.CanDefine(st, name, s.opt.Protected, vm) }
 			if verr := s.verifyDefined(ctx, name, accept); verr != nil {
-				if rerr := tower.RestoreVM(ctx, s.opt.Runner, name, stamp, readBackFault(verr)); rerr != nil {
+				rerr := tower.RestoreVM(ctx, s.opt.Runner, name, stamp, readBackFault(verr))
+				var unseen *runner.Unseen
+				switch {
+				case errors.As(rerr, &unseen):
+					err = fmt.Errorf("%v; restoring the previous definition from %s: %v", verr, backup, rerr)
+				case rerr != nil:
 					err = fmt.Errorf("%v; the previous definition could NOT be restored (%v): define %s by hand", verr, rerr, backup)
-				} else {
+				default:
 					err = fmt.Errorf("%v; the previous definition was restored from %s", verr, backup)
 				}
 			}
@@ -594,7 +604,10 @@ func (s *Server) vmDelete(w http.ResponseWriter, r *http.Request) {
 			if len(steps) > 0 {
 				done = "; done so far: " + strings.Join(steps, ", ")
 			}
+			var unseen *runner.Unseen
 			switch {
+			case errors.As(err, &unseen): // the last step may still run, so what it leaves is not known
+				return outcome{}, fmt.Errorf("%w; asked of Tower so far: %s; look at what is left there once it has ended (the definition is kept on this box)", err, strings.Join(steps, ", "))
 			case tower.DeleteRefused(err): // the VM itself is untouched, and a clone promoted stays so
 				return outcome{}, fmt.Errorf("%v%s; shut it off and delete it again", err, done)
 			case done == "": // nothing ran: no clone, and Tower's lock was held

@@ -105,9 +105,9 @@ func (s *Server) repairFrom(ctx context.Context, st *tower.State) {
 			s.repair.written(proto)
 			s.auditSweep(ctx, "share-repair", proto, "ok")
 		case s.repair.firstFailure(proto, want, now, errors.As(err, &rejected)):
-			s.auditSweep(ctx, "share-repair", proto, "failed: "+err.Error())
+			s.auditSweep(ctx, "share-repair", proto, failedResult(err))
 		default:
-			log.Printf("share-repair %s: still failing: %v", proto, err)
+			log.Printf("share-repair %s: again %s", proto, failedResult(err))
 		}
 		cancel()
 	}

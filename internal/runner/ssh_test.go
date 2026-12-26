@@ -977,8 +977,8 @@ func TestSSHNeverSignalsAnUnmarkedCommand(t *testing.T) {
 	if _, err := r.Run(context.Background(), []string{"warm"}, nil); err != nil { // the dial is not the command's budget
 		t.Fatal(err)
 	}
-	if err := runGivenUp(t, s, r, context.Background(), "hang"); !errors.Is(err, ErrTransport) {
-		t.Fatalf("got %v, want ErrTransport", err)
+	if err := runGivenUp(t, s, r, context.Background(), "hang"); !errors.Is(err, ErrStillRunning) || !errors.Is(err, ErrTransport) {
+		t.Fatalf("got %v, want ErrStillRunning, an ErrTransport", err)
 	}
 	if res, err := r.Run(WithRead(context.Background()), []string{"quick"}, nil); err != nil || res.Exit != 0 {
 		t.Fatalf("quick: %+v, %v", res, err)
@@ -1115,6 +1115,53 @@ func TestSSHRetiresTheConnectionAnExecWasLostWith(t *testing.T) {
 	}
 	if n, m := s.execs.Load(), s.accepted.Load(); n != 2 || m != 2 {
 		t.Fatalf("%d exec requests and %d dials, want 2 and 2", n, m)
+	}
+}
+
+// A changing command that was sent, and whose end was not seen, is an Unseen: it may have run. One that
+// never left, and a read, which changes nothing, are plain transport failures.
+func TestSSHSaysWhenACommandMayHaveRun(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		cmd    string
+		read   bool
+		prep   func(s *testServer, r *SSH)
+		unseen bool
+	}{
+		{"the link lost before the exec's answer", "once", false, func(s *testServer, _ *SSH) { s.failExec.Store(execDrop) }, true},
+		{"the same, a read", "once", true, func(s *testServer, _ *SSH) { s.failExec.Store(execDrop) }, false},
+		{"the exec unanswered at the open timer", "late", false, func(s *testServer, r *SSH) {
+			s.execDelay.Store(int64(time.Second))
+			r.openTimeout = 300 * time.Millisecond
+		}, true},
+		{"the link lost while it ran", "hang", false, func(s *testServer, r *SSH) {
+			go func() {
+				for s.execs.Load() < 2 {
+					time.Sleep(5 * time.Millisecond)
+				}
+				time.Sleep(50 * time.Millisecond) // the exec is answered, and the command runs
+				r.Close()
+			}()
+		}, true},
+		{"never sent", "once", false, func(s *testServer, _ *SSH) { s.refuseAll.Store(true) }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := startServer(t)
+			r := newTestSSH(t, s)
+			ctx := context.Background()
+			if _, err := r.Run(ctx, []string{"warm"}, nil); err != nil {
+				t.Fatal(err)
+			}
+			tc.prep(s, r)
+			if tc.read {
+				ctx = WithRead(ctx)
+			}
+			if _, err := r.Run(ctx, []string{tc.cmd}, nil); !errors.Is(err, ErrTransport) || isUnseen(err) != tc.unseen {
+				t.Fatalf("got %v, want an ErrTransport, Unseen: %v", err, tc.unseen)
+			}
+		})
 	}
 }
 

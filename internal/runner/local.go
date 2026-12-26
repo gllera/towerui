@@ -118,13 +118,13 @@ func (l Local) Run(ctx context.Context, argv []string, stdin []byte) (Result, er
 			case <-time.After(100 * time.Millisecond): // the start itself hangs: cmd kills it once it is done
 			}
 		}
-		return Result{}, transport(ctx.Err())
+		return Result{}, unseen(ctx, ctx.Err())
 	}
 	res := Result{Stdout: out.Bytes(), Stderr: errb.Bytes()}
 	var ee *exec.ExitError
 	switch {
 	case err == nil:
-	case ctx.Err() != nil:
+	case IsRead(ctx) && ctx.Err() != nil: // killed; nothing kills a changing command, so its end is its own
 		return res, transport(ctx.Err())
 	case errors.As(err, &ee) && ee.ExitCode() >= 0:
 		res.Exit = ee.ExitCode()

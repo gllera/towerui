@@ -232,7 +232,17 @@ func capRefused(s string) string {
 	return strconv.Quote(s[:refusedMax]) + fmt.Sprintf(" (+%d bytes)", len(s)-refusedMax)
 }
 
-// audit writes an action's outcome (success when err is nil, else refused or failed).
+// failedResult is err as an audit line's result. A command whose end was not seen (runner.Unseen) may
+// have done all it was asked: it is unknown, not failed.
+func failedResult(err error) string {
+	var unseen *runner.Unseen
+	if errors.As(err, &unseen) {
+		return "unknown: " + err.Error()
+	}
+	return "failed: " + err.Error()
+}
+
+// audit writes an action's outcome (success when err is nil, else refused, failed or unknown).
 func (s *Server) audit(r *http.Request, action, target, success string, err error) {
 	user, _ := userFrom(r.Context())
 	result := success
@@ -241,7 +251,7 @@ func (s *Server) audit(r *http.Request, action, target, success string, err erro
 	case errors.As(err, &ref):
 		result = "refused: " + ref.Msg
 	case err != nil:
-		result = "failed: " + err.Error()
+		result = failedResult(err)
 	}
 	ctx, cancel := detached(r, 10*time.Second)
 	defer cancel()
