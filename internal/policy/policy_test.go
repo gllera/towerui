@@ -239,8 +239,9 @@ func diskOf(t *testing.T, x string) func(*tower.State) {
 	return func(st *tower.State) { st.VM("small").Disks = domain(t, "small", "", "", x).Disks }
 }
 
-// A drive with nothing in it opens nothing, and a partition of a zvol is there when the zvol is. A
-// disk or a CD-ROM on the network, or in a libvirt pool, has no path either, but it is not empty.
+// A drive with nothing in it opens nothing. A disk or a CD-ROM on the network, or in a libvirt
+// pool, has no path either, but it is not empty; a partition of a zvol is a path towerui does not
+// place.
 func TestStartsAtBootByWhatTheDefinitionOpens(t *testing.T) {
 	floppy, cd := "<target dev='fda' bus='fdc'/></disk>", "<target dev='hda' bus='ide'/><readonly/></disk>"
 	remote := "<source protocol='https' name='/a.iso'><host name='192.0.2.4' port='443'/></source>"
@@ -249,8 +250,7 @@ func TestStartsAtBootByWhatTheDefinitionOpens(t *testing.T) {
 		"an empty floppy drive":       {"<disk type='file' device='floppy'>" + floppy, ""},
 		"an empty block floppy drive": {"<disk type='block' device='floppy'>" + floppy, ""},
 		"an empty CD-ROM":             {"<disk type='file' device='cdrom'>" + cd, ""},
-		"a partition of a zvol":       {"<disk type='block' device='disk'><source dev='/dev/zvol/nvme/boot/vol-part1'/><target dev='vda'/></disk>", ""},
-		"one of an encrypted zvol":    {"<disk type='block' device='disk'><source dev='/dev/zvol/nvme/vms/puck/disk0-part1'/><target dev='vda'/></disk>", "small's disk /dev/zvol/nvme/vms/puck/disk0-part1 is on nvme/vms/puck/disk0, which is encrypted"},
+		"a partition of a zvol":       {"<disk type='block' device='disk'><source dev='/dev/zvol/nvme/boot/vol-part1'/><target dev='vda'/></disk>", "small's disk /dev/zvol/nvme/boot/vol-part1" + unknown},
 		"a floppy of a pool":          {"<disk type='volume' device='floppy'><source pool='p' volume='f.img'/>" + floppy, "small's floppy fda" + unknown},
 		"a CD-ROM on the network":     {"<disk type='network' device='cdrom'>" + remote + cd, "small's CD-ROM hda" + unknown},
 		"a disk on the network":       {"<disk type='network' device='disk'><source protocol='nbd' name='x'><host name='192.0.2.4'/></source><target dev='vdb'/></disk>", "small's disk vdb" + unknown},

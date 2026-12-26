@@ -28,7 +28,6 @@ func placeScene() *tower.State {
 		{Name: "nvme/vms", Mountpoint: "/mnt/nvme/vms"},
 		{Name: "nvme/vms/puck", Mountpoint: "/mnt/nvme/vms/puck"},
 		{Name: "nvme/vms/puck/disk0", Volume: true},
-		{Name: "nvme/vms/puck/old-part1", Volume: true},
 	}}
 }
 
@@ -78,9 +77,6 @@ func TestPlace(t *testing.T) {
 		"a block filesystem on a zvol":    {tower.HostPath{Kind: "filesystem", Path: "/dev/zvol/nvme/vms/puck/disk0"}, []string{"nvme/vms/puck/disk0"}, true},
 		"a template's name":               {tower.HostPath{Kind: "filesystem", Path: "tpl"}, nil, false},
 		"disk on a zvol":                  {tower.HostPath{Kind: "disk", Path: "/dev/zvol/nvme/vms/puck/disk0"}, []string{"nvme/vms/puck/disk0"}, true},
-		"disk on a zvol's partition":      {tower.HostPath{Kind: "disk", Path: "/dev/zvol/nvme/vms/puck/disk0-part2"}, []string{"nvme/vms/puck/disk0"}, true},
-		"disk on no zvol's partition":     {tower.HostPath{Kind: "disk", Path: "/dev/zvol/nvme/vms/puck/disk1-part2"}, nil, false},
-		"disk on a zvol named as one":     {tower.HostPath{Kind: "disk", Path: "/dev/zvol/nvme/vms/puck/old-part1"}, []string{"nvme/vms/puck/old-part1"}, true},
 		"disk by minor":                   {tower.HostPath{Kind: "disk", Path: "/dev/zd32"}, nil, false},
 		"disk with no path":               {tower.HostPath{Kind: "disk", Target: "vdb"}, nil, false},
 		"disk off the datasets":           {tower.HostPath{Kind: "disk", Path: "/var/lib/libvirt/images/x.img"}, nil, false},
