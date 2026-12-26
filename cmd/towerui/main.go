@@ -286,13 +286,17 @@ func checkCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	return check(c, r, os.Stdout)
+	// Ctrl-C ends the reads too: in local mode each is a process group of its own, which the terminal's
+	// signal does not reach.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	return check(ctx, c, r, os.Stdout)
 }
 
 // check gathers Tower's state once through r and prints it to w: a read-only smoke test against
 // the real Tower. It fails when Tower cannot be reached or a section of the state did not read.
-func check(c *config.Config, r runner.Runner, w io.Writer) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+func check(ctx context.Context, c *config.Config, r runner.Runner, w io.Writer) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	st, err := tower.GatherWith(ctx, r, sharePaths(c), tower.All)
 	if err != nil {

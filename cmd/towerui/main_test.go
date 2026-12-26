@@ -266,7 +266,7 @@ func checkFake() *runnertest.Fake {
 func TestCheckPrintsTowersState(t *testing.T) {
 	env, _ := testEnv(t)
 	var out bytes.Buffer
-	if err := check(defaultConfig(t, env, testHash(t)), checkFake(), &out); err != nil {
+	if err := check(t.Context(), defaultConfig(t, env, testHash(t)), checkFake(), &out); err != nil {
 		t.Fatalf("check: %v\n%s", err, out.String())
 	}
 	// The whole report on towertest's Tower, byte for byte.
@@ -297,7 +297,7 @@ func TestCheckOnAFreshTower(t *testing.T) {
 	f := towertest.NewFreshFake()
 	f.Set(runner.Result{Stdout: []byte("--towerui--\n--towerui--\n")}, tower.ArgvJobStatus...)
 	var out bytes.Buffer
-	if err := check(defaultConfig(t, env, testHash(t)), f, &out); err != nil {
+	if err := check(t.Context(), defaultConfig(t, env, testHash(t)), f, &out); err != nil {
 		t.Fatalf("check: %v\n%s", err, out.String())
 	}
 	want := `host  toweros-20261007.2  free-for-VMs 21.5 GiB  uptime 48h17m45s
@@ -317,7 +317,7 @@ func TestCheckFailsOnAFailedSection(t *testing.T) {
 	f := checkFake()
 	f.Set(runner.Result{Stderr: []byte("no pools available\n"), Exit: 1}, tower.ArgvZpoolList...)
 	var out bytes.Buffer
-	err := check(defaultConfig(t, env, testHash(t)), f, &out)
+	err := check(t.Context(), defaultConfig(t, env, testHash(t)), f, &out)
 	if err == nil || err.Error() != "1 section(s) failed" {
 		t.Fatalf("err %v", err)
 	}
@@ -331,7 +331,7 @@ func TestCheckFailsWhenTowerIsUnreachable(t *testing.T) {
 	f := checkFake()
 	f.SetErr(fmt.Errorf("%w: dial tcp 192.0.2.2:22: connection refused", runner.ErrTransport), tower.ArgvVirshList...)
 	var out bytes.Buffer
-	if err := check(defaultConfig(t, env, testHash(t)), f, &out); !errors.Is(err, runner.ErrTransport) || out.Len() != 0 {
+	if err := check(t.Context(), defaultConfig(t, env, testHash(t)), f, &out); !errors.Is(err, runner.ErrTransport) || out.Len() != 0 {
 		t.Fatalf("err %v, output %q", err, out.String())
 	}
 }
@@ -341,7 +341,7 @@ func TestCheckReadsTheHealthReport(t *testing.T) {
 	env, home := testEnv(t)
 	c := exampleConfig(t, env, testHash(t), nil)
 	var out bytes.Buffer
-	if err := check(c, checkFake(), &out); err != nil {
+	if err := check(t.Context(), c, checkFake(), &out); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "\nhealth open "+home+"/.local/state/srv-watchdog/tower-health.report: no such file or directory\n") {
@@ -355,7 +355,7 @@ func TestCheckReadsTheHealthReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if err := check(c, checkFake(), &out); err != nil {
+	if err := check(t.Context(), c, checkFake(), &out); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "\nhealth ok=false mce_lines 1") {

@@ -76,6 +76,7 @@ func (l Local) Run(ctx context.Context, argv []string, stdin []byte) (Result, er
 		return Result{}, transport(err)
 	}
 	var cmd *exec.Cmd
+	kill := func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	if IsRead(ctx) {
 		if err := unended.wait(ctx, Join(argv)); err != nil {
 			return Result{}, transport(err)
@@ -83,7 +84,7 @@ func (l Local) Run(ctx context.Context, argv []string, stdin []byte) (Result, er
 		cmd = exec.CommandContext(ctx, argv[0], argv[1:]...)
 		// killed as a group: a child of a script left behind would hold the pipes, and run on
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+		cmd.Cancel = kill
 	} else { // nothing kills it
 		cmd = exec.Command(argv[0], argv[1:]...)
 	}
@@ -97,13 +98,25 @@ func (l Local) Run(ctx context.Context, argv []string, stdin []byte) (Result, er
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
 	var err error
-	ended := make(chan struct{})
-	go func() { err = cmd.Run(); close(ended) }()
+	started, ended := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(ended)
+		if err = cmd.Start(); err == nil {
+			close(started)
+			err = cmd.Wait()
+		}
+	}()
 	select {
 	case <-ended:
 	case <-ctx.Done(): // out, errb and err are the command's until it has ended: not looked at
 		if IsRead(ctx) {
 			unended.add(Join(argv), ended)
+			select { // killed before Run returns, not when cmd gets to it: towerui check exits at once
+			case <-started:
+				_ = kill()
+			case <-ended:
+			case <-time.After(100 * time.Millisecond): // the start itself hangs: cmd kills it once it is done
+			}
 		}
 		return Result{}, transport(ctx.Err())
 	}
