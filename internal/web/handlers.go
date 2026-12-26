@@ -171,7 +171,7 @@ func bootStarts(st *tower.State, start []string) (mark, unmark, all []string) {
 		switch {
 		case ticked && !vm.Once:
 			mark = append(mark, vm.Name)
-		case !ticked && vm.Once && !vm.Autostart && tower.ValidVM(vm.Name) == nil && tower.VirshName(vm.Name) == nil:
+		case !ticked && vm.Once && !vm.Autostart && tower.ValidVM(vm.Name) == nil && tower.VirshName(vm.Name, vm.UUID) == nil:
 			unmark = append(unmark, vm.Name)
 		}
 		if ticked || vm.Autostart {

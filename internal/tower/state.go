@@ -492,7 +492,11 @@ func GatherWith(ctx context.Context, r runner.Runner, paths SharePaths, need Sec
 		} else if x, err := ParseDomainXML(vouts[2*i+1]); err != nil {
 			fail(VMKey(name), err)
 		} else if x.Name != name { // virsh took the name for another VM's ID or UUID (VirshName), for its state too
-			fail(VMKey(name), fmt.Errorf("asked for the VM %q, virsh answered with the VM %q", name, x.Name))
+			err := fmt.Errorf("asked for the VM %q, virsh answered with the VM %q", name, x.Name)
+			if why := VirshName(name, ""); why != nil {
+				err = fmt.Errorf("%w: %w", err, why)
+			}
+			fail(VMKey(name), err)
 			vm = VM{Name: name, State: "unknown"}
 		} else {
 			x.State, x.Autostart, x.Once, x.HasOnce = vm.State, vm.Autostart, vm.Once, vm.HasOnce

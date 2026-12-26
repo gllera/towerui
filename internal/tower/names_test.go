@@ -1,6 +1,7 @@
 package tower
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -55,7 +56,7 @@ func TestValidNames(t *testing.T) {
 func TestVirshNameIsNoIDOrUUID(t *testing.T) {
 	const uuid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
 	for _, bad := range []string{"1", "007", "4294967297", uuid, strings.ToUpper(uuid), strings.ReplaceAll(uuid, "-", " ")} {
-		if err := VirshName(bad); err == nil {
+		if err := VirshName(bad, ""); err == nil {
 			t.Errorf("%q is taken for a name", bad)
 		}
 		if err := ValidVM(bad); err != nil {
@@ -66,8 +67,27 @@ func TestVirshNameIsNoIDOrUUID(t *testing.T) {
 		}
 	}
 	for _, ok := range []string{"gateway", "Desktop 11", "1a", "7.2", "0x1", strings.ReplaceAll(uuid, "-", ""), uuid + "0", "g" + uuid[1:]} {
-		if err := VirshName(ok); err != nil {
+		if err := VirshName(ok, ""); err != nil {
 			t.Errorf("%q: %v", ok, err)
+		}
+	}
+}
+
+// The refusal is no dead end: it gives the commands that reach the VM on Tower, by its UUID, or where
+// the UUID is when the VM could not be read. Seen on libvirt 12.3: domrename wants the VM shut off, and
+// a paused one takes no shutdown.
+func TestVirshNameSaysHowToReachTheVM(t *testing.T) {
+	const uuid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	got := fmt.Sprint(VirshName("3", uuid))
+	for _, want := range []string{"virsh shutdown " + uuid, "virsh destroy " + uuid, "once it is shut off, virsh domrename " + uuid + " NEW-NAME"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q does not say %q", got, want)
+		}
+	}
+	got = fmt.Sprint(VirshName("3", ""))
+	for _, want := range []string{"virsh list --all --uuid --name", "virsh shutdown UUID", "virsh domrename UUID NEW-NAME"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("without its UUID, %q does not say %q", got, want)
 		}
 	}
 }

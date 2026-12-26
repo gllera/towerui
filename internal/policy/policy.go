@@ -117,7 +117,7 @@ func vmOrRefuse(st *tower.State, name string) (*tower.VM, error) {
 		}
 		return nil, refuse("no VM named %q", name)
 	}
-	if err := tower.VirshName(name); err != nil {
+	if err := tower.VirshName(name, vm.UUID); err != nil {
 		return nil, refuse("%v", err)
 	}
 	return vm, nil
@@ -482,6 +482,9 @@ func CanPowerOff(st *tower.State) error {
 		return err
 	}
 	if vm := startedByHand(st, nil); vm != nil {
+		if err := tower.VirshName(vm.Name, vm.UUID); err != nil { // its panel does not shut it off
+			return refuse("%s is %s and does not start with Tower; %v", vm.Name, vm.State, err)
+		}
 		return refuse("%s is %s and does not start with Tower; shut it off first", vm.Name, vm.State)
 	}
 	return nil
@@ -560,7 +563,10 @@ func CanRestart(st *tower.State, start []string) error {
 	}
 	if vm := startedByHand(st, start); vm != nil {
 		why := CanStartOnce(st, vm.Name)
+		byUUID := tower.VirshName(vm.Name, vm.UUID)
 		switch {
+		case byUUID != nil: // its panel does not shut it off
+			return refuse("%s is %s and does not start with Tower; %v", vm.Name, vm.State, byUUID)
 		case why == nil:
 			return refuse("%s is %s and does not start with Tower; tick it to be started again after the boot, or shut it off first", vm.Name, vm.State)
 		case vm.State != "running":

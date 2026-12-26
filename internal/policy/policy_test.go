@@ -321,6 +321,25 @@ func TestNoActionOnAVMVirshTakesForAnother(t *testing.T) {
 	}
 }
 
+// While such a VM runs it blocks Restart and Power off, and the refusal says how to shut it off on Tower:
+// its panel here refuses to.
+func TestRestartAndPowerOffBesideAVMVirshTakesForAnother(t *testing.T) {
+	const uuid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	for _, state := range []string{"running", "paused"} {
+		st := bootScene()
+		st.VM("puck.v2").State = "shut off"
+		vm := st.VM("small")
+		vm.Name, vm.UUID, vm.State = "3", uuid, state
+		for action, err := range map[string]error{"restart": CanRestart(st, nil), "power off": CanPowerOff(st)} {
+			refused(t, err, "3 is "+state+" and does not start with Tower; virsh takes the name")
+			refused(t, err, "virsh shutdown "+uuid)
+			if err != nil && strings.Contains(err.Error(), "shut it off first") {
+				t.Errorf("%s, %s: sends the user to a panel that refuses: %v", action, state, err)
+			}
+		}
+	}
+}
+
 func TestCanRestart(t *testing.T) {
 	off := func(st *tower.State) { st.VM("puck.v2").State = "shut off" }
 	for name, c := range map[string]struct {

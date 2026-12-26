@@ -511,7 +511,11 @@ func (s *Server) vmXMLPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d := vmXMLData{Name: name}
-		err := tower.VirshName(name) // or the text could be another VM's
+		uuid := "" // not known when the VMs could not be read
+		if vm := st.VM(name); vm != nil {
+			uuid = vm.UUID
+		}
+		err := tower.VirshName(name, uuid) // or the text could be another VM's
 		if err == nil {
 			d.XML, err = s.sourceXML(r.Context(), name)
 		}

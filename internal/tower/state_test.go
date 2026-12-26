@@ -67,6 +67,8 @@ func TestGatherRefusesAnotherVMsDefinition(t *testing.T) {
 	st := gather(t, f)
 	if got := st.Errors[tower.VMKey("3")]; !strings.Contains(got, `virsh answered with the VM "gateway"`) {
 		t.Errorf("the error is %q", got)
+	} else if !strings.Contains(got, "virsh domrename UUID NEW-NAME") {
+		t.Errorf("the error does not say how to reach the VM: %q", got)
 	}
 	if vm := st.VM("3"); vm == nil || vm.State != "unknown" || vm.UUID != "" || vm.Autostart {
 		t.Errorf("read as %+v", vm)

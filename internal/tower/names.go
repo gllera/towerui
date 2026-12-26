@@ -37,12 +37,17 @@ func virshTakes(name string) bool {
 var hex32Re = regexp.MustCompile(`^[0-9A-Fa-f]{32}$`)
 
 // VirshName refuses the name of a VM no command can be trusted to reach: virsh would act on the VM
-// that has that ID or UUID, when there is one.
-func VirshName(name string) error {
-	if virshTakes(name) {
-		return fmt.Errorf("virsh takes the name %q for the ID or the UUID of a VM, so a command could act on another VM; rename this one on Tower (virsh domrename, given its UUID)", name)
+// that has that ID or UUID, when there is one. It says how to reach this one on Tower, by its UUID
+// ("" when it could not be read).
+func VirshName(name, uuid string) error {
+	if !virshTakes(name) {
+		return nil
 	}
-	return nil
+	where := ""
+	if uuid == "" {
+		uuid, where = "UUID", " (virsh list --all --uuid --name shows it)"
+	}
+	return fmt.Errorf("virsh takes the name %q for the ID or the UUID of a VM, so a command could act on another VM. On Tower, its UUID reaches it%s: virsh shutdown %s (or virsh destroy %[3]s, which forces it off), and once it is shut off, virsh domrename %[3]s NEW-NAME", name, where, uuid)
 }
 
 func ValidDataset(s string) error {

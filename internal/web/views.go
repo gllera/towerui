@@ -160,7 +160,7 @@ func buildVMRows(st *tower.State, protected []string, autoLock bool, stops map[s
 		default:
 			rows[i].Asked, rows[i].Stopping = fmtAgo(ago), ago < stopPatience
 		}
-		if err := tower.VirshName(n); err != nil {
+		if err := tower.VirshName(n, st.VMs[i].UUID); err != nil {
 			rows[i].freeze(err.Error())
 		}
 	}
