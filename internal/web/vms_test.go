@@ -846,6 +846,22 @@ func TestDeleteRefusedOnTower(t *testing.T) {
 	}
 }
 
+// A delete whose last step, the rmdir of the VM's folder, leaves files that are not the VM's says to look
+// at them: it does not say, as after any other step, that what remains is to be removed.
+func TestDeleteThatLeavesOthersFiles(t *testing.T) {
+	const left = "the folder holds files that are not the VM's: look before you remove them"
+	for last, byHand := range map[string]bool{"rmdir /mnt/nvme/vms/Desktop 11": false, "zfs destroy -r nvme/vms/Desktop 11": true} {
+		ts := newTestServer(t)
+		deleteReady(ts, t)
+		answerScript(ts, "towerui-delete", runner.Result{Exit: 1, Stdout: []byte("virsh undefine Desktop 11\n" + last + "\n"),
+			Stderr: []byte("FAILED at " + last + ": " + left + "\n")})
+		e := errShown(t, ts.do("POST", "/vm/Desktop%2011/delete", url.Values{"confirm": {"Desktop 11"}}, true))
+		if !strings.Contains(e, left) || !strings.Contains(e, "the definition is kept on this box") || strings.Contains(e, "must be removed by hand") != byHand {
+			t.Errorf("after %q: err %q", last, e)
+		}
+	}
+}
+
 // Another action on Tower stops the delete before its next command, and so does a link that fails before
 // it is sent: what the clones took is said, and nothing of the VM is gone, to be removed by hand.
 func TestDeleteStoppedBeforeACommand(t *testing.T) {

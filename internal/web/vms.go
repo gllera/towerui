@@ -650,6 +650,8 @@ func (s *Server) vmDelete(w http.ResponseWriter, r *http.Request) {
 				return outcome{}, fmt.Errorf("%v%s", err, done)
 			case done == "": // nothing ran: no clone, and Tower's lock was held or the command never got there
 				return outcome{}, err
+			case strings.HasPrefix(steps[len(steps)-1], "rmdir "): // the VM is gone whole: what is left in its folder is not its own, as err says
+				return outcome{}, fmt.Errorf("%v%s (the definition is kept on this box)", err, done)
 			}
 			return outcome{}, fmt.Errorf("%v%s; what remains must be removed by hand (the definition is kept on this box)", err, done)
 		}
