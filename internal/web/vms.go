@@ -588,6 +588,28 @@ func saveDeletedXML(stateDir, name, stamp, xml string) (string, error) {
 	return path, nil
 }
 
+// noHolds refuses when a snapshot at or below ds is held (zfs hold): zfs would not destroy it, and
+// would say so only once the VM's definition is gone. The state does not carry the holds.
+func (s *Server) noHolds(r *http.Request, st *tower.State, ds string) error {
+	for _, d := range st.Datasets {
+		if !tower.Within(d.Name, ds) {
+			continue
+		}
+		for _, snap := range d.Snapshots {
+			ctx, cancel := detached(r, 10*time.Second)
+			_, holds, err := tower.SnapInfo(ctx, s.opt.Runner, d.Name, snap.Name)
+			cancel()
+			if err != nil {
+				return err
+			}
+			if holds != 0 {
+				return &policy.Refusal{Msg: fmt.Sprintf("%s has %d hold(s), so zfs cannot destroy it; release them first (zfs release), or wait if a zfs send took them: they go when it ends", snap.Full(), holds)}
+			}
+		}
+	}
+	return nil
+}
+
 func (s *Server) vmDelete(w http.ResponseWriter, r *http.Request) {
 	name, ok := pathVM(w, r)
 	if !ok {
@@ -595,6 +617,9 @@ func (s *Server) vmDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mutate(w, r, mutation{Back: "/", Action: "vm-delete", Target: name, Pre: confirmed(r, name)}, func(_ *mutation, st *tower.State) (outcome, error) {
 		err := policy.CanDelete(st, name, s.opt.Protected)
+		if err == nil {
+			err = s.noHolds(r, st, tower.VMDataset(name))
+		}
 		if err == nil {
 			var xml string
 			if xml, err = s.sourceXML(r.Context(), name); err == nil {

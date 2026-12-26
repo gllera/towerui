@@ -719,6 +719,30 @@ func TestDeleteVM(t *testing.T) {
 	}
 }
 
+// zfs destroys no snapshot that is held, and by then the definition, the NVRAM and the TPM state would
+// be gone: a hold on any dataset of the VM is refused before anything goes, a clone's promote included.
+func TestDeleteVMRefusesAHeldSnapshot(t *testing.T) {
+	const ds = "nvme/vms/Desktop 11"
+	for _, c := range []struct{ ds, snap string }{{ds, "ui-20261010-1200"}, {ds + "/disk0", "bk-20261010-013000"}} {
+		ts := newTestServer(t)
+		deleteReady(ts, t)
+		ts.fake.Set(runner.Result{Stdout: []byte(towertest.ZfsListOut + ds + "/disk0\t0\t-\t0\t1791633600\t-\t-\t-\t-\n" + ds + "/disk0@bk-20261010-013000\t0\t-\t0\t1791633600\t-\t-\t-\t-\n")}, tower.ArgvZfsList...)
+		ts.fake.Set(runner.Result{Stdout: []byte("nvme/vms/win-copy\n0\n")}, tower.ArgvSnapInfo(ds, "cutover")...)
+		ts.fake.Set(runner.Result{Stdout: []byte("-\n0\n")}, tower.ArgvSnapInfo(ds+"/disk0", "bk-20261010-013000")...)
+		ts.fake.Set(runner.Result{Stdout: []byte("-\n1\n")}, tower.ArgvSnapInfo(c.ds, c.snap)...)
+		w := ts.do("POST", "/vm/Desktop%2011/delete", url.Values{"confirm": {"Desktop 11"}}, true)
+		if e, want := errShown(t, w), c.ds+"@"+c.snap+" has 1 hold(s)"; !strings.HasPrefix(e, want) || strings.Contains(e, "by hand") {
+			t.Errorf("err %q, want %q", e, want)
+		}
+		if ranUnderLock(ts) {
+			t.Errorf("%s@%s is held and something ran on Tower: %q", c.ds, c.snap, ts.fake.Calls())
+		}
+		if saved, _ := filepath.Glob(filepath.Join(ts.opt.StateDir, "deleted", "*")); len(saved) != 0 {
+			t.Errorf("nothing was deleted, and %q is kept", saved)
+		}
+	}
+}
+
 func TestDeleteNearMissConfirmation(t *testing.T) {
 	ts := newTestServer(t)
 	deleteReady(ts, t)

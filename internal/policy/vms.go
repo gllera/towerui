@@ -321,9 +321,10 @@ func isDisk(p tower.HostPath) bool { return p.Kind == "disk" }
 // SAFETY: [VM-7, VM-8] Delete needs the VM shut off, every disk in its own tree (nvme/vms/<name>),
 // no other VM using that tree and none with a disk or path towerui cannot place, and removes the
 // definition, NVRAM, TPM state and everything under nvme/vms/<name>; [vms] protected names VMs that
-// are never deleted from the UI. (The typed name is the handler's, the re-check on Tower that the
-// VM is shut off is tower.ArgvDeleteTail's script; that its <nvram> and any <varstore> are its own
-// is this function's own, which docs/SAFETY.md does not spell out.)
+// are never deleted from the UI. (The typed name and that no snapshot under nvme/vms/<name> is held
+// are the handler's, the re-check on Tower that the VM is shut off is tower.ArgvDeleteTail's script;
+// that its <nvram> and any <varstore> are its own is this function's own, which docs/SAFETY.md does
+// not spell out.)
 func CanDelete(st *tower.State, name string, protected []string) error {
 	vm, err := vmOrRefuse(st, name)
 	if err != nil {
