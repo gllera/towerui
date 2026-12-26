@@ -145,19 +145,20 @@ check 'mod_checks refuse tls off with no listen' refused plaindefault 'tls = off
 # towerOS's grammar has no comment after a value: one there is in the value, where a protected VM's name or an email
 # then matches nothing
 check 'mod_checks refuse a protected VM that took in a comment' refused cprotected 'protected = gateway
-protected = my-router            # never deleted' "protected 'my-router            # never deleted' holds a comment"
+protected = my-router            # never deleted' "protected 'my-router            # never deleted' holds a #"
+check 'mod_checks refuse a protected VM with a # right before a word' refused cprotected2 'protected = my-router #never deleted' \
+	"protected 'my-router #never deleted' holds a #"
 check 'mod_checks refuse an isos that took in a comment' refused cisos 'isos = /mnt/hdd/isos # the default' \
-	"isos '/mnt/hdd/isos # the default' holds a comment"
+	"isos '/mnt/hdd/isos # the default' holds a #"
 check 'mod_checks refuse an email that took in a comment' refused cemail "access-team = example
 access-aud = $AUD
-access-emails = a@example.com #me" "access-emails 'a@example.com #me' holds a comment"
+access-emails = a@example.com #me" "access-emails 'a@example.com #me' holds a #"
 accepted() { # NAME 'KEYS': the site validates, applies and passes mod_checks
 	recs "$1" "$2"
 	{ valid "$1" && apply "$1" "$W/root-$1" && mod_checks "$W/$1" towerui "$M" "$W/root-$1" > "$W/$1.checks"; } ||
 		{ cat "$W/$1.val" "$W/$1.apply" "$W/$1.checks"; return 1; }
 }
-check 'mod_checks take a # that is part of a name' accepted hash 'protected = Desktop #2
-isos = /mnt/hdd/isos #2/c#'
+check "mod_checks take a # that is part of a folder's name" accepted hash 'isos = /mnt/hdd/isos #2/c#'
 tampered() { # LABEL NAME ROOT MESSAGE SCRIPT: a copy of ROOT (site NAME's), changed by sh -c SCRIPT run in it, fails
 	# mod_checks with MESSAGE
 	cp -a "$3" "$W/t-$1" && (cd "$W/t-$1" && sh -c "$5") || return 1

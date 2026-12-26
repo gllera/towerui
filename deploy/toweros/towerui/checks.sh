@@ -9,7 +9,7 @@
 # shellcheck shell=sh disable=SC2154 # OPT_*, R and M come from the engine (mod_checks)
 # uncommented OPTION VALUES ERE: fail on the first of VALUES (one per line) that ERE matches
 uncommented() {
-	_m=$(printf '%s\n' "$2" | grep -Em1 "$3") && fail "$1 '$_m' holds a comment: give it a line of its own"
+	_m=$(printf '%s\n' "$2" | grep -Em1 "$3") && fail "$1 '$_m' holds a #: a comment goes on a line of its own"
 }
 checks() {
 	case $OPT_port in
@@ -33,10 +33,10 @@ checks() {
 		esac
 	fi
 	# system.conf has no comment after a value: one there is in the value, and a protected VM or an email then matches
-	# nothing. Its sign is a # between blanks or after two, so a VM "Desktop #2" or a folder "isos #2" passes; an email
-	# holds no blank, so there any # after one.
+	# nothing. In a folder's name a # is legal, so there its sign is one between blanks or after two ("isos #2" passes);
+	# towerui acts on no VM with a # in its name, so there any # is one; an email holds no blank, so there any # after one.
 	uncommented isos "$OPT_isos" '[[:blank:]]#[[:blank:]]|[[:blank:]]{2}#'
-	uncommented protected "$OPT_protected" '[[:blank:]]#[[:blank:]]|[[:blank:]]{2}#'
+	uncommented protected "$OPT_protected" '#'
 	uncommented access-emails "$OPT_access_emails" '[[:blank:]]#'
 	_v=$(sed -n 's/^version[[:space:]]*=[[:space:]]*//p' "$M/module.conf" | head -n 1)
 	[ -n "$_v" ] || fail "no version in the module.conf"
