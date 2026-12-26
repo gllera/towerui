@@ -286,11 +286,17 @@ undo() {
 		rm -f "$R$nv"
 		[ -z "$SUUID" ] || rm_tree "$TPM/$UUID" || u="$u; rm -rf $TPM/$UUID FAILED ($e)"
 	fi
-	if [ "$stage" -ge 2 ]; then
+	w=
+	# a clone that failed may have found a dataset made meanwhile: ours is the one with our origin
+	if [ "$stage" -ge 2 ] || [ "$(zfs get -H -o value origin "$ds" 2>/dev/null)" = "$SDS@$SNAP" ]; then
+		w="$ds and "
 		if destroy_ds "$ds"; then rm_tree "$dir" || u="$u; rm -rf $dir FAILED ($e)"; else u="$u; zfs destroy -r $ds FAILED"; fi
 	fi
-	[ "$stage" -ge 1 ] && { zfs destroy "$SDS@$SNAP" 2>/dev/null || u="$u; zfs destroy $SDS@$SNAP FAILED"; }
-	if [ -n "$u" ]; then u=${u#; }; else u="nothing defined, $ds and $SDS@$SNAP destroyed"; fi
+	if [ "$stage" -ge 1 ]; then
+		w=", $w$SDS@$SNAP destroyed"
+		zfs destroy "$SDS@$SNAP" 2>/dev/null || u="$u; zfs destroy $SDS@$SNAP FAILED"
+	fi
+	if [ -n "$u" ]; then u=${u#; }; else u="nothing defined$w"; fi
 	logl "$VM COPY FAILED $1 (undone: $u)"
 	echo "FAILED: $1; undone: $u" >&2
 	exit 1
@@ -305,8 +311,8 @@ if [ "$KIND" = zvol ]; then
 	zfs clone "$SDS@$SNAP" "$ds/disk0" || undo "zfs clone"
 	wait_dev "$(zdev "$ds/disk0")" || undo "no zvol device after 30 s"
 else
-	stage=2
 	zfs clone "$SDS@$SNAP" "$ds" || undo "zfs clone"
+	stage=2
 fi
 mkdir -p "$dir" && printf '%s' "$XML" > "$dir/create.xml" || undo "cannot write $dir/create.xml"
 stage=3

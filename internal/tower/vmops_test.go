@@ -509,10 +509,10 @@ func TestCopyScriptUndoOfAFailedClone(t *testing.T) {
 	t.Setenv("STUB_DATASETS", "nvme/vms/puck.v2")
 	t.Setenv("STUB_FAIL", "zfs:clone zfs:destroy:nvme/vms/puck-next")
 	res, _ := runCopy(t, root, a)
-	if want := "FAILED: zfs clone; undone: nothing defined, nvme/vms/puck-next and nvme/vms/puck.v2@ui-20261018-1200 destroyed"; res.Exit != 1 || !strings.HasSuffix(strings.TrimSpace(string(res.Stderr)), want) {
+	if want := "FAILED: zfs clone; undone: nothing defined, nvme/vms/puck.v2@ui-20261018-1200 destroyed"; res.Exit != 1 || !strings.HasSuffix(strings.TrimSpace(string(res.Stderr)), want) {
 		t.Fatalf("exit %d stderr %q", res.Exit, res.Stderr)
 	}
-	if n := strings.Count(calls(), "zfs destroy -r nvme/vms/puck-next\n"); n != 1 {
+	if n := strings.Count(calls(), "zfs destroy -r "); n != 0 {
 		t.Fatalf("%d attempts at a clone that was not made:\n%s", n, calls())
 	}
 
@@ -524,6 +524,44 @@ func TestCopyScriptUndoOfAFailedClone(t *testing.T) {
 	if res, _ := runCopy(t, root, a); !strings.Contains(string(res.Stderr), "undone: zfs destroy -r nvme/vms/puck-next FAILED") {
 		t.Fatalf("the clone was made: stderr %q", res.Stderr)
 	}
+}
+
+// A dataset someone else makes at the copy's name once the script has looked, which stops the clone, is
+// not the copy's to undo: it stays, and its files with it.
+func TestCopyScriptUndoSparesADatasetMadeMeanwhile(t *testing.T) {
+	const dir = "mnt/nvme/vms/puck-next"
+	root, calls := stubRoot(t)
+	mustWrite(t, filepath.Join(root, "etc/libvirt/qemu/nvram/puck.v2_VARS.fd"), "V2-VARS")
+	t.Setenv("STUB_DOMAINS", "puck.v2")
+	t.Setenv("STUB_DATASETS", "nvme/vms/puck.v2")
+	t.Setenv("STUB_FAIL", "zfs:clone")
+	t.Setenv("STUB_HOOK", "zfs:snapshot")
+	t.Setenv("STUB_HOOK_CMD", `echo nvme/vms/puck-next >> "$STUB_LOG.made"; mkdir -p '`+filepath.Join(root, dir)+`' && echo mine > '`+filepath.Join(root, dir, "file")+`'`)
+	res, _ := runCopy(t, root, copyArgs(true))
+	if want := "FAILED: zfs clone; undone: nothing defined, nvme/vms/puck.v2@ui-20261018-1200 destroyed"; res.Exit != 1 || !strings.HasSuffix(strings.TrimSpace(string(res.Stderr)), want) {
+		t.Errorf("exit %d stderr %q", res.Exit, res.Stderr)
+	}
+	if strings.Contains(calls(), "zfs destroy -r") {
+		t.Errorf("calls:\n%s", calls())
+	}
+	still(t, root, dir+"/file")
+}
+
+// A clone made just as the script is interrupted is its own, known by the snapshot it was made from,
+// and is undone.
+func TestCopyScriptInterruptedAtTheClone(t *testing.T) {
+	root, calls := stubRoot(t)
+	mustWrite(t, filepath.Join(root, "etc/libvirt/qemu/nvram/puck.v2_VARS.fd"), "V2-VARS")
+	t.Setenv("STUB_DOMAINS", "puck.v2")
+	t.Setenv("STUB_DATASETS", "nvme/vms/puck.v2")
+	t.Setenv("STUB_ORIGIN", "nvme/vms/puck.v2@ui-20261018-1200")
+	t.Setenv("STUB_HOOK", "zfs:clone")
+	t.Setenv("STUB_HOOK_CMD", `kill -TERM "$(cut -d' ' -f4 "/proc/$PPID/stat")"`)
+	res, _ := runCopy(t, root, copyArgs(true))
+	if want := "FAILED: interrupted; undone: nothing defined, nvme/vms/puck-next and nvme/vms/puck.v2@ui-20261018-1200 destroyed"; res.Exit != 1 || strings.TrimSpace(string(res.Stderr)) != want {
+		t.Errorf("exit %d stderr %q", res.Exit, res.Stderr)
+	}
+	inOrder(t, calls(), "zfs clone", "zfs destroy -r nvme/vms/puck-next\n", "zfs destroy nvme/vms/puck.v2@ui-20261018-1200\n")
 }
 
 func TestCopyScriptRefuses(t *testing.T) {

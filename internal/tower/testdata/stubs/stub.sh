@@ -15,6 +15,7 @@
 # (name, encryptionroot, keystatus, mounted, tab-separated): zfs get keystatus answers from it, unavailable once
 # zfs unload-key unloaded the dataset or zfs unmount -u unmounted it, an encryption root mounted at or below its
 # argument (recorded in $STUB_LOG.unloaded). A dataset zfs create or zfs clone made exists for zfs list ($STUB_LOG.made).
+# STUB_ORIGIN is what zfs get origin prints (- unless set).
 tool=$(basename "$0")
 sub=${1:-}
 for a; do last=$a; done
@@ -57,6 +58,7 @@ case "$tool $sub" in
 "zfs get") case " $* " in *" mounted "*) echo "${STUB_MOUNTED:-yes}" ;; *" snapdir "*) echo "${STUB_SNAPDIR:-hidden}" ;; *" type "*) echo "${STUB_TYPE:-volume}" ;;
 	*" keystatus "*) if [ -n "${STUB_LOG:-}" ] && grep -qxF "$last" "$STUB_LOG.unloaded" 2>/dev/null; then echo unavailable
 		else printf '%s' "${STUB_TREE:-}" | awk -F "$(printf '\t')" -v d="$last" '$1 == d { print $3; f = 1 } END { if (!f) print "available" }'; fi ;;
+	*" origin "*) echo "${STUB_ORIGIN:--}" ;;
 	esac ;;
 "zfs destroy") [ -z "${STUB_DESTROY_RM:-}" ] || rm -rf "$STUB_DESTROY_RM" ;;
 "pdbedit "*) printf '%s\n' "${STUB_USERS:-studio:1002:studio}" ;;
