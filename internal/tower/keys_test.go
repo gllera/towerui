@@ -152,9 +152,8 @@ func TestLockFSScriptUnmountedChildRoot(t *testing.T) {
 	}
 }
 
-// An unmount zfs refuses (busy) stops the lock there, before any key is unloaded, naming the
-// dataset with zfs's message; a top-most filesystem unmounted before it is named too. A root that is
-// mounted is the only unmount, so its refusal changes nothing.
+// An unmount zfs refuses (busy) stops the lock there, before the script unloads a key, naming the
+// dataset with zfs's message; a top-most filesystem unmounted before it is mounted back.
 func TestLockFSScriptUnmountRefused(t *testing.T) {
 	_, calls := stubRoot(t)
 	tree := "nvme/vault\tnvme/vault\tavailable\tno\n" +
@@ -163,10 +162,10 @@ func TestLockFSScriptUnmountRefused(t *testing.T) {
 		"nvme/vault/c\tnvme/vault/c\tavailable\tno\n"
 	t.Setenv("STUB_FAIL", "zfs:unmount:nvme/vault/b")
 	res, changed := runLockFS(t, tree, calls)
-	if res.Exit != 3 || string(res.Stderr) != "UNMOUNTED\tnvme/vault/a\nUNMOUNT\tnvme/vault/b\tstub: zfs unmount failed\n" {
+	if res.Exit != 3 || string(res.Stderr) != "UNMOUNT\tnvme/vault/b\tstub: zfs unmount failed\n" {
 		t.Fatalf("exit %d stderr %q", res.Exit, res.Stderr)
 	}
-	if strings.Contains(calls(), "unload-key") || strings.Contains(calls(), "zfs get") || changed != "zfs unmount -u nvme/vault/a\nzfs unmount -u nvme/vault/b\n" {
+	if strings.Contains(calls(), "unload-key") || changed != "zfs unmount -u nvme/vault/a\nzfs unmount -u nvme/vault/b\nzfs mount nvme/vault/a\n" {
 		t.Fatalf("a key was touched or the lock went on after the refusal: %q", calls())
 	}
 
@@ -175,6 +174,43 @@ func TestLockFSScriptUnmountRefused(t *testing.T) {
 	res, changed = runLockFS(t, vaultTree, calls)
 	if res.Exit != 3 || string(res.Stderr) != "UNMOUNT\tnvme/vault\tstub: zfs unmount failed\n" || changed != "zfs unmount -u nvme/vault\n" {
 		t.Fatalf("root busy: exit %d stderr %q changes %q", res.Exit, res.Stderr, changed)
+	}
+}
+
+// zfs unmounts, and locks, a filesystem below that has a key of its own before it refuses the one above
+// it: that one cannot be mounted back without its passphrase, so it is named. One below it is named
+// too and not tried, which would make its folder in the one above, where the locked one goes later.
+func TestLockFSScriptNamesWhatStaysLocked(t *testing.T) {
+	root, calls := stubRoot(t)
+	tree := "nvme/vault\tnvme/vault\tavailable\tyes\t/mnt/nvme/vault\n" +
+		"nvme/vault/a\tnvme/vault\tavailable\tyes\t/mnt/nvme/vault/a\n" +
+		"nvme/vault/own\tnvme/vault/own\tavailable\tyes\t/mnt/nvme/vault/own\n" +
+		"nvme/vault/own/deep\tnvme/vault/own/deep\tavailable\tyes\t/mnt/nvme/vault/own/deep\n"
+	mustWrite(t, filepath.Join(root, "calls.log.unmounted"), "nvme/vault/own\nnvme/vault/own/deep\n") // by zfs unmount -u
+	t.Setenv("STUB_FAIL", "zfs:unmount:nvme/vault zfs:mount:nvme/vault/own")
+	res, changed := runLockFS(t, tree, calls)
+	if res.Exit != 3 || string(res.Stderr) != "UNMOUNTED\tnvme/vault/own\nUNMOUNTED\tnvme/vault/own/deep\nUNMOUNT\tnvme/vault\tstub: zfs unmount failed\n" {
+		t.Fatalf("exit %d stderr %q", res.Exit, res.Stderr)
+	}
+	if want := "zfs unmount -u nvme/vault\nzfs mount nvme/vault/own\n"; changed != want {
+		t.Fatalf("changes %q, want %q", changed, want)
+	}
+}
+
+// A root that is not mounted and whose own key zfs refuses is not locked: what was mounted below it
+// is mounted back.
+func TestLockFSScriptMountsBackBelowARootThatKeepsItsKey(t *testing.T) {
+	_, calls := stubRoot(t)
+	tree := "nvme/vault\tnvme/vault\tavailable\tno\t/mnt/nvme/vault\n" +
+		"nvme/vault/a\tnvme/vault\tavailable\tyes\t/mnt/nvme/vault/a\n" +
+		"nvme/vault/own\tnvme/vault/own\tavailable\tyes\t/mnt/nvme/vault/own\n"
+	t.Setenv("STUB_FAIL", "zfs:unload-key:nvme/vault zfs:mount:nvme/vault/own")
+	res, changed := runLockFS(t, tree, calls)
+	if res.Exit != 3 || string(res.Stderr) != "KEPT\tnvme/vault\tstub: zfs unload-key failed\nUNMOUNTED\tnvme/vault/own\n" {
+		t.Fatalf("exit %d stderr %q", res.Exit, res.Stderr)
+	}
+	if want := "zfs unmount -u nvme/vault/a\nzfs unmount -u nvme/vault/own\nzfs unload-key nvme/vault\nzfs mount nvme/vault/a\nzfs mount nvme/vault/own\n"; changed != want {
+		t.Fatalf("changes %q, want %q", changed, want)
 	}
 }
 

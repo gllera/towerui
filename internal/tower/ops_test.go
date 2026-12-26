@@ -510,6 +510,8 @@ func TestLockBusy(t *testing.T) {
 			"zfs refused to unmount nvme/vault/d (cannot unmount '/mnt/nvme/vault/d': permission denied); nvme/vault/a, unmounted before it, stays unmounted"},
 		{vaultLoaded, 3, "KEPT\tnvme/vault\tKey unload error: 'nvme/vault' is busy.",
 			"nvme/vault is busy: something on Tower holds it open; close it and try again (Key unload error: 'nvme/vault' is busy.)"},
+		{vaultLoaded, 3, "KEPT\tnvme/vault\tKey unload error: 'nvme/vault' is busy.\nUNMOUNTED\tnvme/vault/own",
+			"nvme/vault is busy: something on Tower holds it open; close it and try again (Key unload error: 'nvme/vault' is busy.); nvme/vault/own, unmounted before it, stays unmounted"},
 		{diskRoot, 255, "Key unload error: 'nvme/vms/puck/disk0' is busy.",
 			"nvme/vms/puck/disk0 is busy: something on Tower holds it open; close it and try again (Key unload error: 'nvme/vms/puck/disk0' is busy.)"},
 	} {
