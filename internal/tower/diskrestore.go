@@ -45,7 +45,7 @@ ds=nvme/vms/$VM
 zv=$ds/disk0
 virsh dominfo "$VM" >/dev/null 2>&1 && refuse "a domain '$VM' exists"
 zfs list -H -o name "$ds" >/dev/null 2>&1 && refuse "$ds exists"
-zfs list -H -o name "$REP@$SNAP" >/dev/null 2>&1 || refuse "no $REP@$SNAP on Tower"
+` + freeVMFolder + `zfs list -H -o name "$REP@$SNAP" >/dev/null 2>&1 || refuse "no $REP@$SNAP on Tower"
 # the nightly backup prunes the copies' snapshots and snapshots the disks it copies: not meanwhile
 ` + notDuringBackup + `stage=0
 undo() {

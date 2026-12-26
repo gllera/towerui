@@ -18,7 +18,8 @@ func refuseProtected(name string) error {
 // nvme/vms/<name> would be missed and the create script's own refusal is all that stands.
 //
 // SAFETY: [VM-4] A new VM is towerui's own generic recipe, defined, never started. This checks its
-// name is free; the recipe is tower.BlankXML's, and the previewed XML passes tower.CheckDomainXML.
+// name is free; the recipe is tower.BlankXML's, and the previewed XML passes tower.CheckDomainXML. (That
+// the VM's folder is free or empty is the check of the scripts that make its dataset, tower's freeVMFolder.)
 func CanCreate(st *tower.State, name string) error {
 	if err := tower.ValidNewVM(name); err != nil {
 		return refuse("%v", err)

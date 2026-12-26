@@ -204,7 +204,7 @@ func TestCreateScriptMakesTheVMsTree(t *testing.T) {
 	}
 
 	root, calls = stubRoot(t) // Tower's own, with nvme/vms
-	if res, err := runCreate(t, root, spec); err != nil || res.Exit != 0 || strings.Contains(calls(), "canmount") {
+	if res, err := runCreate(t, root, spec); err != nil || res.Exit != 0 || strings.Contains(calls(), "canmount=off") {
 		t.Fatalf("exit %d err %v calls %s", res.Exit, err, calls())
 	}
 
@@ -562,6 +562,100 @@ func TestCopyScriptInterruptedAtTheClone(t *testing.T) {
 		t.Errorf("exit %d stderr %q", res.Exit, res.Stderr)
 	}
 	inOrder(t, calls(), "zfs clone", "zfs destroy -r nvme/vms/puck-next\n", "zfs destroy nvme/vms/puck.v2@ui-20261018-1200\n")
+}
+
+// Everything that makes a VM's dataset (New VM, Copy, Restore disk) has it mounted at the VM's folder,
+// over whatever is there; the VM's delete would then destroy the dataset and remove what shows. So a
+// folder that holds anything is refused before anything is made, and an empty one is taken.
+func TestAVMsFolderMustBeFree(t *testing.T) {
+	const name, dir, elsewhere = "gw", "mnt/nvme/vms/gw", "mnt/nvme/elsewhere"
+	link := func(to string) func(*testing.T, string) {
+		return func(t *testing.T, root string) {
+			mustWrite(t, filepath.Join(root, elsewhere, "disk.img"), "precious")
+			if err := os.Symlink(filepath.Join(root, to), filepath.Join(root, dir)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	const holds = "/" + dir + " exists and is not an empty folder: the new dataset would mount over it and hide what it holds; move that away or choose another name"
+	for script, run := range map[string]func(*testing.T, string) runner.Result{
+		"New VM": func(t *testing.T, root string) runner.Result {
+			res, _ := runCreate(t, root, tower.CreateSpec{Name: name, Bytes: 1 << 30, XML: strings.ReplaceAll(blankXML, "ui-test", name)})
+			return res
+		},
+		"Copy, a zvol": func(t *testing.T, root string) runner.Result {
+			a := copyArgs(false)
+			a.Name = name
+			res, _ := runCopy(t, root, a)
+			return res
+		},
+		"Copy, a file": func(t *testing.T, root string) runner.Result {
+			a := copyArgs(true)
+			a.Name = name
+			res, _ := runCopy(t, root, a)
+			return res
+		},
+		"Restore disk": func(t *testing.T, _ string) runner.Result { return runDiskRestore(t, name) },
+	} {
+		for what, c := range map[string]struct {
+			set               func(*testing.T, string)
+			mounted, canmount string
+			want              string
+		}{
+			"a file in it":       {func(t *testing.T, root string) { mustWrite(t, filepath.Join(root, dir, "disk.img"), "precious") }, "", "", holds},
+			"a hidden file":      {func(t *testing.T, root string) { mustWrite(t, filepath.Join(root, dir, ".x"), "precious") }, "", "", holds},
+			"a file at its path": {func(t *testing.T, root string) { mustWrite(t, filepath.Join(root, dir), "precious") }, "", "", holds},
+			"a link":             {link(elsewhere), "", "", holds},
+			"a dangling link":    {link("nowhere"), "", "", holds},
+			"another dataset mounted there, empty": {func(t *testing.T, root string) {
+				addMount(t, root, "nvme/films", "/", dir)
+				if err := os.Remove(filepath.Join(root, dir, "film.mkv")); err != nil {
+					t.Fatal(err)
+				}
+			}, "", "", "nvme/films is mounted at /" + dir + ": unmount it, or give it another mountpoint, first"},
+			"nvme/vms not mounted":    {nil, "no", "on", "nvme/vms is not mounted, and the new dataset could hide files it holds at /" + dir + ": mount nvme/vms first"},
+			"nvme/vms never mounted":  {nil, "no", "off", ""},
+			"no folder":               {nil, "", "", ""},
+			"an empty folder":         {func(t *testing.T, root string) { mkdir(t, filepath.Join(root, dir)) }, "", "", ""},
+			"another VM's, name more": {func(t *testing.T, root string) { mustWrite(t, filepath.Join(root, dir+".v2", "disk.img"), "precious") }, "", "", ""},
+		} {
+			t.Run(script+", "+what, func(t *testing.T) {
+				root, calls := stubRoot(t)
+				mustWrite(t, filepath.Join(root, "etc/libvirt/qemu/nvram/puck_VARS.fd"), "V")
+				mustWrite(t, filepath.Join(root, "etc/libvirt/qemu/nvram/puck.v2_VARS.fd"), "V")
+				mkdir(t, filepath.Join(root, "mnt/nvme/vms"))
+				t.Setenv("STUB_DOMAINS", "puck|puck.v2")
+				t.Setenv("STUB_DATASETS", "nvme/vms|nvme/vms/puck/disk0|nvme/vms/puck.v2|"+replica+"@"+bk)
+				t.Setenv("STUB_MOUNTED", c.mounted)
+				t.Setenv("STUB_CANMOUNT", c.canmount)
+				if c.set != nil {
+					c.set(t, root)
+				}
+				mustWrite(t, filepath.Join(root, "dev/zvol/nvme/vms", name, "disk0"), "")
+				res := run(t, root)
+				got := strings.TrimSpace(strings.ReplaceAll(string(res.Stderr), root, ""))
+				if c.want == "" {
+					if res.Exit != 0 {
+						t.Fatalf("exit %d stderr %q", res.Exit, got)
+					}
+					return
+				}
+				if res.Exit != 2 || got != "REFUSED: "+c.want {
+					t.Errorf("exit %d stderr %q, want %q", res.Exit, got, c.want)
+				}
+				if made := calls(); strings.Contains(made, "zfs create") || strings.Contains(made, "zfs clone") || strings.Contains(made, "zfs snapshot") {
+					t.Errorf("a refusal made something:\n%s", made)
+				}
+			})
+		}
+	}
+}
+
+func mkdir(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestCopyScriptRefuses(t *testing.T) {

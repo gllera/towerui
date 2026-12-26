@@ -74,6 +74,25 @@ rm_tree() { # DIR: rm -rf, never into what is mounted at DIR or below it, whose 
 	only_mounts_of "" "$1" || { e=$mnt; return 1; }
 	e=$(rm -rf --one-file-system --preserve-root=all "$1" 2>&1)
 }
+read_mount() { # DS: sets its $mp, $mounted and $canmount, or refuses
+	_v=$(zfs get -H -o value mountpoint,mounted,canmount "$1" </dev/null) || refuse "could not read where $1 mounts"
+	{ IFS= read -r mp; read -r mounted; read -r canmount; } <<EOF
+$_v
+EOF
+}
+hides_nothing() { # PARENT AT: after read_mount PARENT, refuses unless AT, where a new dataset of PARENT's mounts, is free or an empty folder
+	# what a parent that is not mounted holds there does not show; one with canmount=off never is
+	[ "$mounted" = yes ] || [ "$canmount" = off ] ||
+		refuse "$1 is not mounted, and the new dataset could hide files it holds at $2: mount $1 first"
+	_in=
+	if [ -L "$R$2" ] || { [ -e "$R$2" ] && [ ! -d "$R$2" ]; }; then
+		_in=1
+	elif [ -d "$R$2" ]; then
+		_in=$(ls -A "$R$2") || refuse "could not list $2"
+	fi
+	[ -z "$_in" ] || refuse "$2 exists and is not an empty folder: the new dataset would mount over it and hide what it holds; move that away or choose another name"
+	only_mounts_of "" "$R$2" || refuse "$mnt" # an empty dataset's
+}
 wait_dev() { # DEV: up to 30 s for udev to make the zvol node
 	_i=0
 	while [ "$_i" -lt 30 ]; do
@@ -84,6 +103,14 @@ wait_dev() { # DEV: up to 30 s for udev to make the zvol node
 	done
 	[ -e "$1" ]
 }
+`
+
+// freeVMFolder is the part of a script (after scriptPrelude, with VM set) that refuses to make the
+// dataset of a VM over a folder that holds anything: zfs would mount it there and hide that, and the
+// VM's delete would remove it once the dataset is gone.
+const freeVMFolder = `mounted= canmount=off # a fresh towerOS has no nvme/vms yet, and gets one that is never mounted
+no_ds nvme/vms || read_mount nvme/vms
+hides_nothing nvme/vms "/mnt/nvme/vms/$VM"
 `
 
 // createScript: $1 name, $2 bytes, $3 encrypt (0/1), $4 ISO path or "", $5 the disk: "new" (a
@@ -105,8 +132,7 @@ if [ "$DISK" = existing ]; then
 	[ -e "$dir/create.xml" ] && refuse "$dir/create.xml exists"
 else
 	zfs list -H -o name "$ds" >/dev/null 2>&1 && refuse "$ds exists"
-	[ -e "$dir" ] && refuse "$dir exists"
-fi
+` + freeVMFolder + `fi
 [ -e "$R$nv" ] && refuse "$nv exists"
 [ -s "$R$TMPL" ] || refuse "no OVMF VARS template ($TMPL)"
 [ -z "$ISO" ] || [ -f "$R$ISO" ] || refuse "no ISO $ISO"
@@ -278,8 +304,7 @@ virsh dominfo "$SRC" >/dev/null 2>&1 || refuse "no domain '$SRC' to copy"
 zfs list -H -o name "$SDS" >/dev/null 2>&1 || refuse "no dataset $SDS"
 virsh dominfo "$VM" >/dev/null 2>&1 && refuse "a domain '$VM' exists"
 zfs list -H -o name "$ds" >/dev/null 2>&1 && refuse "$ds exists"
-[ -e "$dir" ] && refuse "$dir exists"
-[ -e "$R$nv" ] && refuse "$nv exists"
+` + freeVMFolder + `[ -e "$R$nv" ] && refuse "$nv exists"
 [ -f "$R$snv" ] || refuse "no NVRAM file $snv for $SRC"
 [ -z "$SUUID" ] || [ ! -e "$TPM/$UUID" ] || refuse "$TPM/$UUID exists"
 XML=$(cat; echo x)
