@@ -40,7 +40,7 @@ undo_copy() { # MSG: the copy goes again, and the dataset is mounted back or wri
 [ "$(zfs get -H -o value snapdir "$DS")" = hidden ] || refuse "$DS shows its snapshots under .zfs; set snapdir=hidden first"
 [ -d "$SRC" ] || refuse "no directory $SRC"
 [ -d "$DST" ] || refuse "no directory $DST"
-[ -e "$tmp" ] && refuse "$tmp exists; remove it first"
+[ -e "$tmp" ] && refuse "${tmp#$R} exists, left by a delete that was cut short: it may be the only copy of those files, so look before you remove it"
 [ "$SRC" = "$final" ] || [ ! -e "$final" ] || refuse "$final exists already"
 # The mount is made read-only, not the property, which a stopped script would leave set. The kernel
 # refuses it while a file is open for writing, where zfs set readonly=on would cut the writer off.

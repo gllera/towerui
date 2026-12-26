@@ -332,6 +332,20 @@ func TestMergeScriptStopsAtFilesUnderTheMountpoint(t *testing.T) {
 	}
 }
 
+// The copy of a merge that was killed may be the only one: once its dataset was destroyed, the files
+// are nowhere else. The refusal it causes says so, and leaves it.
+func TestMergeScriptKeepsTheCopyOfAKilledMerge(t *testing.T) {
+	root, _ := mergeRoot(t)
+	mustWrite(t, filepath.Join(root, "mnt/nvme/.towerui-merge-data/old.txt"), "old")
+	res, _ := runMerge(t)
+	if want := "REFUSED: /mnt/nvme/.towerui-merge-data exists, left by a delete that was cut short: it may be the only copy of those files, so look before you remove it\n"; res.Exit != 2 || string(res.Stderr) != want {
+		t.Fatalf("exit %d stderr %q, want %q", res.Exit, res.Stderr, want)
+	}
+	if o, _ := readFile(t, filepath.Join(root, "mnt/nvme/.towerui-merge-data/old.txt")); o != "old" {
+		t.Fatalf("old.txt %q", o)
+	}
+}
+
 // Once the snapshots are destroyed, a dataset that will not go says so: its snapshots are gone,
 // it and its files stay (mounted back), and never "nothing deleted".
 func TestMergeScriptSaysSnapshotsAreGoneWhenTheDatasetStays(t *testing.T) {
