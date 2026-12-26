@@ -78,6 +78,36 @@ func TestLocalTimeoutWithOrphanHoldingPipe(t *testing.T) {
 	}
 }
 
+// A changing command that a signal ended did run, in part or whole: its error leaves open what it did
+// (Unseen), as one whose answer the link lost. One that could not be started did nothing, and a read
+// changes nothing: theirs is a plain ErrTransport.
+func TestLocalSaysWhenACommandMayHaveRun(t *testing.T) {
+	t.Parallel()
+	file := filepath.Join(t.TempDir(), "not-executable")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	killed, change := []string{"sh", "-c", "echo early; kill -9 $$"}, context.Background()
+	for name, c := range map[string]struct {
+		ctx    context.Context
+		argv   []string
+		unseen bool
+	}{"killed": {change, killed, true}, "a read killed": {WithRead(change), killed, false}, "not started": {change, []string{file}, false}} {
+		if _, err := (Local{}).Run(c.ctx, c.argv, nil); !errors.Is(err, ErrTransport) || isUnseen(err) != c.unseen {
+			t.Errorf("%s: got %v, want an ErrTransport, Unseen: %v", name, err, c.unseen)
+		}
+	}
+}
+
+// A command that exited 0 did what it was asked, though a process it left behind holds its pipes.
+func TestLocalSuccessWithAChildHoldingThePipes(t *testing.T) {
+	t.Parallel()
+	res, err := Local{WaitDelay: 100 * time.Millisecond}.Run(context.Background(), []string{"sh", "-c", "sleep 2 & echo done"}, nil)
+	if err != nil || res.Exit != 0 || string(res.Stdout) != "done\n" {
+		t.Fatalf("got %+v, %v, want exit 0 and its output", res, err)
+	}
+}
+
 // A run whose ctx has ended before it begins starts nothing, whatever it is.
 func TestLocalStartsNothingOnceItsCtxHasEnded(t *testing.T) {
 	t.Parallel()

@@ -131,8 +131,11 @@ func (l Local) Run(ctx context.Context, argv []string, stdin []byte) (Result, er
 	case errors.Is(err, exec.ErrNotFound):
 		res.Exit = 127
 		res.Stderr = []byte(err.Error())
-	default:
+	case errors.Is(err, exec.ErrWaitDelay): // it exited 0: only a process it left behind still holds its pipes
+	case cmd.Process == nil: // it did not start
 		return res, transport(err)
+	default: // it ran: a signal ended it, most likely
+		return res, unseen(ctx, err)
 	}
 	return res, nil
 }
