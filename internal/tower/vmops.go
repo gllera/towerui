@@ -108,10 +108,10 @@ read_mount() { # DS: sets its $mp, $mounted and $canmount, or refuses
 $_v
 EOF
 }
-hides_nothing() { # PARENT AT: after read_mount PARENT, refuses unless AT, where a new dataset of PARENT's mounts, is free or an empty folder
+hides_nothing() { # PARENT AT [ADVICE]: after read_mount PARENT, refuses unless AT, where a new dataset of PARENT's mounts, is free or an empty folder
 	# what a parent that is not mounted holds there does not show; one with canmount=off never is
 	[ "$mounted" = yes ] || [ "$canmount" = off ] ||
-		refuse "$1 is not mounted, and the new dataset could hide files it holds at $2: mount $1 first"
+		refuse "$1 is not mounted, and the new dataset could hide files it holds at $2: ${3:-mount $1 first}"
 	_in=
 	if [ -L "$R$2" ] || { [ -e "$R$2" ] && [ ! -d "$R$2" ]; }; then
 		_in=1
@@ -138,7 +138,8 @@ wait_dev() { # DEV: up to 30 s for udev to make the zvol node
 // VM's delete would remove it once the dataset is gone.
 const freeVMFolder = `mounted= canmount=off # a fresh towerOS has no nvme/vms yet, and gets one that is never mounted
 no_ds nvme/vms || read_mount nvme/vms
-hides_nothing nvme/vms "/mnt/nvme/vms/$VM"
+# mounted, it would lie over the folders of all the VMs, whose datasets are mounted by themselves
+hides_nothing nvme/vms "/mnt/nvme/vms/$VM" "run zfs set canmount=off nvme/vms first, as towerOS makes it (mounted, it would hide the VMs' folders)"
 `
 
 // createScript: $1 name, $2 bytes, $3 encrypt (0/1), $4 ISO path or "", $5 the disk: "new" (a

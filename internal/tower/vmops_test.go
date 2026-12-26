@@ -613,7 +613,7 @@ func TestAVMsFolderMustBeFree(t *testing.T) {
 					t.Fatal(err)
 				}
 			}, "", "", "nvme/films is mounted at /" + dir + ": unmount it, or give it another mountpoint, first"},
-			"nvme/vms not mounted":    {nil, "no", "on", "nvme/vms is not mounted, and the new dataset could hide files it holds at /" + dir + ": mount nvme/vms first"},
+			"nvme/vms not mounted":    {nil, "no", "on", "nvme/vms is not mounted, and the new dataset could hide files it holds at /" + dir + ": run zfs set canmount=off nvme/vms first, as towerOS makes it (mounted, it would hide the VMs' folders)"},
 			"nvme/vms never mounted":  {nil, "no", "off", ""},
 			"no folder":               {nil, "", "", ""},
 			"an empty folder":         {func(t *testing.T, root string) { mkdir(t, filepath.Join(root, dir)) }, "", "", ""},
