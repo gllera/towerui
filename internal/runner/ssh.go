@@ -80,6 +80,16 @@ func NewSSH(cfg SSHConfig) (*SSH, error) {
 	}}, nil
 }
 
+// hostKeyOrder is x/crypto's own order of the host key algorithms (its defaultHostKeyAlgos), which it does
+// not export. The others it supports come after these there: the certificates' after the certificates',
+// the keys' at the end.
+var hostKeyOrder = []string{
+	ssh.CertAlgoRSASHA256v01, ssh.CertAlgoRSASHA512v01, ssh.CertAlgoRSAv01,
+	ssh.CertAlgoECDSA256v01, ssh.CertAlgoECDSA384v01, ssh.CertAlgoECDSA521v01, ssh.CertAlgoED25519v01,
+	ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521,
+	ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSA, ssh.KeyAlgoED25519,
+}
+
 // hostKeyAlgorithms is what Tower is asked to show its host key as: the types known_hosts holds for
 // addr first. x/crypto's own order has Ed25519 last, and a host with a key of each type, as towerOS is,
 // then shows one that a known_hosts with the Ed25519 key alone, which a single ssh connection leaves,
@@ -89,6 +99,9 @@ func NewSSH(cfg SSHConfig) (*SSH, error) {
 // a host's, so certificates stay first, as in x/crypto's order; an @revoked line it does not list, and
 // refuses at the handshake. Every other type stays in, last: a host whose key is now of another type is
 // refused as a mismatch still. nil, x/crypto's order, when no line is addr's.
+// Within the certificates, the types held and the rest, the order is x/crypto's: a host whose first key
+// there is a right one is asked for that key, whatever else the file holds for it (a stale key of
+// another type, a revoked one, an authority's).
 func hostKeyAlgorithms(hostKeys ssh.HostKeyCallback, addr string) []string {
 	nobody, err := ssh.NewPublicKey(make(ed25519.PublicKey, ed25519.PublicKeySize))
 	if err != nil {
@@ -99,7 +112,7 @@ func hostKeyAlgorithms(hostKeys ssh.HostKeyCallback, addr string) []string {
 		return nil
 	}
 	rank := func(algo string) int {
-		if strings.Contains(algo, "-cert-") {
+		if strings.Contains(algo, "-cert") {
 			return 0
 		}
 		if algo == ssh.KeyAlgoRSASHA256 || algo == ssh.KeyAlgoRSASHA512 { // what an ssh-rsa key signs with
@@ -110,8 +123,12 @@ func hostKeyAlgorithms(hostKeys ssh.HostKeyCallback, addr string) []string {
 		}
 		return 2
 	}
-	// together, the algorithms of x/crypto's own order
-	algos := append(ssh.SupportedAlgorithms().HostKeys, ssh.InsecureAlgorithms().HostKeys...)
+	algos := slices.Clone(hostKeyOrder)
+	for _, a := range ssh.SupportedAlgorithms().HostKeys {
+		if !slices.Contains(algos, a) {
+			algos = append(algos, a)
+		}
+	}
 	slices.SortStableFunc(algos, func(a, b string) int { return rank(a) - rank(b) })
 	return algos
 }

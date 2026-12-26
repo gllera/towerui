@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ecdsa"
@@ -8,12 +9,15 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"encoding/binary"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -405,6 +409,7 @@ func TestSSHAsksForAHostKeyKnownHostsHas(t *testing.T) {
 	}
 	ec := signer(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
 	rs := signer(rsa.GenerateKey(rand.Reader, 2048))
+	stale := signer(rsa.GenerateKey(rand.Reader, 2048))
 	_, caKey, err := ed25519.GenerateKey(rand.Reader)
 	ca := signer(caKey, err)
 	cert := &ssh.Certificate{Key: ec.PublicKey(), CertType: ssh.HostCert, ValidPrincipals: []string{"127.0.0.1"}, ValidBefore: ssh.CertTimeInfinity}
@@ -428,6 +433,15 @@ func TestSSHAsksForAHostKeyKnownHostsHas(t *testing.T) {
 		{"ECDSA alone", plain, func(addr, _ string, _ ssh.PublicKey) string { return line(ec.PublicKey(), addr) }, ""},
 		{"all three", plain, func(addr, _ string, own ssh.PublicKey) string {
 			return line(rs.PublicKey(), addr) + line(ec.PublicKey(), addr) + line(own, addr)
+		}, ""},
+		{"ECDSA beside a stale RSA key", plain, func(addr, _ string, _ ssh.PublicKey) string {
+			return line(stale.PublicKey(), addr) + line(ec.PublicKey(), addr)
+		}, ""},
+		{"ECDSA beside an RSA authority", plain, func(addr, _ string, _ ssh.PublicKey) string {
+			return "@cert-authority " + line(stale.PublicKey(), addr) + line(ec.PublicKey(), addr)
+		}, ""},
+		{"ECDSA beside a revoked RSA key", plain, func(addr, _ string, _ ssh.PublicKey) string {
+			return "@revoked " + line(rs.PublicKey(), "*") + line(rs.PublicKey(), addr) + line(ec.PublicKey(), addr)
 		}, ""},
 		{"a hashed name", plain, func(addr, _ string, own ssh.PublicKey) string {
 			return line(own, knownhosts.HashHostname(knownhosts.Normalize(addr)))
@@ -460,6 +474,82 @@ func TestSSHAsksForAHostKeyKnownHostsHas(t *testing.T) {
 		case tc.want != "" && (!errors.Is(err, ErrTransport) || !strings.Contains(err.Error(), tc.want)):
 			t.Errorf("%s: got %v, want %q", tc.name, err, tc.want)
 		}
+	}
+}
+
+// Within the types known_hosts holds, and within the rest, Tower is asked in x/crypto's own order, so a
+// file whose first match there was right is never refused for another line of it. x/crypto does not
+// export that order: it is read off the wire, from a client whose file has no line of the address.
+func TestSSHKeepsTheLibrarysHostKeyOrder(t *testing.T) {
+	t.Parallel()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	s := startServer(t)
+	offered := func(known ...string) []string {
+		t.Helper()
+		if err := os.WriteFile(s.knownPath, []byte(strings.Join(known, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r := newTestSSHWith(t, s, ln.Addr().String(), 5*time.Second, 0)
+		go r.Run(context.Background(), []string{"x"}, nil)
+		c, err := ln.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		if _, err := c.Write([]byte("SSH-2.0-test\r\n")); err != nil {
+			t.Fatal(err)
+		}
+		in := bufio.NewReader(c)
+		if _, err := in.ReadString('\n'); err != nil {
+			t.Fatal(err)
+		}
+		head := make([]byte, 5) // the packet's length and its padding's
+		if _, err := io.ReadFull(in, head); err != nil {
+			t.Fatal(err)
+		}
+		packet := make([]byte, binary.BigEndian.Uint32(head)-1)
+		if _, err := io.ReadFull(in, packet); err != nil {
+			t.Fatal(err)
+		}
+		var kexInit struct {
+			Cookie   [16]byte `sshtype:"20"`
+			Kex      []string
+			HostKeys []string
+			Rest     []byte `ssh:"rest"`
+		}
+		if err := ssh.Unmarshal(packet[:len(packet)-int(head[4])], &kexInit); err != nil {
+			t.Fatal(err)
+		}
+		return kexInit.HostKeys
+	}
+	line := func(key any, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		k, err := ssh.NewSignerFromKey(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return knownhosts.Line([]string{ln.Addr().String()}, k.PublicKey())
+	}
+	own := offered(knownhosts.Line([]string{"[127.0.0.1]:1"}, s.hostKey.PublicKey()))
+	_, ed, err := ed25519.GenerateKey(rand.Reader)
+	every := []string{line(ed, err), line(rsa.GenerateKey(rand.Reader, 2048))}
+	for _, c := range []elliptic.Curve{elliptic.P256(), elliptic.P384(), elliptic.P521()} {
+		every = append(every, line(ecdsa.GenerateKey(c, rand.Reader)))
+	}
+	if got := offered(every...); !slices.Equal(got, own) {
+		t.Errorf("with a key of each type known:\n%q\nx/crypto's own:\n%q", got, own)
+	}
+	first := slices.DeleteFunc(slices.Clone(own), func(a string) bool { return !strings.Contains(a, "-cert") && a != ssh.KeyAlgoED25519 })
+	rest := slices.DeleteFunc(slices.Clone(own), func(a string) bool { return slices.Contains(first, a) })
+	if got, want := offered(every[0]), slices.Concat(first, rest); !slices.Equal(got, want) {
+		t.Errorf("with an Ed25519 key known:\n%q\nwant:\n%q", got, want)
 	}
 }
 
