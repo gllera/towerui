@@ -18,7 +18,8 @@
 # zfs unload-key unloaded the dataset or zfs unmount -u unmounted it, an encryption root mounted at or below its
 # argument (recorded in $STUB_LOG.unloaded), and mounted as the unmounts and mounts since leave it
 # ($STUB_LOG.unmounted). STUB_KEYBUSY is a dataset whose zfs unmount -u is refused as zfs refuses one with a
-# filesystem below it still mounted: with the message of its key, everything mounted as it was. A dataset
+# filesystem below it still mounted: with the message of its key, everything mounted as it was. STUB_HELD is a
+# dataset another mount namespace holds read-only: zfs mount is refused without -o ro. A dataset
 # zfs create or zfs clone made exists for zfs list ($STUB_LOG.made). STUB_ORIGIN is what zfs get origin prints
 # (- unless set). STUB_LIBVIRT_HAS is what keeps virsh from undefining a domain: managed-save or snapshot.
 tool=$(basename "$0")
@@ -28,6 +29,7 @@ for a; do last=$a; done
 in=; [ "${last:-}" != . ] || in=" in $(pwd -P)"
 [ -n "${STUB_LOG:-}" ] && printf '%s %s%s\n' "$tool" "$*" "$in" >> "$STUB_LOG"
 case "$tool $*" in "zfs unmount -u ${STUB_KEYBUSY:-/}") echo "Key unload error: '$last' is busy." >&2; exit 1 ;; esac
+case "$tool $*" in "zfs mount ${STUB_HELD:-/}") echo "cannot mount '$last': mountpoint or dataset is busy" >&2; exit 1 ;; esac
 case " ${STUB_FAIL:-} " in *" $tool:$sub "*|*" $tool:$sub:${last:-} "*) echo "stub: $tool $sub failed" >&2; exit 1 ;; esac
 case " ${STUB_FAIL_ONCE:-} " in *" $tool:$sub "*|*" $tool:$sub:${last:-} "*)
 	if [ ! -e "$STUB_LOG.once.$tool.$sub" ]; then : > "$STUB_LOG.once.$tool.$sub"; echo "stub: $tool $sub failed once" >&2; exit 1; fi ;;

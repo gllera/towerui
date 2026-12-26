@@ -25,11 +25,13 @@ measure() { # DIR -> "entries bytes" within this filesystem only
 undo_copy() { # MSG: the copy goes again, and the dataset is mounted back or writable again
 	trap '' HUP INT TERM
 	rm -rf "$tmp"
-	if [ -n "$unmounted" ]; then # its own readonly property says how it mounts
-		zfs mount "$DS" || set -- "$*; zfs mount $DS failed"
-	elif [ -n "$frozen" ]; then
-		zfs mount -o remount,rw "$DS" || set -- "$*; $DS stays read-only: zfs mount -o remount,rw $DS failed"
+	if [ -n "$unmounted" ] && zfs mount "$DS" 2>/dev/null; then
+		frozen= # it mounts as its own readonly property says
+	elif [ -n "$unmounted" ] && ! zfs mount -o ro "$DS"; then # one that another mount namespace holds, read-only, mounts only so
+		set -- "$*; zfs mount $DS failed"
+		frozen=
 	fi
+	[ -z "$frozen" ] || zfs mount -o remount,rw "$DS" || set -- "$*; $DS stays read-only: zfs mount -o remount,rw $DS failed"
 	echo "FAILED: $*; $kept" >&2
 	exit 1
 }

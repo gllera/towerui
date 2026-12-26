@@ -242,6 +242,30 @@ exec "`+stub+`" "$@"
 	inOrder(t, calls(), "zfs unmount nvme/data\n", "zfs destroy nvme/data@%\n", "zfs mount nvme/data\n")
 }
 
+// A dataset that another mount namespace holds unmounts here and is not destroyed. It is read-only
+// there still, and zfs mounts it back only so: it is mounted read-only and then made writable, unless
+// it was read-only of its own.
+func TestMergeScriptMountsBackWhatAnotherNamespaceHolds(t *testing.T) {
+	for _, own := range []string{"off", "on"} {
+		root, calls := mergeRoot(t)
+		t.Setenv("STUB_READONLY", own)
+		t.Setenv("STUB_FAIL", "zfs:destroy:nvme/data")
+		t.Setenv("STUB_DESTROY_RM", "")
+		t.Setenv("STUB_HELD", "nvme/data")
+		res, _ := runMerge(t)
+		if want := "FAILED: zfs destroy nvme/data; the copy was removed again; its snapshots are destroyed; the dataset and its files stay\n"; res.Exit != 1 || !strings.HasSuffix(string(res.Stderr), want) {
+			t.Fatalf("readonly=%s: exit %d stderr %s", own, res.Exit, res.Stderr)
+		}
+		inOrder(t, calls(), "zfs unmount nvme/data\n", "zfs mount nvme/data\n", "zfs mount -o ro nvme/data\n")
+		if rw := strings.Contains(calls(), "zfs mount -o remount,rw nvme/data\n"); rw != (own == "off") {
+			t.Fatalf("readonly=%s: made writable %v: %s", own, rw, calls())
+		}
+		if a, _ := readFile(t, filepath.Join(root, "mnt/nvme/data/a.txt")); a != "alpha" {
+			t.Fatalf("source touched: %q", a)
+		}
+	}
+}
+
 // Once the snapshots are destroyed, a dataset that will not go says so: its snapshots are gone,
 // it and its files stay (mounted back), and never "nothing deleted".
 func TestMergeScriptSaysSnapshotsAreGoneWhenTheDatasetStays(t *testing.T) {
